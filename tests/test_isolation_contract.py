@@ -119,6 +119,30 @@ def _has_env_kwarg(call):
     return any(kw.arg == "env" for kw in call.keywords)
 
 
+# Exact AST matches for non-executable installer fixtures.
+INSTALLER_FIXTURE_DATA = ('for tool in (\n        "quickshell", "qdbus6", "kdotool", "gio", "python3",\n        "dbus-monitor", "wpctl", "loginctl", "fc-list",\n        "kcmshell6", "systemsettings", "upower",\n    ):\n        self.make_stub(tool)', 'other_shell_config = os.path.join(self.config_home, "quickshell")', 'self.assertTrue(\n        os.path.isfile(os.path.join(other_shell_config, "config.qml")),\n        "unrelated quickshell config was deleted",\n    )', 'for tool in ("quickshell", "qdbus6", "kdotool", "wpctl"):\n        self.assertIn(tool, proc.stdout)', 'os.unlink(os.path.join(self.bin_dir, "quickshell"))', 'self.assertIn("quickshell", proc.stdout)')
+
+
+def _installer_fixture_data_ids(tree, relpath):
+    if relpath != "tests/test_arena_installer.py":
+        return set()
+
+    patterns = {
+        ast.dump(ast.parse(src).body[0])
+        for src in INSTALLER_FIXTURE_DATA
+    }
+
+    ignored = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.stmt) and ast.dump(node) in patterns:
+            ignored.update(
+                id(n) for n in ast.walk(node)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+            )
+    return ignored
+
+
 def scan_source_for_isolation_violations(source, relpath="<source>"):
     """Static isolation tripwire over one Python test source.
 
@@ -146,11 +170,12 @@ def scan_source_for_isolation_violations(source, relpath="<source>"):
     violations = []
     tree = ast.parse(source, filename=relpath)
     docstrings = _docstring_constants(tree)
+    r4_ignored = docstrings | _installer_fixture_data_ids(tree, relpath)
 
     def unsafe_consts(nodes):
         consts = []
         for n in nodes:
-            consts.extend(_string_constants_in(n, docstrings))
+            consts.extend(_string_constants_in(n, r4_ignored))
         return [c for c in consts if UNSAFE_QUICKSHELL_CMD.search(c)]
 
     # R1/R2/R3 at call level.
@@ -194,7 +219,7 @@ def scan_source_for_isolation_violations(source, relpath="<source>"):
             continue
         scope_consts = []
         for s in body_stmts:
-            scope_consts.extend(_string_constants_in(s, docstrings))
+            scope_consts.extend(_string_constants_in(s, r4_ignored))
         if not any("dbus-run-session" in c for c in scope_consts):
             name = getattr(scope, "name", None)
             where = f"{relpath}: function '{name}'" if name else f"{relpath}: module top level"
@@ -405,6 +430,25 @@ def qdbus():
 '''
         self.assertEqual(scan_source_for_isolation_violations(benign, "benign"), [],
                          "namespaced 'quickshell' strings must not be flagged as launches")
+
+
+    def test_c2_installer_fixture_data_is_not_execution(self):
+        relpath = "tests/test_arena_installer.py"
+        with open(os.path.join(REPO_DIR, relpath), encoding="utf-8") as f:
+            source = f.read()
+
+        self.assertEqual(
+            scan_source_for_isolation_violations(source, relpath), []
+        )
+
+        for snippet in (
+            self.SNIPPET_RAW_ARGV,
+            self.SNIPPET_VARIABLE_ARGV,
+            self.SNIPPET_ENVLESS_LAUNCH,
+        ):
+            self.assertTrue(scan_source_for_isolation_violations(
+                source + chr(10) + snippet, relpath
+            ))
 
     def test_c3_runtime_proof_probe_has_no_live_session(self):
         """C3: an isolated quickshell probe observes no compositor and no live bus.

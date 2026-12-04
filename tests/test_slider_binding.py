@@ -21,11 +21,20 @@ Expected after the fix:
 
 import os
 import shutil
-import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import (
+    isolated_probe_env,
+    isolated_probe_workspace,
+    run_isolated_probe,
+    write_probe,
+)
 
 HARNESS = r"""import QtQuick
 import QtQuick.Layouts
@@ -208,35 +217,12 @@ def run_harness(timeout=90):
     if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
         raise unittest.SkipTest("quickshell or dbus-run-session not available")
     with tempfile.TemporaryDirectory(prefix="qs-slider-binding-") as tmp:
-        runtime_dir = os.path.join(tmp, "runtime")
-        os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
-        config_home = os.path.join(tmp, "cfg")
-        os.makedirs(config_home, exist_ok=True)
-
-        # Never inherit the live graphical session or its session bus.
-        env = os.environ.copy()
-        env.pop("WAYLAND_DISPLAY", None)
-        env.pop("DISPLAY", None)
-        env.pop("DBUS_SESSION_BUS_ADDRESS", None)
-        env.pop("JOURNAL_STREAM", None)
-        env.pop("INVOCATION_ID", None)
-        env.update({
-            "QT_QPA_PLATFORM": "offscreen",
-            "XDG_RUNTIME_DIR": runtime_dir,
-            "XDG_CONFIG_HOME": config_home,
-        })
-
-        probe = os.path.join(REPO_DIR, "_test_slider_binding_probe.qml")
-        try:
-            with open(probe, "w") as f:
-                f.write(HARNESS)
-            proc = subprocess.run(
-                ["dbus-run-session", "--", "quickshell", "-p", probe, "--no-duplicate"],
-                cwd=REPO_DIR, env=env, capture_output=True, text=True, timeout=timeout,
-            )
-        finally:
-            if os.path.exists(probe):
-                os.remove(probe)
+        env = isolated_probe_env(tmp)
+        workspace = isolated_probe_workspace(os.path.join(tmp, "workspace"))
+        probe = write_probe(workspace, HARNESS)
+        proc = run_isolated_probe(
+            probe, env, timeout=timeout, cwd=workspace
+        )
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     marker = "SLIDER_BINDING_RESULT:"
     if "SLIDER_BINDING_ERROR:" in combined:

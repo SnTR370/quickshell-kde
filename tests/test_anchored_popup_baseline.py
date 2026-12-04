@@ -24,11 +24,20 @@ Expected after the fix:
 
 import os
 import shutil
-import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import (
+    isolated_probe_env,
+    isolated_probe_workspace,
+    run_isolated_probe,
+    write_probe,
+)
 
 HARNESS = r"""import QtQuick
 import QtTest
@@ -256,53 +265,34 @@ exit 1
 def run_harness(timeout=120):
     if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
         raise unittest.SkipTest("quickshell or dbus-run-session not available")
-    tmp = tempfile.TemporaryDirectory(prefix="qs-popup-baseline-")
-    root = tmp.name
-    bindir = os.path.join(root, "bin")
-    state = os.path.join(root, "state")
-    runtime_dir = os.path.join(root, "runtime")
-    config_home = os.path.join(root, "cfg")
-    os.makedirs(bindir)
-    os.makedirs(state)
-    os.makedirs(runtime_dir, mode=0o700)
-    os.makedirs(config_home, exist_ok=True)
-    for name, body in (("kdotool", FAKE_KDOTOOL), ("qdbus6", FAKE_QDBUS)):
-        p = os.path.join(bindir, name)
-        with open(p, "w") as f:
-            f.write(body)
-        os.chmod(p, 0o755)
-    with open(os.path.join(state, "active"), "w") as f:
-        f.write("")
+    with tempfile.TemporaryDirectory(prefix="qs-popup-baseline-") as root:
+        bindir = os.path.join(root, "bin")
+        state = os.path.join(root, "state")
+        os.makedirs(bindir)
+        os.makedirs(state)
 
-    # Never inherit the live graphical session or its session bus.
-    env = os.environ.copy()
-    env.pop("WAYLAND_DISPLAY", None)
-    env.pop("DISPLAY", None)
-    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
-    env.pop("JOURNAL_STREAM", None)
-    env.pop("INVOCATION_ID", None)
-    env.update({
-        "XDG_CONFIG_HOME": config_home,
-        "XDG_RUNTIME_DIR": runtime_dir,
-        "XDG_CURRENT_DESKTOP": "KDE",
-        "KDE_FULL_SESSION": "true",
-        "QT_QPA_PLATFORM": "offscreen",
-        "FAKE_KWIN_STATE": state,
-        "PATH": bindir + os.pathsep + env.get("PATH", ""),
-    })
+        for name, body in (("kdotool", FAKE_KDOTOOL), ("qdbus6", FAKE_QDBUS)):
+            p = os.path.join(bindir, name)
+            with open(p, "w") as f:
+                f.write(body)
+            os.chmod(p, 0o755)
 
-    probe = os.path.join(REPO_DIR, "_test_popup_baseline_probe.qml")
-    try:
-        with open(probe, "w") as f:
-            f.write(HARNESS)
-        proc = subprocess.run(
-            ["dbus-run-session", "--", "quickshell", "-p", probe, "--no-duplicate"],
-            cwd=REPO_DIR, env=env, capture_output=True, text=True, timeout=timeout,
+        with open(os.path.join(state, "active"), "w") as f:
+            f.write("")
+
+        env = isolated_probe_env(os.path.join(root, "env"))
+        env.update({
+            "XDG_CURRENT_DESKTOP": "KDE",
+            "KDE_FULL_SESSION": "true",
+            "FAKE_KWIN_STATE": state,
+            "PATH": bindir + os.pathsep + env.get("PATH", ""),
+        })
+
+        workspace = isolated_probe_workspace(os.path.join(root, "workspace"))
+        probe = write_probe(workspace, HARNESS)
+        proc = run_isolated_probe(
+            probe, env, timeout=timeout, cwd=workspace
         )
-    finally:
-        if os.path.exists(probe):
-            os.remove(probe)
-        tmp.cleanup()
 
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     marker = "POPUP_BASELINE_RESULT:"
