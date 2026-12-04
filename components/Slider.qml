@@ -19,8 +19,52 @@ Item {
     implicitWidth: 150
     implicitHeight: 24
 
+    // Interaction-value contract.
+    //
+    // QML offers no way to ask whether a property is currently bound, so the
+    // component cannot auto-detect "controlled" (value bound to a model) vs
+    // "uncontrolled" (value owned by the slider) usage. Instead the consumer
+    // selects the mode explicitly:
+    //
+    //   false (default, legacy): interaction assigns `value` directly, so an
+    //     uncontrolled slider's public value follows mouse/wheel input. This
+    //     is byte-for-byte the pre-fix behaviour, including the fact that a
+    //     declarative `value:` binding is replaced by the first interaction.
+    //
+    //   true (opt-in): `value` is input-only. Interaction renders from
+    //     `_interactiveValue` and reports through valueModified, so a
+    //     declarative binding (e.g. `value: AudioService.volume`) survives and
+    //     later external updates keep moving the slider. Consumers using this
+    //     mode must update their model in onValueModified.
+    //
+    // In-repo consumers that bind `value` to a service and apply
+    // valueModified set this to true.
+    property bool preserveValueBinding: false
+
+    property real _interactiveValue: 0.0
+    property bool _userInteracting: false
+    readonly property real _displayValue: (root.preserveValueBinding && root._userInteracting) ? root._interactiveValue : value
+
+    onValueChanged: {
+        if (root.preserveValueBinding && root._userInteracting) {
+            _interactiveValue = value;
+            _userInteracting = false;
+        }
+    }
+
     function clamp(val) {
         return Math.max(root.minimumValue, Math.min(root.maximumValue, val));
+    }
+
+    function beginInteraction(newValue) {
+        root._interactiveValue = newValue;
+        if (root.preserveValueBinding) {
+            root._userInteracting = true;
+        } else {
+            // Legacy/uncontrolled contract: the slider owns `value`.
+            root.value = newValue;
+        }
+        root.valueModified(newValue);
     }
 
     // Background track
@@ -39,7 +83,7 @@ Item {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            width: Math.max(0, Math.min(parent.width, parent.width * ((root.value - root.minimumValue) / (root.maximumValue - root.minimumValue))))
+            width: Math.max(0, Math.min(parent.width, parent.width * ((root._displayValue - root.minimumValue) / (root.maximumValue - root.minimumValue))))
             radius: parent.radius
             color: root.progressColor
         }
@@ -73,8 +117,7 @@ Item {
             const rawVal = root.minimumValue + (ratio * range);
             const stepped = Math.round(rawVal / root.stepSize) * root.stepSize;
             const finalVal = root.clamp(stepped);
-            root.value = finalVal;
-            root.valueModified(finalVal);
+            root.beginInteraction(finalVal);
         }
 
         onPressed: mouse => updateFromMouse(mouse.x)
@@ -83,9 +126,8 @@ Item {
         }
         onWheel: wheel => {
             const delta = wheel.angleDelta.y > 0 ? root.stepSize : -root.stepSize;
-            const next = root.clamp(root.value + delta);
-            root.value = next;
-            root.valueModified(next);
+            const next = root.clamp(root._displayValue + delta);
+            root.beginInteraction(next);
         }
     }
 }
