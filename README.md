@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: KDE Plasma 6 | KWin Wayland](https://img.shields.io/badge/Platform-KDE%20Plasma%206%20%7C%20KWin%20Wayland-1d99f3)](https://kde.org/plasma-desktop/)
-[![Quickshell: 0.3.0+](https://img.shields.io/badge/Quickshell-0.3.0%2B-7c3aed)](https://quickshell.outfoxxed.me)
+[![Quickshell: 0.3.2+](https://img.shields.io/badge/Quickshell-0.3.2%2B-7c3aed)](https://quickshell.outfoxxed.me)
 [![Qt6 / QML](https://img.shields.io/badge/Qt6-QML-41cd52)](https://www.qt.io/)
 
 [**Overview**](#what-makes-this-kdekwin-native) · [**Features & Status**](#feature-highlights--verification-status) · [**Comparison**](#ecosystem-comparison) · [**Architecture**](#architecture-overview) · [**Quick Start**](#quick-start) · [**Configuration**](#configuration--customization) · [**Docs**](#documentation)
@@ -19,12 +19,37 @@
 
 **quickshell-kde** brings declarative QML/Quickshell customization—floating bars, slot-based modules, magnifying docks, anchored flyouts, and JSON-driven themes—directly to **KDE Plasma 6 on KWin Wayland**, without requiring you to migrate to a standalone tiling compositor such as Hyprland, Niri, or Sway.
 
-### Branch Availability (`feat/composable-shell-ux` vs `main`)
+### Current Release — a.b-0.01v
 
-| Branch | Milestone | Summary of Included Capabilities |
-| :--- | :--- | :--- |
-| **`feat/composable-shell-ux`** *(Active Development)* | **Milestone 3A** | Composable 4-edge Bar/Dock surfaces, zero-strut floating defaults, `ModuleRegistry` slot placement, `AnchoredPopup` flyouts (`AudioPopup`, `BrightnessPopup`, `MediaPopup`, `PowerPopup`, `WindowChooserPopup`), SNI system tray per-item visibility policies (`auto`/`always`/`hidden`) & overflow popup, deterministic KWin window identity & metadata cache, UUID-targeted KWin 6 window actions (activate, toggle minimize, graceful close, move to screen), and 20 automated unit/runtime regression tests. |
-| **`main`** *(Baseline Release)* | **Milestone 2** | Initial KWin Wayland D-Bus integration, top/side bar, magnifying dock with autohide, Spotlight launcher, PipeWire audio, UPower battery, MPRIS media popup, display brightness OSD, 4 theme presets, and settings window. |
+> [!WARNING]
+> First unified alpha/beta development release.
+> Not certified for daily-driver use.
+
+This release consolidates the latest development branches:
+
+- Composable Bar, Dock, Launcher, Control Center and Settings.
+- Dock Intellihide, keyboard navigation, stacks and notification badges.
+- Optional KWin Event Bridge with snapshot-based fallback.
+- Everyday, Classic and Minimal layout presets.
+- Slider binding and AnchoredPopup focus-race fixes.
+- Colosseum isolated test infrastructure.
+- Arena per-user installer with rollback and uninstall.
+
+**Release validation: 77/77 selected tests passed on December 5, 2026.**
+
+| Suite | Passed |
+| --- | ---: |
+| Isolation Contract | 10/10 |
+| Slider Binding | 10/10 |
+| Anchored Popup | 10/10 |
+| Arena Installer | 47/47 |
+
+Tests ran inside Bubblewrap with a read-only source tree,
+temporary HOME and private namespaces.
+
+This is selected regression evidence, not full hardware certification.
+
+See [Changelog](CHANGELOG.md) and [Arena Installer](installer/README.md).
 
 ---
 
@@ -55,9 +80,9 @@ Most Quickshell, AGS, and Waybar desktop suites target `wlroots` or standalone t
 
 ## Feature Highlights & Verification Status
 
-Capabilities are categorized below by their verification level in the repository test suite (`tests/test_milestone_3a.py` and `tests/test_runtime_ux.py`):
+Historical branch names indicate implementation history, not separate checkout requirements. Capabilities are categorized below by their verification level in the repository test suite (`tests/test_milestone_3a.py` and `tests/test_runtime_ux.py`):
 
-| Subsystem | Capability | Branch | Status | Verification Notes |
+| Subsystem | Capability | Original implementation branch | Status | Verification Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Composable Bar** | 4-edge placement (`top`/`bottom`/`left`/`right`), floating or attached, configurable height, opacity, blur, and `left`/`center`/`right` module slots via `ModuleRegistry` | `feat/composable-shell-ux` | **Implemented (Verified)** | Verified by `qmllint` & automated tests (`test_02`, `test_06`, `test_09`). |
 | **Dynamic Dock** | 4-edge placement, hover magnification, true autohide (`revealDelay`/`hideDelay`), contiguous input mask, running indicators, and unpinned running apps | `feat/composable-shell-ux` | **Implemented (Verified)** | Geometry, autohide state machine, and hover stability verified (`test_04`, `tst_dock_autohide.qml`). |
@@ -253,45 +278,27 @@ Quickshell's built-in tray and notification server).
 
 ## Quick Start
 
-Running **quickshell-kde** from a local checkout is completely isolated—it reads defaults from `./config/`, stores user overrides solely in `~/.config/quickshell-kde/`, and never alters your KDE Plasma configuration.
-
-### 1. Clone and Select Branch
+Use the release tag for a reproducible checkout:
 
 ```bash
-git clone https://github.com/SnTR370/quickshell-kde.git
+git clone --branch a.b-0.01v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 
-# Recommended: switch to the active Milestone 3A composable shell branch
-git checkout feat/composable-shell-ux
-
-# Or stay on 'main' for the Milestone 2 baseline release
+python3 installer/arena_installer.py doctor
+python3 installer/arena_installer.py install . --version a.b-0.01v --dry-run
 ```
 
-### 2. Run the Shell in Isolated Mode
+Review the installation plan and dependencies before installing.
+See the [Arena Installer guide](installer/README.md).
 
-```bash
-quickshell -p ./shell.qml
-```
+The installer does not install system packages or enable autostart by default.
+The shell itself interacts with the running desktop session.
 
-To stop the running shell instance at any time:
+Evaluate this experimental release in a disposable KDE Wayland session
+or virtual machine before replacing your existing desktop setup.
 
-```bash
-quickshell kill
-```
-
-### 3. Run Linting & Automated Verification Tests
-
-```bash
-# Full regression suite. Every test is session-safe: runtime probes run
-# offscreen inside private D-Bus sessions, and compositor tests spawn
-# their own nested kwin_wayland --virtual — your active Plasma session is
-# never touched. Live-session tests are opt-in (QS_KDE_LIVE_SESSION_TESTS=1).
-python3 -m unittest discover -s tests -v
-
-# Individual suites, e.g. the Milestone 3A suite (static contracts +
-# qmllint + isolated full-shell startup smoke)
-python3 -m unittest tests.test_milestone_3a -v
-```
+Run runtime tests in a dedicated isolated environment.
+A private D-Bus session alone is not a security sandbox.
 
 ---
 

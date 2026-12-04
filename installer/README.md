@@ -76,7 +76,6 @@ Versions must match `[A-Za-z0-9][A-Za-z0-9._+-]{0,63}`.
 python3 installer/arena_installer.py install ~/Projects/quickshell-kde
 python3 installer/arena_installer.py doctor
 ~/.local/bin/quickshell-kde          # start the shell
-~/.local/bin/quickshell-kde kill     # stop it
 
 # upgrade, then decide you do not like it:
 python3 installer/arena_installer.py update quickshell-kde-0.2.tar.gz
@@ -121,7 +120,7 @@ package provides it (Arch package names; adapt for your distribution).
 | `current` is dangling after a crash | `doctor` reports it; run `install` (same or new version) or `rollback` |
 | release dir exists but not in manifest | `doctor` flags it as an orphan; `uninstall` will **not** delete it; installing the same version takes it over |
 | wrong release active | `rollback` (ping-pongs `current`/`previous`), or `install --version <id>` any listed version |
-| locked out by `.lock` | only if another installer is truly running; otherwise delete the stale `~/.local/share/quickshell-kde/.lock` |
+| locked out by `.lock` | only if another installer is truly running; do not remove a lock file while another installer may hold it |
 | launcher broken/missing | re-run `install`; the launcher is regenerated on every install/update |
 
 Manual repair of last resort: `manifest.json` is plain JSON — the

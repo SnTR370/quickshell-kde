@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: KDE Plasma 6 | KWin Wayland](https://img.shields.io/badge/Platform-KDE%20Plasma%206%20%7C%20KWin%20Wayland-1d99f3)](https://kde.org/plasma-desktop/)
-[![Quickshell: 0.3.0+](https://img.shields.io/badge/Quickshell-0.3.0%2B-7c3aed)](https://quickshell.outfoxxed.me)
+[![Quickshell: 0.3.2+](https://img.shields.io/badge/Quickshell-0.3.2%2B-7c3aed)](https://quickshell.outfoxxed.me)
 [![Qt6 / QML](https://img.shields.io/badge/Qt6-QML-41cd52)](https://www.qt.io/)
 
 [**Genel Bakış**](#kdekwin-yerel-yapan-nedir) · [**Özellikler ve Durum**](#öne-çıkan-özellikler-ve-doğrulama-durumu) · [**Karşılaştırma**](#ekosistem-karşılaştırması) · [**Mimari**](#mimari-genel-bakış) · [**Hızlı Başlangıç**](#hızlı-başlangıç) · [**Yapılandırma**](#yapılandırma-ve-özelleştirme) · [**Belgeler**](#belgeler)
@@ -19,12 +19,37 @@
 
 **quickshell-kde**, bildirimsel (declarative) QML/Quickshell özelleştirmelerini—yüzen barlar, yuva (slot) tabanlı modüller, büyüten dock'lar, çıpalı (anchored) açılır pencereler ve JSON tabanlı temalar—Hyprland, Niri veya Sway gibi bağımsız döşemeli (tiling) bir pencere yöneticisine geçmenize gerek kalmadan doğrudan **KWin Wayland üzerindeki KDE Plasma 6** ortamına getirir.
 
-### Dal Durumu (`feat/composable-shell-ux` ve `main`)
+### Güncel Sürüm — a.b-0.01v
 
-| Dal (Branch) | Aşama (Milestone) | Dahil Edilen Yeteneklerin Özeti |
-| :--- | :--- | :--- |
-| **`feat/composable-shell-ux`** *(Aktif Geliştirme)* | **Milestone 3A** | 4 kenarlı birleştirilebilir Bar/Dock yüzeyleri, sıfır-strut yüzen varsayılanlar, `ModuleRegistry` yuva yerleşimi, `AnchoredPopup` açılır pencereleri (`AudioPopup`, `BrightnessPopup`, `MediaPopup`, `PowerPopup`, `WindowChooserPopup`), SNI sistem çekmecesi öğe bazlı görünürlük politikaları (`auto`/`always`/`hidden`) ve taşma açılır penceresi, deterministik KWin pencere kimliği ve meta veri önbelleği, UUID hedefli KWin 6 pencere eylemleri (odaklama, simge durumuna küçültme geçişi, zarif kapatma, ekrana taşıma) ve 20 otomatik birim/çalışma zamanı regresyon testi. |
-| **`main`** *(Temel Kararlı Sürüm)* | **Milestone 2** | İlk KWin Wayland D-Bus entegrasyonu, üst/yan bar, otomatik gizlenen büyüten dock, Spotlight tarzı başlatıcı, PipeWire ses, UPower pil, MPRIS medya açılır penceresi, ekran parlaklığı OSD'si, 4 tema önayarı ve ayarlar penceresi. |
+> [!WARNING]
+> İlk birleşik alpha/beta geliştirme sürümüdür.
+> Günlük kullanım kararlılığı henüz garanti edilmemektedir.
+
+Bu sürüm güncel geliştirme dallarını birleştirir:
+
+- Birleştirilebilir Bar, Dock, Başlatıcı, Kontrol Merkezi ve Ayarlar.
+- Dock Intellihide, klavye navigasyonu, yığınlar ve bildirim rozetleri.
+- İsteğe bağlı KWin Event Bridge ve sorgulama tabanlı geri dönüş.
+- Everyday, Classic ve Minimal düzen önayarları.
+- Slider değer bağları ve AnchoredPopup odak yarışı düzeltmeleri.
+- Colosseum yalıtılmış test altyapısı.
+- Arena kurulum, güncelleme, geri alma ve kaldırma aracı.
+
+**Sürüm doğrulaması: 5 Aralık 2026 tarihinde 77/77 seçili test başarılı.**
+
+| Test paketi | Başarılı |
+| --- | ---: |
+| Isolation Contract | 10/10 |
+| Slider Binding | 10/10 |
+| Anchored Popup | 10/10 |
+| Arena Installer | 47/47 |
+
+Testler salt okunur kaynak ağacı, geçici HOME ve ayrı namespace
+alanları içeren Bubblewrap ortamında çalıştırılmıştır.
+
+Bu sonuç tam donanım uyumluluğu garantisi değildir.
+
+[Sürüm notları](CHANGELOG.md) ve [Arena Installer](installer/README.md).
 
 ---
 
@@ -55,9 +80,9 @@
 
 ## Öne Çıkan Özellikler ve Doğrulama Durumu
 
-Aşağıdaki yetenekler, depo test paketindeki doğrulama düzeylerine göre kategorize edilmiştir (`tests/test_milestone_3a.py` ve `tests/test_runtime_ux.py`):
+Dal adları geliştirme geçmişini gösterir. Aşağıdaki yetenekler, depo test paketindeki doğrulama düzeylerine göre kategorize edilmiştir (`tests/test_milestone_3a.py` ve `tests/test_runtime_ux.py`):
 
-| Alt Sistem | Yetenek | Dal (Branch) | Durum | Doğrulama Notları |
+| Alt Sistem | Yetenek | İlk geliştirme dalı | Durum | Doğrulama Notları |
 | :--- | :--- | :--- | :--- | :--- |
 | **Birleştirilebilir Bar** | 4 kenar yerleşimi (`top`/`bottom`/`left`/`right`), yüzen veya yapışık, yapılandırılabilir yükseklik, opaklık, bulanıklık ve `ModuleRegistry` ile `left`/`center`/`right` modül yuvaları | `feat/composable-shell-ux` | **Uygulandı (Doğrulandı)** | `qmllint` ve otomatik testlerle doğrulandı (`test_02`, `test_06`, `test_09`). |
 | **Dinamik Dock** | 4 kenar yerleşimi, üzerine gelince büyüme, gerçek otomatik gizleme (`revealDelay`/`hideDelay`), kesintisiz giriş maskesi, çalışan göstergeleri ve sabitlenmemiş çalışan uygulamalar | `feat/composable-shell-ux` | **Uygulandı (Doğrulandı)** | Geometri, otomatik gizleme durum makinesi ve gezinme kararlılığı doğrulandı (`test_04`, `tst_dock_autohide.qml`). |
@@ -71,7 +96,7 @@ Aşağıdaki yetenekler, depo test paketindeki doğrulama düzeylerine göre kat
 | **Temalandırma ve Ayarlar Arayüzü** | Canlı tema değişimi (*Breeze Dark*, *Catppuccin Mocha*, *Nord*, *Tokyo Night*) ve yüzey, monitör ile çekmece politikası yönetimi için grafiksel `SettingsWindow` | `feat/composable-shell-ux` | **Uygulandı (Doğrulandı)** | Yapılandırma kalıcılığı, Milestone 2'den geçiş ve dar/normal düzen doğrulandı (`test_03`, `test_08`, `test_10`). |
 | **Çoklu Monitör Filtreleme** | Ekranlar ayrıldığında kilitlenmeyi önleme korumalı yüzey başına monitör seçimi (`"all"` veya açık çıkış listesi) | `main` ve `feat/composable-shell-ux` | **Kod Tamamlandı (Fiziksel Çoklu Monitör Doğrulanmadı)** | Filtreleme mantığı ve geri dönüş kuralları sentetik çoklu ekran testlerinde doğrulandı (`test_08`); fiziksel donanım takıp çıkarma işlemi başsız (headless) CI ortamında doğrulanmamıştır. |
 | **Bildirim Kutuları (Toast)** | Dahili `org.freedesktop.Notifications` sunucusu ve `ToastHost` katmanı | `main` ve `feat/composable-shell-ux` | **İsteğe Bağlı (varsayılan: `false`)** | KDE Plasma'nın yerel bildirim hizmetiyle çakışmayı önlemek için varsayılan olarak devre dışıdır. |
-| **Dinamik Duvar Kâğıdı Paletleri ve Düzen Önayarları** | Otomatik Material You / duvar kâğıdı renk çıkarımı ve tek tıklamayla düzen önayarları | *Planlandı* | **Planlandı (Yol Haritası)** | Milestone 3B/3C için planlanmıştır. |
+| **Dinamik Duvar Kâğıdı Paletleri** | Otomatik Material You / duvar kâğıdı renk çıkarımı | *Planlandı* | **Planlandı (Yol Haritası)** | Milestone 3B/3C için planlanmıştır. |
 
 ---
 
@@ -207,14 +232,14 @@ quickshell-kde/
 ### Doğrulanmış Referans Ortamı
 * **İşletim Sistemi**: Arch Linux (`x86_64`, rolling)
 * **Masaüstü / Bileştirici**: KDE Plasma `6.7.5` / KWin Wayland (`kwin_wayland 6.7.5`)
-* **Kabuk Sunucusu**: Quickshell `0.3.2` (`>= 0.3.0` gereklidir)
+* **Kabuk Sunucusu**: Quickshell `0.3.2` (`>= 0.3.2` gereklidir)
 * **Qt / Python**: Qt6 (`qdbus6`, `qmllint`, `qmltestrunner`) / Python `3.14` (`>= 3.9` gereklidir)
 
 ### Çalışma Zamanı Bağımlılıkları
 
 | Bileşen | Paket / İkili (Arch Linux) | Rol | Gereksinim |
 | :--- | :--- | :--- | :--- |
-| **Quickshell** | `quickshell` (`>= 0.3.0`) | Wayland layer-shell QML sunucusu ve yerel servis bağları | **Zorunlu** |
+| **Quickshell** | `quickshell` (`>= 0.3.2`) | Wayland layer-shell QML sunucusu ve yerel servis bağları | **Zorunlu** |
 | **KWin Wayland** | `kwin` / `plasma-workspace` | Bileştirici, `/VirtualDesktopManager`, `/WindowsRunner`, KWin Betikleme | **Zorunlu** |
 | **Qt6 D-Bus Araçları** | `qt6-tools` (`qdbus6`) | KWin çalışma alanı, pencere meta verileri ve parlaklık sorguları için D-Bus IPC | **Zorunlu** |
 | **Python 3** | `python` (`>= 3.9`) | Bloklamayan XDG `.desktop` girdi ayrıştırıcısı (`scan_apps.py`) | **Zorunlu** |
@@ -231,41 +256,26 @@ quickshell-kde/
 
 ## Hızlı Başlangıç
 
-**quickshell-kde**'yi yerel bir klondan çalıştırmak tamamen yalıtılmıştır—varsayılanları `./config/` dizininden okur, kullanıcı ayarlarını yalnızca `~/.config/quickshell-kde/` dizininde saklar ve KDE Plasma yapılandırmanızı asla değiştirmez.
-
-### 1. Klonlayın ve Dalı Seçin
+Belirli bir sürümü edinmek için sürüm etiketini kullanın:
 
 ```bash
-git clone https://github.com/SnTR370/quickshell-kde.git
+git clone --branch a.b-0.01v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 
-# Önerilen: Aktif Milestone 3A birleştirilebilir kabuk dalına geçin
-git checkout feat/composable-shell-ux
-
-# Veya Milestone 2 temel sürümü için 'main' dalında kalın
+python3 installer/arena_installer.py doctor
+python3 installer/arena_installer.py install . --version a.b-0.01v --dry-run
 ```
 
-### 2. Kabuğu Yalıtılmış Modda Çalıştırın
+Kurulumdan önce bağımlılıkları ve kurulum planını inceleyin.
+[Arena Installer kılavuzuna](installer/README.md) bakın.
 
-```bash
-quickshell -p ./shell.qml
-```
+Kurulum aracı sistem paketlerini otomatik yüklemez ve varsayılan
+olarak otomatik başlatmayı etkinleştirmez. Kabuk, çalıştırıldığında
+masaüstü oturumuyla etkileşim kurar.
 
-Çalışan kabuk örneğini istediğiniz zaman durdurmak için:
-
-```bash
-quickshell kill
-```
-
-### 3. Kod Denetimi (Lint) ve Otomatik Doğrulama Testlerini Çalıştırın
-
-```bash
-# Milestone 3A test paketini çalıştırın (tüm QML dosyalarında qmllint + 13 alt sistem testi içerir)
-python3 -m unittest tests/test_milestone_3a.py -v
-
-# Çalışma zamanı kullanıcı deneyimi regresyon test paketini çalıştırın (7 test)
-python3 -m unittest tests/test_runtime_ux.py -v
-```
+Bu deneysel sürümü ayrı bir KDE Wayland oturumunda veya sanal
+makinede değerlendirin. Çalışma zamanı testlerini yalıtılmış
+bir ortamda yürütün.
 
 ---
 
@@ -347,7 +357,7 @@ Temaları Ayarlar arayüzünden canlı olarak veya `theme_config.json` içindeki
   * [x] Deterministik KWin pencere kimliği çözümleme ve önbelleğe alınan `getWindowInfo` meta verileri
   * [x] İyimser olmayan durum mutabakatı ile UUID hedefli KWin 6 pencere eylemleri (etkinleştirme, küçültme geçişi, zarif kapatma, ekrana taşıma)
 * [ ] **Milestone 3B / 3C — Planlanan**:
-  * [ ] Düzen önayarları (macOS tarzı yüzen dock, klasik KDE/Windows paneli, minimalist üst bar)
+  * [x] Düzen önayarları (macOS tarzı yüzen dock, klasik KDE/Windows paneli, minimalist üst bar)
   * [ ] Dinamik duvar kâğıdı renk çıkarımı (Material You / `matugen` palet üretimi)
   * [ ] Otomatik `qmllint` ve başsız QML birim testleri için GitHub Actions CI iş akışı
 
