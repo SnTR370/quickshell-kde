@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import "../services"
+import "TooltipGeometry.js" as TooltipGeometry
 
 Item {
     id: root
@@ -12,12 +13,24 @@ Item {
     property string edge: "bottom"
     property int offset: 4
 
+    // Logical-pixel ceiling for this output. PopupWindow sizes are logical,
+    // so fractional display scaling is applied by the compositor without
+    // changing this budget. The margin keeps a sliding tooltip off the edge.
+    readonly property int _maxPopupWidth: TooltipGeometry.maxPopupWidth(
+        (root.parentWindow && root.parentWindow.screen) ? root.parentWindow.screen.width : 0,
+        8, 360)
+
     // When parentWindow is provided, render as an unclipped Wayland PopupWindow (Qt::ToolTip)
     Loader {
         id: popupLoader
         active: root.parentWindow !== null && root.show && root.text.length > 0
         sourceComponent: PopupWindow {
             id: pop
+            // Quickshell PopupWindow defaults to a 100x100 window. Bind its
+            // implicit size to the bubble so the Wayland positioner constrains
+            // the real tooltip surface instead of a 100x100 placeholder.
+            implicitWidth: popupBubble.width
+            implicitHeight: popupBubble.height
             anchor.window: root.parentWindow
             anchor.item: root.anchorItem || root.parent
             anchor.edges: {
@@ -49,7 +62,8 @@ Item {
             color: "transparent"
 
             Rectangle {
-                width: Math.min(popupLabel.implicitWidth + 16, 360)
+                id: popupBubble
+                width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
                 height: popupLabel.implicitHeight + 8
                 radius: Theme.radiusSmall
                 color: Theme.card
@@ -59,7 +73,7 @@ Item {
                 Text {
                     id: popupLabel
                     anchors.centerIn: parent
-                    width: Math.min(implicitWidth, 344)
+                    width: Math.max(0, Math.min(implicitWidth, popupBubble.width - 16))
                     text: root.text
                     color: Theme.foreground
                     font.family: Theme.fontFamily
