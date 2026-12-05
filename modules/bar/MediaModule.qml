@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../../services"
 import "../../components"
 import "../media"
+import "."
 
 Surface {
     id: root
@@ -11,10 +12,13 @@ Surface {
     property string surfaceEdge: "top"
     property bool popupOpen: false
 
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
+
     visible: MprisService.hasPlayers
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: layout.implicitWidth + 8
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     color: (mediaMouse.containsMouse || root.popupOpen) ? Theme.hover : "transparent"
 
     MouseArea {
@@ -28,10 +32,11 @@ Surface {
     RowLayout {
         id: layout
         anchors.centerIn: parent
-        spacing: 4
+        spacing: BarStyle.moduleSpacing
 
         IconButton {
-            size: Math.min(root.implicitHeight - 4, 20)
+            size: BarStyle.controlSize
+            iconSize: BarStyle.iconSize
             icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
             iconColor: Theme.accent
             onClicked: MprisService.playPause()
@@ -41,9 +46,11 @@ Surface {
             text: (MprisService.trackArtist ? (MprisService.trackArtist + " - ") : "") + MprisService.trackTitle
             color: Theme.foreground
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: BarStyle.fontSize
             elide: Text.ElideRight
-            Layout.maximumWidth: 160
+            visible: !root.isVertical
+            Layout.maximumWidth: BarStyle.mediaMaxWidth
+            Layout.preferredWidth: Math.min(implicitWidth, BarStyle.mediaMaxWidth)
         }
     }
 

@@ -597,11 +597,16 @@ class TestDesktopUX(unittest.TestCase):
             media_content = f.read()
         with open(os.path.join(REPO_DIR, "modules/bar/TrayModule.qml")) as f:
             tray_content = f.read()
+        with open(os.path.join(REPO_DIR, "modules/bar/BarStyle.qml")) as f:
+            style_content = f.read()
 
         self.assertNotIn("implicitHeight: parent ? parent.height : 26", media_content)
-        self.assertIn("ConfigService.barHeight", media_content)
+        # Density now comes from the shared bar-local metric ladder, which is
+        # itself bound to the configured thickness (not a circular parent).
+        self.assertIn("ConfigService.barHeight", style_content)
+        self.assertIn("BarStyle.itemHeight", media_content)
         self.assertNotIn("implicitHeight: 34", tray_content)
-        self.assertIn("ConfigService.barHeight", tray_content)
+        self.assertIn("BarStyle.itemHeight", tray_content)
 
     def test_19_dock_autohide_hover_and_popup_ownership(self):
         """Unit & Structural test: Verify Dock autohide uses HoverHandler and tracks active popup ownership."""

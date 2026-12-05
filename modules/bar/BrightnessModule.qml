@@ -11,9 +11,12 @@ Surface {
     property string surfaceEdge: "top"
     property bool popupOpen: false
 
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: layout.implicitWidth + 8
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
+
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_kscreen"
     color: (brightMouse.containsMouse || root.popupOpen || root.isSettingsActive) ? Theme.hover : "transparent"
     visible: BrightnessService.supported
@@ -26,11 +29,11 @@ Surface {
     RowLayout {
         id: layout
         anchors.centerIn: parent
-        spacing: 4
+        spacing: BarStyle.moduleSpacing
 
         SvgIcon {
             icon: root.iconName
-            size: 14
+            size: BarStyle.iconSize
             color: Theme.warning
         }
 
@@ -38,8 +41,9 @@ Surface {
             text: BrightnessService.percentage + "%"
             color: Theme.foreground
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: BarStyle.fontSize
             font.bold: true
+            visible: !root.isVertical
         }
     }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import "../../services"
 import "../../components"
+import "."
 
 Item {
     id: root
@@ -8,14 +9,15 @@ Item {
     property var barWindowRef: null
     property string surfaceEdge: "top"
 
-    implicitWidth: Math.max(20, ConfigService.barHeight - 6)
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
+    implicitWidth: BarStyle.controlSize
+    implicitHeight: BarStyle.itemHeight
 
     IconButton {
         anchors.centerIn: parent
         parentWindow: root.barWindowRef
         edge: root.surfaceEdge
-        size: Math.min(root.implicitHeight, 26)
+        size: Math.min(root.implicitHeight, BarStyle.controlSize)
+        iconSize: BarStyle.iconSize
         icon: "start-here-kde"
         iconColor: Theme.primary
         active: ConfigService.launcherVisible

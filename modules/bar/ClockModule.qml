@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "."
 
 Surface {
     id: root
@@ -9,9 +10,15 @@ Surface {
     property var barWindowRef: null
     property string surfaceEdge: "top"
 
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: layout.implicitWidth + 10
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
+    // Very thin vertical bars cannot fit "hh:mm" horizontally; stack the
+    // hours and minutes instead of letting the module escape the bar.
+    readonly property bool compactVertical: isVertical && ConfigService.barHeight < 40
+
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_clock"
     color: (clockMouse.containsMouse || root.isSettingsActive) ? Theme.hover : "transparent"
 
@@ -36,27 +43,53 @@ Surface {
     RowLayout {
         id: layout
         anchors.centerIn: parent
-        spacing: 6
+        spacing: BarStyle.moduleSpacing
 
         SvgIcon {
             icon: "preferences-system-time"
-            size: 14
+            size: BarStyle.iconSize
             color: Theme.accent
+            visible: !root.isVertical
         }
 
         Text {
-            text: root.currentTime
+            text: root.isVertical ? root.currentTime.substring(0, 5) : root.currentTime
+            visible: !root.compactVertical
             color: Theme.foreground
             font.family: Theme.fontFamilyMono
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: BarStyle.fontSize
             font.bold: true
+        }
+
+        Column {
+            visible: root.compactVertical
+            spacing: -1
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.currentTime.substring(0, 2)
+                color: Theme.foreground
+                font.family: Theme.fontFamilyMono
+                font.pixelSize: Math.max(9, BarStyle.fontSize - 2)
+                font.bold: true
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.currentTime.substring(3, 5)
+                color: Theme.foreground
+                font.family: Theme.fontFamilyMono
+                font.pixelSize: Math.max(9, BarStyle.fontSize - 2)
+                font.bold: true
+            }
         }
 
         Text {
             text: root.currentDate
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall - 1
+            font.pixelSize: BarStyle.captionSize
+            visible: !root.isVertical
         }
     }
 

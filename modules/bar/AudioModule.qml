@@ -2,18 +2,22 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "."
 
 Surface {
     id: root
 
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: layout.implicitWidth + 8
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     color: (audioMouse.containsMouse || root.popupOpen) ? Theme.hover : "transparent"
 
     property var barWindowRef: null
     property string surfaceEdge: "top"
     property bool popupOpen: false
+
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
 
     readonly property string iconName: {
         if (AudioService.muted) return "audio-volume-muted";
@@ -27,11 +31,11 @@ Surface {
     RowLayout {
         id: layout
         anchors.centerIn: parent
-        spacing: 4
+        spacing: BarStyle.moduleSpacing
 
         SvgIcon {
             icon: root.iconName
-            size: 14
+            size: BarStyle.iconSize
             color: AudioService.muted ? Theme.error : Theme.primary
         }
 
@@ -39,8 +43,9 @@ Surface {
             text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
             color: AudioService.muted ? Theme.error : Theme.foreground
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: BarStyle.fontSize
             font.bold: true
+            visible: !root.isVertical
         }
     }
 

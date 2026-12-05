@@ -2,6 +2,7 @@ import QtQuick
 import "../../services"
 import "../../components"
 import "../controlcenter"
+import "."
 
 Item {
     id: root
@@ -46,15 +47,16 @@ Item {
         }
     }
 
-    implicitWidth: Math.max(20, ConfigService.barHeight - 6)
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
+    implicitWidth: BarStyle.controlSize
+    implicitHeight: BarStyle.itemHeight
 
     IconButton {
         id: ccIcon
         anchors.centerIn: parent
         parentWindow: root.barWindowRef
         edge: root.surfaceEdge
-        size: Math.min(root.implicitHeight, 26)
+        size: BarStyle.controlSize
+        iconSize: BarStyle.iconSize
         icon: "configure"
         iconColor: root.popupOpen ? Theme.contrastColor(Theme.primary) : Theme.primary
         active: root.popupOpen

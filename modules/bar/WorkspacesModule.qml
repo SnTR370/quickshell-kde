@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "."
 
 Surface {
     id: root
@@ -9,15 +10,18 @@ Surface {
     property var barWindowRef: null
     property string surfaceEdge: "top"
 
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: rowLayout.implicitWidth + 4
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
+
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: rowLayout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     color: "transparent"
 
     RowLayout {
         id: rowLayout
         anchors.centerIn: parent
-        spacing: 3
+        spacing: Math.max(2, BarStyle.moduleSpacing - 1)
 
         Repeater {
             model: KWinService.desktops
@@ -27,8 +31,8 @@ Surface {
                 required property var modelData
                 required property int index
 
-                implicitWidth: modelData.active ? 24 : 18
-                implicitHeight: Math.min(root.implicitHeight - 6, 20)
+                implicitWidth: modelData.active ? BarStyle.workspaceActiveWidth : BarStyle.workspaceInactiveWidth
+                implicitHeight: BarStyle.workspaceHeight
                 radius: Theme.radiusSmall
                 color: modelData.active ? Theme.primary : (wsMouse.containsMouse ? Theme.hover : "transparent")
 
@@ -40,7 +44,7 @@ Surface {
                     text: String(modelData.index !== undefined ? (modelData.index + 1) : (index + 1))
                     color: modelData.active ? Theme.contrastColor(Theme.primary) : (wsMouse.containsMouse ? Theme.foreground : Theme.foregroundMuted)
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: BarStyle.fontSize
                     font.bold: modelData.active
                 }
 

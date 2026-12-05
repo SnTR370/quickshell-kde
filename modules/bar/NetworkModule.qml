@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "."
 
 Surface {
     id: root
@@ -9,9 +10,12 @@ Surface {
     property var barWindowRef: null
     property string surfaceEdge: "top"
 
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: layout.implicitWidth + 8
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
+
+    implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
+    borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_networkmanagement"
     color: (netMouse.containsMouse || root.isSettingsActive) ? Theme.hover : "transparent"
 
@@ -34,11 +38,11 @@ Surface {
     RowLayout {
         id: layout
         anchors.centerIn: parent
-        spacing: 4
+        spacing: BarStyle.moduleSpacing
 
         SvgIcon {
             icon: root.iconName
-            size: 14
+            size: BarStyle.iconSize
             color: NetworkService.connected ? Theme.primary : Theme.error
         }
 
@@ -46,8 +50,9 @@ Surface {
             text: NetworkService.connected ? (NetworkService.connectionType === "ethernet" ? "Wired" : (NetworkService.ssid || "Connected")) : "Offline"
             color: Theme.foreground
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: BarStyle.fontSize
             elide: Text.ElideRight
+            visible: !root.isVertical
             Layout.maximumWidth: 100
         }
     }

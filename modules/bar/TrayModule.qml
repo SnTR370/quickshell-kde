@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell.Services.SystemTray
 import "../../services"
 import "../../components"
+import "."
 
 Surface {
     id: root
@@ -10,6 +11,8 @@ Surface {
     property var barWindowRef: null
     property string surfaceEdge: "top"
     property bool overflowOpen: false
+
+    readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
 
     readonly property var rawItems: SystemTray.items ? SystemTray.items.values : []
 
@@ -67,15 +70,16 @@ Surface {
     }
 
     visible: root.visibleItems.length > 0 || root.hasHiddenItems
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
-    implicitWidth: trayLayout.implicitWidth + 8
+    implicitHeight: root.isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
+    implicitWidth: trayLayout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
-    color: Theme.alpha(Theme.surfaceVariant, 0.6)
+    borderVisible: false
+    color: "transparent"
 
     RowLayout {
         id: trayLayout
         anchors.centerIn: parent
-        spacing: 4
+        spacing: Math.max(2, BarStyle.moduleSpacing - 2)
 
         Repeater {
             model: root.visibleItems
@@ -84,8 +88,8 @@ Surface {
                 id: trayDelegate
                 required property var modelData
 
-                implicitWidth: Math.max(16, ConfigService.barHeight - 8)
-                implicitHeight: Math.max(16, ConfigService.barHeight - 8)
+                implicitWidth: BarStyle.trayItemSize
+                implicitHeight: BarStyle.trayItemSize
 
                 Rectangle {
                     anchors.fill: parent
@@ -95,7 +99,7 @@ Surface {
                     SvgIcon {
                         anchors.centerIn: parent
                         icon: (trayDelegate.modelData && trayDelegate.modelData.icon && String(trayDelegate.modelData.icon).length > 0) ? String(trayDelegate.modelData.icon) : ((trayDelegate.modelData && trayDelegate.modelData.iconName) || "application-x-executable")
-                        size: Math.max(14, ConfigService.barHeight - 12)
+                        size: BarStyle.trayIconSize
                     }
 
                     MouseArea {
@@ -135,8 +139,8 @@ Surface {
         Item {
             id: chevronBtn
             visible: root.hasHiddenItems
-            implicitWidth: Math.max(16, ConfigService.barHeight - 8)
-            implicitHeight: Math.max(16, ConfigService.barHeight - 8)
+            implicitWidth: BarStyle.trayItemSize
+            implicitHeight: BarStyle.trayItemSize
 
             Rectangle {
                 anchors.fill: parent
@@ -146,7 +150,7 @@ Surface {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: root.overflowOpen ? "arrow-up" : "arrow-down"
-                    size: Math.max(12, ConfigService.barHeight - 14)
+                    size: Math.max(12, BarStyle.trayIconSize - 2)
                     color: root.overflowOpen ? Theme.primary : Theme.foregroundMuted
                 }
 

@@ -10,15 +10,16 @@ Item {
     property string surfaceEdge: "top"
     property bool popupOpen: false
 
-    implicitWidth: Math.max(20, ConfigService.barHeight - 6)
-    implicitHeight: Math.max(20, ConfigService.barHeight - 6)
+    implicitWidth: BarStyle.controlSize
+    implicitHeight: BarStyle.itemHeight
 
     IconButton {
         id: powerIcon
         anchors.centerIn: parent
         parentWindow: root.barWindowRef
         edge: root.surfaceEdge
-        size: Math.min(root.implicitHeight, 26)
+        size: BarStyle.controlSize
+        iconSize: BarStyle.iconSize
         icon: "system-shutdown"
         iconColor: root.popupOpen ? Theme.contrastColor(Theme.error) : Theme.error
         active: root.popupOpen

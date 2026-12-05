@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import "../../services"
 import "../../components"
 import "."
+import "BarLayout.js" as BarLayout
 
 Variants {
     id: root
@@ -107,18 +108,20 @@ Variants {
             color: Theme.alpha(Theme.background, ConfigService.barOpacity)
 
             // Horizontal Bar Layout
-            RowLayout {
+            Item {
+                id: horizontalLayout
                 visible: !barWindow.isVertical
                 anchors.fill: parent
-                anchors.leftMargin: 6
-                anchors.rightMargin: 6
-                spacing: 4
+                anchors.leftMargin: BarStyle.edgePadding
+                anchors.rightMargin: BarStyle.edgePadding
 
                 // Left Section
                 RowLayout {
-                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
-                    Layout.fillHeight: true
-                    spacing: 4
+                    id: leftSection
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: parent.height
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barLeft
@@ -154,14 +157,16 @@ Variants {
                     }
                 }
 
-                // Center Spacer
-                Item { Layout.fillWidth: true }
-
-                // Center Section
+                // Center Section: pinned to the output midpoint. BarLayout.js
+                // only shifts it when edge content would physically collide.
                 RowLayout {
-                    Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-                    Layout.fillHeight: true
-                    spacing: 4
+                    id: centerSection
+                    y: 0
+                    height: parent.height
+                    x: BarLayout.centerAxis(parent.width, implicitWidth,
+                                            leftSection.implicitWidth, rightSection.implicitWidth,
+                                            BarStyle.sectionSpacing)
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barCenter
@@ -197,14 +202,13 @@ Variants {
                     }
                 }
 
-                // Right Spacer
-                Item { Layout.fillWidth: true }
-
                 // Right Section
                 RowLayout {
-                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    Layout.fillHeight: true
-                    spacing: 4
+                    id: rightSection
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: parent.height
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barRight
@@ -242,18 +246,19 @@ Variants {
             }
 
             // Vertical Bar Layout
-            ColumnLayout {
+            Item {
+                id: verticalLayout
                 visible: barWindow.isVertical
                 anchors.fill: parent
-                anchors.topMargin: 8
-                anchors.bottomMargin: 8
-                spacing: 8
+                anchors.topMargin: BarStyle.edgePadding
+                anchors.bottomMargin: BarStyle.edgePadding
 
                 // Top Section
                 ColumnLayout {
-                    Layout.alignment: Qt.AlignTop | Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    spacing: 8
+                    id: topSection
+                    anchors.top: parent.top
+                    width: parent.width
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barLeft
@@ -289,14 +294,14 @@ Variants {
                     }
                 }
 
-                // Center Spacer
-                Item { Layout.fillHeight: true }
-
-                // Center Section
+                // Center Section: same collision rule on the vertical axis.
                 ColumnLayout {
-                    Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    spacing: 8
+                    id: centerSectionV
+                    width: parent.width
+                    y: BarLayout.centerAxis(parent.height, implicitHeight,
+                                            topSection.implicitHeight, bottomSection.implicitHeight,
+                                            BarStyle.sectionSpacing)
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barCenter
@@ -332,14 +337,12 @@ Variants {
                     }
                 }
 
-                // Bottom Spacer
-                Item { Layout.fillHeight: true }
-
                 // Bottom Section
                 ColumnLayout {
-                    Layout.alignment: Qt.AlignBottom | Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    spacing: 8
+                    id: bottomSection
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    spacing: BarStyle.moduleSpacing
 
                     Repeater {
                         model: ConfigService.barRight

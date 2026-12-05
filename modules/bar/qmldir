@@ -1,3 +1,4 @@
+singleton BarStyle 1.0 BarStyle.qml
 Bar 1.0 Bar.qml
 LauncherButton 1.0 LauncherButton.qml
 WorkspacesModule 1.0 WorkspacesModule.qml
