@@ -589,7 +589,7 @@ class TestDesktopUX(unittest.TestCase):
         """Structural test: Verify Dock blurRegion is disabled when dock is hidden to eliminate ghost blur."""
         with open(os.path.join(REPO_DIR, "modules/dock/Dock.qml")) as f:
             dock_content = f.read()
-        self.assertIn("(ConfigService.blurEnabled && dockWindow.isRevealed) ? dockSurface : null", dock_content)
+        self.assertIn("(ConfigService.blurEnabled && dockWindow.isRevealed) ? dockRestArea : null", dock_content)
 
     def test_18_bar_density_bounded_contract(self):
         """Structural test: Verify Bar and modules use bounded density height instead of circular parent.height."""

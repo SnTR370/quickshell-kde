@@ -4,7 +4,7 @@
   "atlas_path": "docs/reference/DOCK_FEATURE_ATLAS_2026-10-26.txt",
   "initial_repo_reference": "SnTR370/quickshell-kde feat/beta-layout-presets a47e333f7a3214ac71fa853920771d287eec2193",
   "truth_rule": "Repository code + verified tests + commit history are authoritative for status, never the 26 Oct atlas. This file is the working queue; every status change must cite fresh evidence.",
-  "active_nonatlas_work": "Layout Presets was completed and pushed as feat/beta-layout-presets a47e333f7a3214ac71fa853920771d287eec2193 (2026-10-30). Visual live UI tests remain unverified. No other active agent confirmed in this worktree (feat/rush-orchestrator).",
+  "active_nonatlas_work": "Layout Presets was completed and pushed as feat/beta-layout-presets a47e333f7a3214ac71fa853920771d287eec2193 (2026-10-30). Visual live UI tests remain unverified. No other active agent confirmed in this worktree (feat/rush-orchestrator). P0 fixed-dock input regression fixed on fix/dock-fixed-input (2026-12-06): runtime switch into fixed mode froze the wl_surface input region at the slide-Translate (hidden) position — visible but unclickable dock; mask/blur Regions now track an untransformed dockRestArea mirror (tests/test_dock_fixed_input.py; WAYLAND_DEBUG protocol proof in isolated nested KWin).",
   "audit_2026_10_30": {
     "audited_by": "rush bootstrap session on feat/rush-orchestrator at a47e333",
     "baseline_tests": "python3 -m unittest discover -s tests -> 158 tests, 1 failure (test_runtime_ux test_12_live_kwin_running_apps_enumeration: live-session test depending on the user's currently running Spotify/MPRIS state; environmental, not a code regression at this commit), 2 skipped (bridge plugin not built in this checkout, expected per services/kwin/bridge/README.md).",

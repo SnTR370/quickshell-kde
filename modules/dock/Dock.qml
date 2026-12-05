@@ -281,13 +281,19 @@ Variants {
 
         // Disable blur region completely when dock is hidden to prevent ghost blur artifacts
         BackgroundEffect.blurRegion: Region {
-            item: (ConfigService.blurEnabled && dockWindow.isRevealed) ? dockSurface : null
+            item: (ConfigService.blurEnabled && dockWindow.isRevealed) ? dockRestArea : null
         }
 
         // Mask region for click-through: when hidden, ONLY physical edge trigger intercepts pointer.
         // When revealed, dockInteractiveArea keeps edge, offset gap, and surface active to prevent pointer-leave flicker.
+        // Fixed mode (and the blur region above) tracks dockRestArea: Quickshell's Region builds
+        // its rect from the item's mapToScene(), which bakes in the slide Translate, and only
+        // re-evaluates on x/y/width/height changes — never on transform changes. Referencing
+        // dockSurface directly froze the input region at the hidden (translated) position when
+        // auto-hide/intellihide was disabled at runtime, leaving the dock visible with an
+        // off-surface (effectively empty) input region: unclickable.
         mask: Region {
-            item: !dockWindow.autoHide ? dockSurface : (dockWindow.isRevealed ? dockInteractiveArea : edgeTrigger)
+            item: !dockWindow.autoHide ? dockRestArea : (dockWindow.isRevealed ? dockInteractiveArea : edgeTrigger)
         }
 
         Timer {
@@ -615,6 +621,22 @@ Variants {
                     }
                 }
             }
+        }
+
+        // Untransformed mirror of dockSurface's REST geometry (position and
+        // size; the autohide slide Translate never touches x/y/width/height).
+        // The mask and blur Regions must reference THIS item, not dockSurface:
+        // Quickshell's Region bakes mapToScene() transforms into its rect and
+        // never re-evaluates on transform-only changes, so a Region bound to
+        // the translated surface would freeze at the hidden position. Must be
+        // a sibling (not a child) of dockSurface: a child's mapToScene would
+        // inherit the parent's Translate.
+        Item {
+            id: dockRestArea
+            x: dockSurface.x
+            y: dockSurface.y
+            width: dockSurface.width
+            height: dockSurface.height
         }
     }
 }
