@@ -24,20 +24,27 @@ geometry (x/y/width/height); mask and blur regions track it. A sibling is
 required: a child's mapToScene() would inherit dockSurface's Translate.
 
 The E2E test below reproduces the exact live path in an isolated nested
-KWin (private XDG dirs + throwaway D-Bus + kwin_wayland --virtual, the
-Colosseum isolation pattern): it loads the real Dock.qml in autohide
-mode, lets it settle hidden, switches to fixed mode at runtime and parses
-the client's WAYLAND_DEBUG protocol stream, asserting the dock layer
-surface's final wl_surface input region lies inside the surface and
-covers the dock (not the 8px edge trigger strip). Protocol-level input
-region inspection is the compositor contract for clickability; physical
-pointer verification on the live session remains a manual smoke test.
+KWin (private XDG dirs via qs_test_env.isolated_probe_env + throwaway
+D-Bus + kwin_wayland --virtual, the Colosseum isolation pattern): it
+loads the real Dock.qml in autohide mode, lets it settle hidden,
+switches to fixed mode at runtime and parses the client's WAYLAND_DEBUG
+protocol stream, asserting the dock layer surface's final wl_surface
+input region lies inside the surface and covers the dock (not the 8px
+edge trigger strip). Protocol-level input region inspection is the
+compositor contract for clickability; physical pointer verification on
+the live session remains a manual smoke test.
+
+The E2E class is GATED: it runs only with QS_KDE_GRAPHICAL_RIG_TESTS=1,
+until the virtualized-compositor isolation pattern is re-validated as a
+hardened isolation guarantee. The static regression tests above run
+unconditionally and carry the contract by default.
 """
 
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -47,7 +54,7 @@ import unittest
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(TESTS_DIR)
 sys.path.insert(0, TESTS_DIR)
-from qs_test_env import isolated_probe_workspace  # noqa: E402
+from qs_test_env import isolated_probe_env, isolated_probe_workspace  # noqa: E402
 
 DOCK_QML = os.path.join(REPO_DIR, "modules/dock", "Dock.qml")
 
@@ -210,14 +217,43 @@ def wait_for(predicate, timeout_s, what):
     raise AssertionError("timed out waiting for " + what)
 
 
+def terminate_group(proc, grace_s=10.0):
+    """Terminate a launch AND every process it forked into its own session.
+
+    The rig's launches use start_new_session=True, so the child is its own
+    process-group leader and the kill reaches wrapped children (e.g.
+    dbus-run-session -> quickshell) that a bare terminate()/kill() could
+    orphan if the wrapper does not forward the signal.
+    """
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        proc.terminate()
+    deadline = time.monotonic() + grace_s
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if proc.poll() is None:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+    proc.wait(timeout=10)
+
+
 def run_inner(testroot):
     """Rig phases inside the dbus-run-session. Raises on any failure."""
     logs = os.path.join(testroot, "logs")
-    runtime = os.path.join(testroot, "runtime")
     config = os.path.join(testroot, "config", "quickshell-kde")
     for d in (logs, config):
         os.makedirs(d, exist_ok=True)
-    os.makedirs(runtime, mode=0o700)
+    # Single creation point: the outer test's isolated_probe_env() created
+    # the private runtime dir (mode 0700) before starting dbus-run-session,
+    # which places its transient bus socket there. Re-creating it here is
+    # what crashed the inner rig with FileExistsError.
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    assert runtime, "inner rig must run under the isolated XDG_RUNTIME_DIR"
     workspace = isolated_probe_workspace(
         os.path.join(testroot, "ws"),
         links=("services", "config", "components", "modules", "themes"))
@@ -243,7 +279,7 @@ def run_inner(testroot):
         ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
          "--no-lockscreen", "--no-kactivities", "--socket", "kwine2e"],
         stdout=open(os.path.join(logs, "kwin.log"), "w"),
-        stderr=subprocess.STDOUT, env=os.environ)
+        stderr=subprocess.STDOUT, env=os.environ, start_new_session=True)
     try:
         wait_for(lambda: os.path.exists(os.path.join(runtime, "kwine2e")),
                  15, "kwin wayland socket")
@@ -254,18 +290,13 @@ def run_inner(testroot):
             ["dbus-run-session", "--", "quickshell", "-p", probe, "--no-duplicate"],
             stdout=open(os.path.join(logs, "qs.log"), "w"),
             stderr=open(os.path.join(logs, "wayland.log"), "w"),
-            env=probe_env)
+            env=probe_env, start_new_session=True)
         try:
             wait_for(lambda: "RIG FIXED-SWITCH" in read(os.path.join(logs, "qs.log")),
                      30, "fixed-mode switch marker")
             time.sleep(2.0)  # let the reveal animation and region settle
         finally:
-            qs.terminate()
-            try:
-                qs.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                qs.kill()
-                qs.wait(timeout=10)
+            terminate_group(qs)
 
         wl_log = read(os.path.join(logs, "wayland.log"))
         size, regions, exclusive = parse_dock_input_regions(wl_log)
@@ -291,21 +322,25 @@ def run_inner(testroot):
             "(iconSize 44 + 16 + floating offset 8), got %s" % (exclusive,)
         print("RIG-STEP fixed-region-inside-surface")
     finally:
-        if kwin.poll() is None:
-            kwin.kill()
-        try:
-            subprocess.run(["pkill", "-P", str(kwin.pid)], timeout=10, env=os.environ)
-        except Exception:
-            pass
-        kwin.wait(timeout=15)
+        terminate_group(kwin)
 
 
 class TestKWinRigFixedDockInput(unittest.TestCase):
     """E2E: runtime autohide->fixed switch must land the dock's input region
-    on its rest geometry (inside the layer surface)."""
+    on its rest geometry (inside the layer surface).
+
+    GATED: runs only with QS_KDE_GRAPHICAL_RIG_TESTS=1. The virtual-KWin
+    isolation pattern is the repo's established rig recipe, but hardened
+    compositor isolation has not been re-validated, so the default suite
+    must never start a compositor.
+    """
 
     @classmethod
     def setUpClass(cls):
+        if os.environ.get("QS_KDE_GRAPHICAL_RIG_TESTS") != "1":
+            raise unittest.SkipTest(
+                "graphical KWin rig is opt-in only until hardened compositor "
+                "isolation is validated; set QS_KDE_GRAPHICAL_RIG_TESTS=1")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "quickshell")
                    if shutil.which(t) is None]
         if missing:
@@ -318,25 +353,16 @@ class TestKWinRigFixedDockInput(unittest.TestCase):
             shutil.rmtree(cls.testroot, ignore_errors=True)
 
     def test_switch_to_fixed_keeps_input_region_on_surface(self):
-        env = dict(
-            os.environ,
-            HOME=self.testroot,
-            XDG_RUNTIME_DIR=os.path.join(self.testroot, "runtime"),
-            XDG_CONFIG_HOME=os.path.join(self.testroot, "config"),
-            XDG_CACHE_HOME=os.path.join(self.testroot, "cache"),
-            XDG_DATA_HOME=os.path.join(self.testroot, "data"),
-            XDG_STATE_HOME=os.path.join(self.testroot, "state"),
-            QT_QPA_PLATFORM="wayland",
-        )
-        for var in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY",
-                    "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS",
-                    "DBUS_STARTER_ADDRESS", "KDE_FULL_SESSION", "KDE_SESSION_UID",
-                    "KDE_SESSION_VERSION", "JOURNAL_STREAM", "INVOCATION_ID",
-                    "SYSTEMD_EXEC_PID"):
-            env.pop(var, None)
-        # dbus-run-session places its transient socket in XDG_RUNTIME_DIR,
-        # so the directory must exist before the outer session starts.
-        os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+        # Single isolation entry point (tests/qs_test_env.py): strips ALL
+        # session-bound vars (incl. XAUTHORITY), agent sockets and
+        # credential-shaped variables, confines HOME + every XDG_* dir to
+        # testroot, and creates the private 0700 XDG_RUNTIME_DIR once —
+        # dbus-run-session needs it to exist before the session starts.
+        env = isolated_probe_env(self.testroot)
+        # Compositor-side QPA choice of the established rig recipes
+        # (test_runtime_ux test_11 / test_milestone_3a test_09); the probe
+        # itself repoints WAYLAND_DISPLAY/QT_QPA_PLATFORM at the nested rig.
+        env["QT_QPA_PLATFORM"] = "wayland"
 
         proc = subprocess.run(
             ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
