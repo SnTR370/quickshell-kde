@@ -22,6 +22,19 @@ import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import (  # noqa: E402
+    AGENT_BOUND_VARS,
+    SESSION_BOUND_VARS,
+    isolated_probe_env,
+    require_wayland_rig_tests,
+    run_isolated_dbus_session,
+    terminate_process_group,
+    unique_wayland_socket_name,
+    verified_wayland_client_env,
+    wait_for_wayland_socket,
+)
 LIB = os.path.join(REPO, "services/kwin", "MetaShortcuts.js")
 TEMPLATE = os.path.join(REPO, "services/kwin", "scripts", "kwin-meta-shortcuts.js")
 HELPER = os.path.join(REPO, "services/kwin", "scripts", "kwin-meta-shortcuts.sh")
@@ -158,16 +171,39 @@ class TestBuilderPure(unittest.TestCase):
             out = os.path.join(tmp, "rendered.js")
             js = pinned_json(["org.kde.dolphin", "firefox"],
                              {"org.kde.dolphin": DOLPHIN_APP, "firefox": FIREFOX_APP})
-            p = subprocess.run([HELPER, "render", js, out], capture_output=True, text=True, timeout=30)
+            env = {k: v for k, v in os.environ.items()
+                   if k not in SESSION_BOUND_VARS and k not in AGENT_BOUND_VARS}
+            env["XDG_RUNTIME_DIR"] = tmp
+            env["HOME"] = tmp
+            p = subprocess.run([HELPER, "render", js, out], env=env,
+                               capture_output=True, text=True, timeout=30)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(read(out), script_content(read(TEMPLATE), js))
 
 
 class TestShellHelper(unittest.TestCase):
-    """kwin-meta-shortcuts.sh validation and actions (no KWin required)."""
+    """kwin-meta-shortcuts.sh validation and actions (pure, no KWin/D-Bus)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="qs-meta-helper-")
+        self.stub_bin = os.path.join(self._tmp.name, "stub-bin")
+        os.makedirs(self.stub_bin, exist_ok=True)
+        qdbus_stub = os.path.join(self.stub_bin, "qdbus6")
+        with open(qdbus_stub, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\necho 'UNEXPECTED_QDBUS6_CALL' >&2\nexit 99\n")
+        os.chmod(qdbus_stub, 0o755)
+
+    def tearDown(self):
+        self._tmp.cleanup()
 
     def run_helper(self, *args):
-        return subprocess.run([HELPER] + list(args), capture_output=True, text=True, timeout=30)
+        env = {k: v for k, v in os.environ.items()
+               if k not in SESSION_BOUND_VARS and k not in AGENT_BOUND_VARS}
+        env["XDG_RUNTIME_DIR"] = self._tmp.name
+        env["HOME"] = self._tmp.name
+        env["PATH"] = self.stub_bin + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+        return subprocess.run([HELPER] + list(args), env=env,
+                              capture_output=True, text=True, timeout=30)
 
     def test_rejects_unsafe_json(self):
         with tempfile.TemporaryDirectory(prefix="qs-meta-test-") as tmp:
@@ -318,11 +354,11 @@ def wait_for(predicate, timeout_s, what):
 
 
 def run_inner(testroot):
-    """Rig phases inside the dbus-run-session. Raises on any failure."""
+    """Rig phases inside the restricted private D-Bus session. Raises on any failure."""
     logs = os.path.join(testroot, "logs")
     scripts = os.path.join(testroot, "scripts")
-    runtime = os.path.join(testroot, "runtime")
-    config = os.path.join(testroot, "config")
+    runtime = os.environ["XDG_RUNTIME_DIR"]
+    config = os.environ["XDG_CONFIG_HOME"]
     for d in (logs, scripts, config):
         os.makedirs(d, exist_ok=True)
     os.makedirs(runtime, exist_ok=True)
@@ -356,20 +392,26 @@ def run_inner(testroot):
                   "org.kde.kglobalaccel.Component.invokeShortcut", name)
         assert r.returncode == 0, "invokeShortcut(%s) failed: %s%s" % (name, r.stdout, r.stderr)
 
+    sock1 = unique_wayland_socket_name("qsmeta1")
+    kwin_env = dict(os.environ)
+    kwin_env.pop("QT_QPA_PLATFORM", None)
+    kwin_env.pop("WAYLAND_DISPLAY", None)
+    kwin_logf = open(os.path.join(logs, "kwin.log"), "w")
     kwin = subprocess.Popen(
         ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
-         "--no-lockscreen", "--no-kactivities", "--socket", "kwine2e"],
-        stdout=open(os.path.join(logs, "kwin.log"), "w"),
-        stderr=subprocess.STDOUT, env=os.environ)
+         "--no-lockscreen", "--no-kactivities", "--socket", sock1],
+        stdout=kwin_logf,
+        stderr=subprocess.STDOUT,
+        env=kwin_env,
+        start_new_session=True,
+    )
     wins = []
+    win_logfs = []
     try:
-        socket = os.path.join(runtime, "kwine2e")
-        wait_for(lambda: os.path.exists(socket), 15, "kwin wayland socket")
-        os.environ["WAYLAND_DISPLAY"] = "kwine2e"
-        # Export WAYLAND_DISPLAY into the D-Bus activation environment (what
-        # startplasma does): otherwise the qml test clients trigger an
-        # xdg-desktop-portal backend crash-retry storm that starves kdotool.
-        run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=kwine2e"])
+        wait_for_wayland_socket(runtime, sock1, timeout=15, compositor_proc=kwin)
+        client_env1 = verified_wayland_client_env(
+            os.environ, sock1, allow_kde_session_simulation=True
+        )
         wait_for(lambda: qdbus("org.kde.KWin", "/KWin", "org.kde.KWin.activeOutputName").returncode == 0,
                  30, "kwin D-Bus availability")
         print("RIG-STEP kwin-up")
@@ -397,10 +439,14 @@ def run_inner(testroot):
             path = os.path.join(scripts, name + ".qml")
             with open(path, "w") as f:
                 f.write(WIN_QML % name)
+            lf = open(os.path.join(logs, name + ".log"), "w")
+            win_logfs.append(lf)
             wins.append(subprocess.Popen(
                 [QML_BIN, "-platform", "wayland", path],
-                stdout=open(os.path.join(logs, name + ".log"), "w"),
-                stderr=subprocess.STDOUT, env=os.environ))
+                stdout=lf,
+                stderr=subprocess.STDOUT,
+                env=client_env1,
+            ))
         wait_for(lambda: len([w for w in kwin_state() if w["c"] in ("meta-rig-a", "meta-rig-b")]) == 2,
                  20, "both test windows mapped")
         print("RIG-STEP windows-up")
@@ -483,23 +529,29 @@ def run_inner(testroot):
         #    scripts on restart; the shell's health check
         #    (WindowService.metaShortcutsHealthTimer) reacts by re-running
         #    the exact helper load below, restoring Meta+1..9.
-        kwin.kill()
+        terminate_process_group(kwin.pid)
         kwin.wait(timeout=15)
+        kwin_logf.close()
         for w in wins:
             try:
                 w.wait(timeout=10)
             except Exception:
                 w.kill()
         print("RIG-STEP kwin-killed")
+        sock2 = unique_wayland_socket_name("qsmeta2")
+        kwin_logf = open(os.path.join(logs, "kwin2.log"), "w")
         kwin = subprocess.Popen(
             ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
-             "--no-lockscreen", "--no-kactivities", "--socket", "kwine2e2"],
-            stdout=open(os.path.join(logs, "kwin2.log"), "w"),
-            stderr=subprocess.STDOUT, env=os.environ)
-        socket2 = os.path.join(runtime, "kwine2e2")
-        wait_for(lambda: os.path.exists(socket2), 15, "second kwin wayland socket")
-        os.environ["WAYLAND_DISPLAY"] = "kwine2e2"
-        run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=kwine2e2"])
+             "--no-lockscreen", "--no-kactivities", "--socket", sock2],
+            stdout=kwin_logf,
+            stderr=subprocess.STDOUT,
+            env=kwin_env,
+            start_new_session=True,
+        )
+        wait_for_wayland_socket(runtime, sock2, timeout=15, compositor_proc=kwin)
+        client_env2 = verified_wayland_client_env(
+            os.environ, sock2, allow_kde_session_simulation=True
+        )
         wait_for(lambda: qdbus("org.kde.KWin", "/KWin", "org.kde.KWin.activeOutputName").returncode == 0,
                  30, "second kwin D-Bus availability")
         # Platform behavior, verified: the transient script did NOT survive.
@@ -516,10 +568,14 @@ def run_inner(testroot):
         fresh_path = os.path.join(scripts, "meta-rig-fresh.qml")
         with open(fresh_path, "w") as f:
             f.write(WIN_QML % "meta-rig-fresh")
+        fresh_logf = open(os.path.join(logs, "meta-rig-fresh.log"), "w")
+        win_logfs.append(fresh_logf)
         fresh = subprocess.Popen(
             [QML_BIN, "-platform", "wayland", fresh_path],
-            stdout=open(os.path.join(logs, "meta-rig-fresh.log"), "w"),
-            stderr=subprocess.STDOUT, env=os.environ)
+            stdout=fresh_logf,
+            stderr=subprocess.STDOUT,
+            env=client_env2,
+        )
         wins.append(fresh)
         wait_for(lambda: any(w.get("c") == "meta-rig-fresh" for w in kwin_state()),
                  20, "fresh window mapped on second kwin")
@@ -551,18 +607,25 @@ def run_inner(testroot):
         for w in wins:
             if w.poll() is None:
                 w.kill()
+                try:
+                    w.wait(timeout=5)
+                except Exception:
+                    pass
         if kwin.poll() is None:
-            kwin.kill()
+            terminate_process_group(kwin.pid)
         try:
-            subprocess.run(["pkill", "-P", str(kwin.pid)], timeout=10)
+            kwin.wait(timeout=15)
         except Exception:
             pass
-        kwin.wait(timeout=15)
+        kwin_logf.close()
+        for lf in win_logfs:
+            lf.close()
 
 
 class TestKWinRigIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_wayland_rig_tests("Meta+1..9 KWin virtual compositor E2E")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "qdbus6", "kdotool", "node")
                    if shutil.which(t) is None]
         if QML_BIN is None:
@@ -577,22 +640,17 @@ class TestKWinRigIntegration(unittest.TestCase):
             shutil.rmtree(cls.testroot, ignore_errors=True)
 
     def test_meta_shortcuts_register_and_activate(self):
-        env = dict(
-            os.environ,
-            XDG_RUNTIME_DIR=os.path.join(self.testroot, "runtime"),
-            XDG_CONFIG_HOME=os.path.join(self.testroot, "config"),
-            XDG_CURRENT_DESKTOP="KDE",
-            KDE_FULL_SESSION="true",
-            QT_QPA_PLATFORM="wayland",
-        )
-        env.pop("JOURNAL_STREAM", None)
-        env.pop("INVOCATION_ID", None)
-        os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+        env = isolated_probe_env(self.testroot)
+        env["XDG_CURRENT_DESKTOP"] = "KDE"
+        env["KDE_FULL_SESSION"] = "true"
 
-        proc = subprocess.run(
-            ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
-             "--inner", self.testroot],
-            env=env, capture_output=True, text=True, timeout=300)
+        proc = run_isolated_dbus_session(
+            [sys.executable, os.path.abspath(__file__), "--inner", self.testroot],
+            env=env,
+            timeout=300,
+            cwd=REPO,
+            allow_kde_session_simulation=True,
+        )
         out = proc.stdout + proc.stderr
         self.assertIn("PY-RIG-PASS", out,
                       "isolated Meta+1..9 rig test failed (rc=%d):\n%s" % (proc.returncode, out[-4000:]))

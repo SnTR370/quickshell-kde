@@ -48,6 +48,21 @@ EXPECTED_MODEL_PREFIX = "glm-5.3"
 MAX_TASKS = 3
 TRANSIENT_RETRIES = 1
 
+DISABLED_TEST_OPT_IN_VARS = (
+    "QS_KDE_OFFSCREEN_TESTS",
+    "QS_KDE_WAYLAND_RIG_TESTS",
+    "QS_KDE_LIVE_SESSION_TESTS",
+    "QS_KDE_ALLOW_LEGACY_RIG",
+)
+
+
+def sanitized_test_gate_env(base_env: Optional[dict] = None) -> dict:
+    """Return an environment for automated unittest discovery with all runtime/GUI/live opt-ins forced off."""
+    env = dict(os.environ if base_env is None else base_env)
+    for var in DISABLED_TEST_OPT_IN_VARS:
+        env[var] = "0"
+    return env
+
 _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}"),
@@ -261,9 +276,9 @@ Rules:
   ~/.config/quickshell/sena. No sudo, no new dependencies without review.
 - Inspect the existing implementation first; do not reimplement what exists.
 - Implement the feature with focused tests. Run the focused tests AND
-  `python3 -m unittest discover -s tests` and `qmllint` on changed QML files.
-  The live-session test test_12_live_kwin_running_apps_enumeration may fail for
-  environmental reasons; if it is the ONLY failure, note that explicitly.
+  `python3 -m unittest discover -s tests` (which runs safe-by-default static and
+  pure computational tests only; never enable live-session opt-in flags on an
+  unsandboxed host) and `qmllint` on changed QML files.
 - Commit your work on the current branch with a descriptive message.
 - Do NOT push; the supervisor verifies and pushes.
 
@@ -438,11 +453,14 @@ class RushSupervisor:
         return self.git.commits_between(base_sha, self.git.head())
 
     def gate_test_evidence(self, backlog: dict, allow_env_failures: bool = True) -> dict:
-        """Independently re-run the suite. Failures are only tolerated when they are the
-        documented environmental ones from the backlog's baseline record."""
+        """Independently re-run the safe-by-default static/pure suite with all runtime opt-ins forced off."""
         proc = subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
-            cwd=self.repo, capture_output=True, text=True, timeout=900,
+            cwd=self.repo,
+            env=sanitized_test_gate_env(),
+            capture_output=True,
+            text=True,
+            timeout=900,
         )
         summary = {"exit_code": proc.returncode, "tail": scrub(proc.stderr.strip().splitlines()[-1] or "")}
         if proc.returncode != 0:

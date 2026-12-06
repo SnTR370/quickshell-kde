@@ -1,34 +1,22 @@
 #!/bin/bash
-# Isolated end-to-end test of the KWin event bridge (P0 #9 Intellihide).
-#
-# Inside a throwaway dbus session + kwin_wayland --virtual:
-#   phase A: harness starts the bridge, a driven test window exercises
-#            add/move/resize/minimize/unminimize/fullscreen/close, a second
-#            desktop is created and switched to, and a spoofed record call
-#            from a non-KWin sender must be rejected. Harness exits cleanly
-#            -> owned script must be unloaded.
-#   phase B: harness SIGKILLed after a snapshot -> orphan script stays loaded.
-#   phase C: fresh harness start must clean the orphan, receive a fresh
-#            snapshot, and unload again on clean exit.
-#
-# Never touches the live Plasma session: own XDG_RUNTIME_DIR/XDG_CONFIG_HOME,
-# own bus, own kwin. All clients run under `timeout -k`.
-set -u
+# Legacy diagnostic rig for the KWin event bridge (superseded by tests/test_kwin_bridge_integration.py).
+# Requires explicit opt-in: QS_KDE_WAYLAND_RIG_TESTS=1 bash .rig/e2e.sh --run-legacy-rig
+set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=_rig_guard.sh
+. "$REPO/.rig/_rig_guard.sh"
+rig_require_opt_in "e2e.sh" "${1:-}"
+
 TEMPLATE="$REPO/services/kwin/scripts/kwin-event-bridge.js"
 BRIDGE_DIR="$REPO/services/kwin/bridge"
-TESTROOT=/tmp/ih-e2e
-rm -rf "$TESTROOT"
-mkdir -p "$TESTROOT/runtime" "$TESTROOT/config" "$TESTROOT/scripts" "$TESTROOT/logs"
-chmod 700 "$TESTROOT/runtime"
+rig_make_testroot "qs-ih-e2e"
+SOCK="$(rig_unique_socket "kwine2e")"
 
 PLUGIN_HASH=$(printf %s "$TEMPLATE" | sha256sum | cut -c1-8)
 PLUGIN_NAME="quickshell-kwineventbridge-$PLUGIN_HASH"
 BUS_NAME="org.quickshell.kwineventbridge.$PLUGIN_HASH"
-export TESTROOT TEMPLATE BRIDGE_DIR PLUGIN_NAME BUS_NAME REPO
 
-# --- driven test window ---
 cat > "$TESTROOT/scripts/e2ewin.qml" <<'EOF'
 import QtQuick
 import QtQuick.Window
@@ -54,16 +42,10 @@ Window {
 }
 EOF
 
-export XDG_RUNTIME_DIR="$TESTROOT/runtime"
-export XDG_CONFIG_HOME="$TESTROOT/config"
-export XDG_CURRENT_DESKTOP=KDE
-export KDE_FULL_SESSION=true
-export QT_QPA_PLATFORM=wayland
-export QT_FORCE_STDERR_LOGGING=1
-unset JOURNAL_STREAM INVOCATION_ID
-
-dbus-run-session -- bash -eu <<'INNER'
-make_harness_qml() { # runtime_ms
+cat > "$TESTROOT/scripts/run-inner.sh" <<'INNER'
+#!/bin/bash
+set -eu
+make_harness_qml() {
     cat > "$TESTROOT/scripts/harness.qml" <<EOF
 import QtQuick
 import "file:$BRIDGE_DIR"
@@ -84,16 +66,16 @@ Item {
 EOF
 }
 
-wait_log() { # file marker timeout
-    for i in $(seq 1 "$3"); do
+wait_log() {
+    for _ in $(seq 1 "$3"); do
         grep -aq "$2" "$1" 2>/dev/null && return 0
         sleep 0.2
     done
-    echo "E2E-FAIL: marker [$2] not found in $1 within $(( $3 / 5 ))s"
+    echo "E2E-FAIL: marker [$2] not found in $1"
     return 1
 }
 
-run_harness() { # logfile runtime_ms
+run_harness() {
     make_harness_qml "$2"
     QT_QPA_PLATFORM=offscreen timeout -k 3 $(( $2 / 1000 + 8 )) \
         /usr/lib/qt6/bin/qml -platform offscreen "$TESTROOT/scripts/harness.qml" \
@@ -102,16 +84,25 @@ run_harness() { # logfile runtime_ms
 }
 
 HARN=""
-kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
-    --no-global-shortcuts --no-kactivities --socket kwine2e \
+WINPID=""
+KWINPID=""
+cleanup_inner() {
+    [ -n "$WINPID" ] && kill "$WINPID" 2>/dev/null || true
+    [ -n "$HARN" ] && kill "$HARN" 2>/dev/null || true
+    [ -n "$KWINPID" ] && kill "$KWINPID" 2>/dev/null || true
+    wait 2>/dev/null || true
+}
+trap cleanup_inner EXIT INT TERM
+
+env -u QT_QPA_PLATFORM -u WAYLAND_DISPLAY \
+    kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    --no-global-shortcuts --no-kactivities --socket "$SOCK" \
     >"$TESTROOT/logs/kwin.log" 2>&1 &
 KWINPID=$!
-trap 'kill $KWINPID ${HARN:-0} 2>/dev/null; pkill -P $KWINPID 2>/dev/null; true' EXIT
 
-for i in $(seq 1 150); do [ -S "$XDG_RUNTIME_DIR/kwine2e" ] && break; sleep 0.1; done
-[ -S "$XDG_RUNTIME_DIR/kwine2e" ] || { echo "E2E-FAIL: kwin socket never appeared"; exit 1; }
-export WAYLAND_DISPLAY=kwine2e
-for i in $(seq 1 150); do qdbus6 org.kde.KWin /KWin org.kde.KWin.activeOutputName >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in $(seq 1 150); do [ -S "$XDG_RUNTIME_DIR/$SOCK" ] && [ ! -L "$XDG_RUNTIME_DIR/$SOCK" ] && break; sleep 0.1; done
+[ -S "$XDG_RUNTIME_DIR/$SOCK" ] && [ ! -L "$XDG_RUNTIME_DIR/$SOCK" ] || { echo "E2E-FAIL: kwin socket never appeared"; exit 1; }
+for _ in $(seq 1 150); do qdbus6 org.kde.KWin /KWin org.kde.KWin.activeOutputName >/dev/null 2>&1 && break; sleep 0.1; done
 echo "E2E-STEP kwin-up"
 
 echo "== phase A: bridge lifecycle + events =="
@@ -121,33 +112,35 @@ sleep 0.6
 echo "E2E-STEP harnessA-started"
 echo "E2E-STEP scriptLoadedA=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_NAME")"
 
-timeout -k 2 14 /usr/lib/qt6/bin/qml -platform wayland "$TESTROOT/scripts/e2ewin.qml" \
+QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$SOCK" timeout -k 2 14 /usr/lib/qt6/bin/qml -platform wayland "$TESTROOT/scripts/e2ewin.qml" \
     >"$TESTROOT/logs/e2ewin.log" 2>&1 &
 WINPID=$!
 
-sleep 4.6   # window created, moved, resized, minimized
+sleep 4.6
 kdotool activate "$(kdotool search --name e2e-window | head -1)" 2>/dev/null || true
-sleep 3.2   # restored, fullscreened, closed
+sleep 3.2
 
-# second desktop + switch
 qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.createDesktop 1 e2e-second >/dev/null
 qdbus6 org.kde.KWin /KWin org.kde.KWin.setCurrentDesktop 2 >/dev/null
 DESK2=$(qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current)
 echo "E2E-DESK2:$DESK2"
 
-# spoofed record call from a non-KWin sender must be rejected
-SPOOF=$(qdbus6 "$BUS_NAME" /org/quickshell/kwinbridge record '{"v":1,"gen":1,"seq":1,"type":"desktop","desktop":"evil"}' 2>&1)
+SPOOF=$(qdbus6 "$BUS_NAME" /org/quickshell/kwinbridge record '{"v":1,"gen":1,"seq":1,"type":"desktop","desktop":"evil"}' 2>&1 || true)
 echo "E2E-SPOOF-REPLY:[$SPOOF]"
 
-wait $WINPID 2>/dev/null || true
-wait $HARN 2>/dev/null || true
+wait "$WINPID" 2>/dev/null || true
+WINPID=""
+wait "$HARN" 2>/dev/null || true
+HARN=""
 echo "E2E-STEP harnessA-exited scriptLoadedAfterA=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_NAME")"
 
 echo "== phase B: crash (SIGKILL) leaves an orphan =="
 run_harness "$TESTROOT/logs/harnessB.log" 30000
 wait_log "$TESTROOT/logs/harnessB.log" "HARNESS-START-RESULT:true" 100 || exit 1
 sleep 1.0
-kill -9 $HARN 2>/dev/null
+kill -9 "$HARN" 2>/dev/null || true
+wait "$HARN" 2>/dev/null || true
+HARN=""
 sleep 0.5
 echo "E2E-STEP orphanAfterCrash=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_NAME")"
 
@@ -155,10 +148,21 @@ echo "== phase C: restart recovery cleans the orphan =="
 run_harness "$TESTROOT/logs/harnessC.log" 5000
 wait_log "$TESTROOT/logs/harnessC.log" "HARNESS-START-RESULT:true" 100 || exit 1
 sleep 1.5
-wait $HARN 2>/dev/null || true
+wait "$HARN" 2>/dev/null || true
+HARN=""
 echo "E2E-STEP scriptLoadedAfterC=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_NAME")"
-
-kill $KWINPID 2>/dev/null
-wait $KWINPID 2>/dev/null || true
 echo "E2E-DONE"
 INNER
+chmod 700 "$TESTROOT/scripts/run-inner.sh"
+
+rig_run_isolated "$REPO" \
+    --extra-env "XDG_CURRENT_DESKTOP=KDE" \
+    --extra-env "KDE_FULL_SESSION=true" \
+    --extra-env "QT_FORCE_STDERR_LOGGING=1" \
+    --extra-env "TESTROOT=$TESTROOT" \
+    --extra-env "TEMPLATE=$TEMPLATE" \
+    --extra-env "BRIDGE_DIR=$BRIDGE_DIR" \
+    --extra-env "PLUGIN_NAME=$PLUGIN_NAME" \
+    --extra-env "BUS_NAME=$BUS_NAME" \
+    --extra-env "SOCK=$SOCK" \
+    -- bash "$TESTROOT/scripts/run-inner.sh"

@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -263,6 +264,7 @@ exit 1
 
 
 def run_harness(timeout=120):
+    require_offscreen_tests("AnchoredPopup offscreen QML probe")
     if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
         raise unittest.SkipTest("quickshell or dbus-run-session not available")
     with tempfile.TemporaryDirectory(prefix="qs-popup-baseline-") as root:
@@ -291,7 +293,11 @@ def run_harness(timeout=120):
         workspace = isolated_probe_workspace(os.path.join(root, "workspace"))
         probe = write_probe(workspace, HARNESS)
         proc = run_isolated_probe(
-            probe, env, timeout=timeout, cwd=workspace
+            probe,
+            env,
+            timeout=timeout,
+            cwd=workspace,
+            allow_kde_session_simulation=True,
         )
 
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
@@ -308,6 +314,7 @@ def run_harness(timeout=120):
 class TestAnchoredPopupBaseline(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_offscreen_tests("AnchoredPopup offscreen QML probe")
         cls.R = run_harness()
 
     def test_01_cache_primed(self):

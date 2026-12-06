@@ -345,6 +345,23 @@ class TestGates(SupervisorHarness):
             with self.assertRaises(rs.GateFailure):
                 self.supervisor.gate_test_evidence(self.backlog)
 
+    def test_gate_test_evidence_explicitly_disables_runtime_opt_in_vars(self):
+        ambient = {
+            "PATH": "/usr/bin:/bin",
+            "QS_KDE_OFFSCREEN_TESTS": "1",
+            "QS_KDE_WAYLAND_RIG_TESTS": "1",
+            "QS_KDE_LIVE_SESSION_TESTS": "1",
+            "QS_KDE_ALLOW_LEGACY_RIG": "1",
+        }
+        with mock.patch.dict(os.environ, ambient, clear=False):
+            with self._patch_tests() as run_mock:
+                self.supervisor.gate_test_evidence(self.backlog)
+        self.assertEqual(run_mock.call_count, 1)
+        passed_env = run_mock.call_args.kwargs.get("env")
+        self.assertIsInstance(passed_env, dict)
+        for var in rs.DISABLED_TEST_OPT_IN_VARS:
+            self.assertEqual(passed_env.get(var), "0", f"{var} must be forced to '0'")
+
 
 class TestExecuteTask(SupervisorHarness):
     def test_success_flow_lifecycle(self):

@@ -35,6 +35,17 @@ import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import (  # noqa: E402
+    isolated_probe_env,
+    require_wayland_rig_tests,
+    run_isolated_dbus_session,
+    terminate_process_group,
+    unique_wayland_socket_name,
+    verified_wayland_client_env,
+    wait_for_wayland_socket,
+)
 BRIDGE_DIR = os.path.join(REPO, "services/kwin", "bridge")
 TEMPLATE = os.path.join(REPO, "services/kwin", "scripts", "kwin-event-bridge.js")
 RECORDS_JS = os.path.join(REPO, "services/kwin", "BridgeRecords.js")
@@ -144,11 +155,11 @@ def merged_states(log_text):
 
 
 def run_inner(testroot):
-    """Phases A/B/C inside the dbus-run-session. Raises on any failure."""
+    """Phases A/B/C inside the restricted private D-Bus session. Raises on any failure."""
     logs = os.path.join(testroot, "logs")
     scripts = os.path.join(testroot, "scripts")
-    runtime = os.path.join(testroot, "runtime")
-    config = os.path.join(testroot, "config")
+    runtime = os.environ["XDG_RUNTIME_DIR"]
+    config = os.environ["XDG_CONFIG_HOME"]
     for d in (logs, scripts, config):
         os.makedirs(d, exist_ok=True)
     os.makedirs(runtime, exist_ok=True)
@@ -182,18 +193,29 @@ def run_inner(testroot):
             env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
         return proc, logf
 
+    sock_name = unique_wayland_socket_name("kwine2e")
+    kwin_env = dict(os.environ)
+    kwin_env.pop("QT_QPA_PLATFORM", None)
+    kwin_env.pop("WAYLAND_DISPLAY", None)
+    kwin_logf = open(os.path.join(logs, "kwin.log"), "w")
     kwin = subprocess.Popen(
         ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
          "--no-lockscreen", "--no-global-shortcuts", "--no-kactivities",
-         "--socket", "kwine2e"],
-        stdout=open(os.path.join(logs, "kwin.log"), "w"),
-        stderr=subprocess.STDOUT, env=os.environ)
+         "--socket", sock_name],
+        stdout=kwin_logf,
+        stderr=subprocess.STDOUT,
+        env=kwin_env,
+        start_new_session=True,
+    )
     harness = None
     harness_logf = None
+    win = None
+    win_logf = None
     try:
-        socket = os.path.join(runtime, "kwine2e")
-        wait_for(lambda: os.path.exists(socket), 15, "kwin wayland socket")
-        os.environ["WAYLAND_DISPLAY"] = "kwine2e"
+        wait_for_wayland_socket(runtime, sock_name, timeout=15, compositor_proc=kwin)
+        wayland_client_env = verified_wayland_client_env(
+            os.environ, sock_name, allow_kde_session_simulation=True
+        )
         wait_for(lambda: qdbus("org.kde.KWin", "/KWin", "org.kde.KWin.activeOutputName").returncode == 0,
                  30, "kwin D-Bus availability")
         print("E2E-STEP kwin-up")
@@ -205,10 +227,13 @@ def run_inner(testroot):
         wait_for(script_loaded, 15, "bridge script loaded in KWin")
         print("E2E-STEP harnessA-started scriptLoaded=true")
 
+        win_logf = open(os.path.join(logs, "e2ewin.log"), "w")
         win = subprocess.Popen(
             [QML_BIN, "-platform", "wayland", os.path.join(scripts, "e2ewin.qml")],
-            stdout=open(os.path.join(logs, "e2ewin.log"), "w"),
-            stderr=subprocess.STDOUT, env=os.environ)
+            stdout=win_logf,
+            stderr=subprocess.STDOUT,
+            env=wayland_client_env,
+        )
         time.sleep(4.6)  # created, moved, resized, minimized
         # Reactivate the minimized window so its own showNormal() is honored.
         subprocess.run(
@@ -285,21 +310,28 @@ def run_inner(testroot):
         assert not script_loaded(), "script still loaded after harness C exit"
         print("E2E-STEP scriptLoadedAfterC=false")
     finally:
-        for p in (harness, kwin):
+        for p in (win, harness):
             if p is not None and p.poll() is None:
                 p.kill()
-        if harness_logf is not None:
-            harness_logf.close()
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    pass
+        if kwin.poll() is None:
+            terminate_process_group(kwin.pid)
         try:
-            subprocess.run(["pkill", "-P", str(kwin.pid)], timeout=10)
+            kwin.wait(timeout=15)
         except Exception:
             pass
-        kwin.wait(timeout=15)
+        for fh in (win_logf, harness_logf, kwin_logf):
+            if fh is not None:
+                fh.close()
 
 
 class TestKWinBridgeIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_wayland_rig_tests("KWin event bridge virtual compositor E2E")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "qdbus6", "kdotool")
                    if shutil.which(t) is None]
         if QML_BIN is None:
@@ -317,23 +349,18 @@ class TestKWinBridgeIntegration(unittest.TestCase):
             shutil.rmtree(cls.testroot, ignore_errors=True)
 
     def test_bridge_lifecycle_and_event_merge(self):
-        env = dict(
-            os.environ,
-            XDG_RUNTIME_DIR=os.path.join(self.testroot, "runtime"),
-            XDG_CONFIG_HOME=os.path.join(self.testroot, "config"),
-            XDG_CURRENT_DESKTOP="KDE",
-            KDE_FULL_SESSION="true",
-            QT_QPA_PLATFORM="wayland",
-            QT_FORCE_STDERR_LOGGING="1",
-        )
-        env.pop("JOURNAL_STREAM", None)
-        env.pop("INVOCATION_ID", None)
-        os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+        env = isolated_probe_env(self.testroot)
+        env["XDG_CURRENT_DESKTOP"] = "KDE"
+        env["KDE_FULL_SESSION"] = "true"
+        env["QT_FORCE_STDERR_LOGGING"] = "1"
 
-        proc = subprocess.run(
-            ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
-             "--inner", self.testroot],
-            env=env, capture_output=True, text=True, timeout=240)
+        proc = run_isolated_dbus_session(
+            [sys.executable, os.path.abspath(__file__), "--inner", self.testroot],
+            env=env,
+            timeout=240,
+            cwd=REPO,
+            allow_kde_session_simulation=True,
+        )
         out = proc.stdout + proc.stderr
         self.assertIn("PY-E2E-PASS", out,
                       "isolated bridge E2E failed (rc=%d):\n%s" % (proc.returncode, out[-4000:]))

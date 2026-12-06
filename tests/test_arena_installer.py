@@ -22,6 +22,10 @@ import tempfile
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import AGENT_BOUND_VARS, SESSION_BOUND_VARS  # noqa: E402
+
 INSTALLER = os.path.join(REPO_ROOT, "installer", "arena_installer.py")
 
 TIMEOUT = 90
@@ -61,7 +65,11 @@ class InstallerHarness(unittest.TestCase):
     # -- environment -------------------------------------------------------
 
     def env(self, path=None):
-        env = dict(os.environ)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in SESSION_BOUND_VARS and k not in AGENT_BOUND_VARS
+        }
         env.update(
             {
                 "HOME": self.home,

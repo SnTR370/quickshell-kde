@@ -144,27 +144,32 @@ snapshot-based window sync.
 
 ### Test Suite Inventory
 ```bash
-# Full regression suite — every test is session-safe (P1-3 remediation):
-# runtime probes run offscreen inside private D-Bus sessions with private
-# XDG_RUNTIME_DIR/XDG_CONFIG_HOME, and compositor tests spawn their own
-# nested kwin_wayland --virtual. The live Plasma session is never touched.
+# Default regression suite (safe-by-default): runs ONLY static source contracts,
+# deterministic fixture tests, pure Node JS unit tests, qmllint, and mock-based
+# safety regression checks. Never spawns Quickshell, KWin, qmltestrunner, or D-Bus.
 python3 -m unittest discover -s tests
 
-# Suites with isolated compositor rigs (nested kwin_wayland --virtual under
-# dbus-run-session; skipped automatically when the tools are missing):
-#   tests.test_kwin_bridge_integration  — event bridge E2E (needs the built
-#                                         bridge plugin, see bridge/README.md)
+# Isolated offscreen QML / Quickshell runtime probes (restricted private D-Bus
+# config with zero host service auto-activation, private HOME/XDG dirs):
+QS_KDE_OFFSCREEN_TESTS=1 python3 -m unittest discover -s tests
+
+# Isolated nested compositor rigs (kwin_wayland --virtual + verified private
+# Wayland socket inside a restricted private D-Bus session):
+#   tests.test_kwin_bridge_integration  — event bridge E2E (needs built bridge plugin)
 #   tests.test_dock_meta_shortcuts      — Meta+1..9 incl. KWin-restart survival
-#   tests.test_milestone_3a test_09 / tests.test_runtime_ux test_11
-#                                     — full-shell startup smoke on a virtual KWin
+#   tests.test_milestone_3a             — test_09 full-shell startup smoke
+#   tests.test_runtime_ux               — test_11 full-shell startup smoke
+QS_KDE_WAYLAND_RIG_TESTS=1 python3 -m unittest tests.test_kwin_bridge_integration
 
 # Live-session tests (real session-bus state: KWin WindowsRunner, MPRIS,
 # org.kde.ScreenBrightness) are opt-in only:
 QS_KDE_LIVE_SESSION_TESTS=1 python3 -m unittest tests.test_runtime_ux
 ```
-The `tests/` directory is the single regression entry point: module-scoped
-suites outside `tests/` (e.g. the controlcenter suite) are loaded through
-shims like `tests/test_controlcenter_module.py` so `discover` runs them too.
+See [`AGENTS.md`](AGENTS.md) and [`tests/qs_test_env.py`](tests/qs_test_env.py) for
+the full isolation and opt-in contract. The `tests/` directory is the single
+regression entry point: module-scoped suites outside `tests/` (e.g. the
+controlcenter suite) are loaded through shims like
+`tests/test_controlcenter_module.py` so `discover` runs their static checks too.
 
 ---
 

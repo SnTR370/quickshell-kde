@@ -32,6 +32,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
+    require_wayland_rig_tests,
+    run_isolated_dbus_session,
     run_isolated_probe,
 )
 
@@ -272,50 +275,34 @@ class TestMilestone3A(unittest.TestCase):
     def test_09_quickshell_startup_smoke_test(self):
         """Startup smoke test against an ISOLATED virtual KWin, never the user's session.
 
-        Runs the root shell.qml inside a private D-Bus session against
-        `kwin_wayland --virtual` with private XDG_RUNTIME_DIR/XDG_CONFIG_HOME
-        (same rig recipe as tests/test_kwin_bridge_integration.py). Skipped
-        when the rig tools are unavailable. Previously this launched the real
-        shell against the active graphical session.
+        Runs the root shell.qml inside a restricted private D-Bus session
+        against `kwin_wayland --virtual`, verifying the private Wayland socket
+        (`S_ISSOCK`) before launching Quickshell with `QT_QPA_PLATFORM=wayland`.
+        Opt-in via `QS_KDE_WAYLAND_RIG_TESTS=1`.
         """
-        missing = [t for t in ("quickshell", "kwin_wayland", "dbus-run-session", "bash")
+        require_wayland_rig_tests("Milestone 3A shell.qml virtual KWin startup smoke")
+        missing = [t for t in ("quickshell", "kwin_wayland", "dbus-run-session")
                    if shutil.which(t) is None]
         if missing:
             self.skipTest("isolated startup rig requires: " + ", ".join(missing))
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # Private HOME + XDG state via the shared harness; this is the
-            # one legitimate exception to offscreen QPA: the rig drives a
-            # nested virtual KWin, so the shell must talk to THAT compositor
-            # socket (exported below inside the private dbus-run-session).
+        with tempfile.TemporaryDirectory(prefix="qs-m3a-smoke-") as tmpdir:
             env = isolated_probe_env(tmpdir)
             env["XDG_CONFIG_HOME"] = tmpdir
-            env["QT_QPA_PLATFORM"] = "wayland"
-            rig = (
-                "set -u\n"
-                "kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen "
-                "--no-global-shortcuts --no-kactivities --socket qsrig3a "
-                ">'" + tmpdir + "/kwin.log' 2>&1 &\n"
-                "KWINPID=$!\n"
-                "for i in $(seq 1 150); do [ -e \"$XDG_RUNTIME_DIR/qsrig3a\" ] && break; sleep 0.1; done\n"
-                "if [ ! -e \"$XDG_RUNTIME_DIR/qsrig3a\" ]; then echo KWIN-NO-SOCKET; "
-                "kill $KWINPID 2>/dev/null; exit 1; fi\n"
-                "sleep 1\n"
-                "export WAYLAND_DISPLAY=qsrig3a\n"
-                "quickshell -p '" + REPO_DIR + "/shell.qml' --no-duplicate "
-                ">'" + tmpdir + "/shell.log' 2>&1 &\n"
-                "QSPID=$!\n"
-                "sleep 3\n"
-                "if kill -0 $QSPID 2>/dev/null; then echo SHELL-RUNNING; else echo SHELL-EXITED; fi\n"
-                "kill $QSPID 2>/dev/null; wait $QSPID 2>/dev/null\n"
-                "kill $KWINPID 2>/dev/null; wait $KWINPID 2>/dev/null\n"
-                "exit 0\n"
-            )
-            proc = subprocess.run(
-                ["dbus-run-session", "--", "bash", "-c", rig],
+            env["XDG_CURRENT_DESKTOP"] = "KDE"
+            env["KDE_FULL_SESSION"] = "true"
+            proc = run_isolated_dbus_session(
+                [
+                    sys.executable,
+                    os.path.join(REPO_DIR, "tests", "qs_test_env.py"),
+                    "--wayland-shell-smoke-inner",
+                    tmpdir,
+                    "--shell-qml",
+                    os.path.join(REPO_DIR, "shell.qml"),
+                ],
                 env=env,
-                capture_output=True,
-                text=True,
-                timeout=120
+                timeout=120,
+                cwd=REPO_DIR,
+                allow_kde_session_simulation=True,
             )
             combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
             self.assertIn("SHELL-RUNNING", combined,
@@ -339,6 +326,9 @@ class TestMilestone3A(unittest.TestCase):
         self.assertIn("function getTrayItemPolicy", cfg_content)
         self.assertIn("function setTrayItemPolicy", cfg_content)
 
+    def test_10b_runtime_tray_visibility_and_id_collisions(self):
+        """Offscreen runtime verification of tray visibility policies, live status transitions, and _status_icon_N collision safety."""
+        require_offscreen_tests("Milestone 3A tray visibility offscreen QML probe")
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             # Preserve this suite's historical config root (tmpdir itself) on
@@ -529,6 +519,7 @@ Scope {
 
     def test_11_window_identity_and_ghost_dock_prevention(self):
         """Verify KWin window identity resolution ignores window titles, resolves StartupWMClass/desktopFile, filters uninstalled pinned apps, and keeps unknown apps deterministic."""
+        require_offscreen_tests("Milestone 3A window identity offscreen QML probe")
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             # Preserve this suite's historical config root (tmpdir itself)
@@ -694,6 +685,7 @@ Scope {
 
     def test_12_kwin_metadata_cache_edge_cases(self):
         """Verify KWin metadata cache handles failure retries, closed windows during query, and queued queries."""
+        require_offscreen_tests("Milestone 3A metadata cache offscreen QML probe")
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             # Preserve this suite's historical config root (tmpdir itself)
@@ -821,6 +813,9 @@ Scope {
         self.assertIn("WindowService.closeWindow(", dm_text)
         self.assertIn("WindowService.getTargetOutputsForWindow(", dm_text)
 
+    def test_13b_runtime_kwin_window_actions(self):
+        """Offscreen runtime verification of KWin window action reconciliation and stale UUID no-ops."""
+        require_offscreen_tests("Milestone 3A KWin window actions offscreen QML probe")
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             # Preserve this suite's historical config root (tmpdir itself)
@@ -1059,6 +1054,7 @@ Scope {
 
     def test_16_json_store_and_config_service_durability(self):
         """Live QML Runtime Test: Verify JsonStore and ConfigService durability under pre-load mutations, rapid saves, deferred loads, serialize/write failures, and corrupt/empty JSON preservation."""
+        require_offscreen_tests("Milestone 3A JsonStore durability offscreen QML probe")
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             # ConfigService must root at tmpdir (where cfg_dir is seeded and

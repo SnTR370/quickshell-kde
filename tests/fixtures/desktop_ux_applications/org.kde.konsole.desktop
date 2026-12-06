@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Konsole
+GenericName=Terminal
+Icon=utilities-terminal
+Exec=konsole
+StartupWMClass=org.kde.konsole
+Terminal=false
+Categories=Qt;KDE;System;TerminalEmulator;

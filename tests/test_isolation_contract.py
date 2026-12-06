@@ -56,9 +56,12 @@ sys.path.insert(0, TESTS_DIR)
 
 from qs_test_env import (  # noqa: E402
     AGENT_BOUND_VARS,
+    ALL_RUNTIME_OPT_IN_VARS,
+    DBUS_CONFIG_ENV_VAR,
     SESSION_BOUND_VARS,
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -70,6 +73,19 @@ from qs_test_env import (  # noqa: E402
 # "quickshell-kwineventbridge-<hash>".
 UNSAFE_QUICKSHELL_CMD = re.compile(r'(?<![\w./-])quickshell(?=$|\s|["\'])')
 
+# Sanctioned qs_test_env wrappers that enforce restricted --config-file D-Bus
+# sessions, preflight validation, opt-in gates, and process-group teardown.
+SANCTIONED_ISOLATED_CALLS = {
+    "run_isolated_probe",
+    "run_isolated_command",
+    "run_isolated_dbus_session",
+    # Runs only INSIDE an already-isolated session; verifies the private
+    # compositor socket before starting any Wayland client.
+    "run_wayland_shell_smoke_inner",
+    "qs_test_env.run_isolated_probe",
+    "qs_test_env.run_isolated_command",
+    "qs_test_env.run_isolated_dbus_session",
+}
 # Process-spawning entry points that inherit or receive an environment.
 SPAWN_FUNCS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call",
@@ -143,34 +159,40 @@ def _installer_fixture_data_ids(tree, relpath):
     return ignored
 
 
+def _has_sanctioned_wrapper_call(nodes):
+    for root in nodes:
+        for n in ast.walk(root):
+            if isinstance(n, ast.Call) and _dotted_name(n.func) in SANCTIONED_ISOLATED_CALLS:
+                return True
+    return False
+
+
 def scan_source_for_isolation_violations(source, relpath="<source>"):
     """Static isolation tripwire over one Python test source.
 
     Returns a list of human-readable violation strings (empty = pass).
-    Rules (all triggered only by a quickshell COMMAND reference):
+    Rules:
 
       R1  raw argv: a subprocess launch whose inlined argv contains
-          "quickshell" without a "dbus-run-session" wrapper constant.
+          "quickshell" without the restricted dbus-run-session wrapper.
       R2  driver scripts: `os.system`/`os.popen`/`exec*`/`spawn*` carrying a
           quickshell command (no env control is possible at all).
       R3  unsafe environment inheritance: any launch that embeds a
           quickshell command but passes no explicit `env=`.
       R4  indirect launches (variable-built argv / concatenated bash rigs):
           if a function (or module top level) mentions a quickshell command
-          anywhere, that scope must also wire `dbus-run-session` into the
-          launch path, and EVERY launch call in that scope must pass an
-          explicit `env=` (an env-less `subprocess.run(cmd)` with a
-          variable-built `cmd` inherits the developer's full environment).
-
-    Deliberate limitations (tripwire, not proof): names only — dynamic
-    argv assembly from non-literal parts, or a scope that satisfies R4 with
-    an unrelated "dbus-run-session" string, are out of reach of static
-    analysis; C3 covers the behavior side.
+          anywhere, that scope must route through a sanctioned `qs_test_env`
+          launcher (or `dbus-run-session --config-file=`), and EVERY direct
+          spawn call in that function scope must pass an explicit `env=`.
+      R5  unrestricted D-Bus bus: outside `qs_test_env.py`, direct
+          `subprocess.*` launches of `dbus-run-session` without `--config-file=`
+          are forbidden (they allow host portal/secret auto-activation).
     """
     violations = []
     tree = ast.parse(source, filename=relpath)
     docstrings = _docstring_constants(tree)
     r4_ignored = docstrings | _installer_fixture_data_ids(tree, relpath)
+    is_harness_file = os.path.basename(relpath) == "qs_test_env.py"
 
     def unsafe_consts(nodes):
         consts = []
@@ -178,12 +200,29 @@ def scan_source_for_isolation_violations(source, relpath="<source>"):
             consts.extend(_string_constants_in(n, r4_ignored))
         return [c for c in consts if UNSAFE_QUICKSHELL_CMD.search(c)]
 
-    # R1/R2/R3 at call level.
+    # Build parent/enclosing-function lookup for qs_test_env inner helper check.
+    enclosing_func = {}
+    for fn_node in ast.walk(tree):
+        if isinstance(fn_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for child in ast.walk(fn_node):
+                enclosing_func[id(child)] = fn_node.name
+
+    # R1/R2/R3/R5 at call level.
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and _dotted_name(node.func) in SPAWN_FUNCS):
             continue
         fname = _dotted_name(node.func)
         call_consts = _string_constants_in(node, docstrings)
+
+        # R5: block raw dbus-run-session without --config-file= outside qs_test_env.py.
+        if not is_harness_file and any("dbus-run-session" in c for c in call_consts):
+            if not any("--config-file=" in c for c in call_consts):
+                violations.append(
+                    f"{relpath}: line {node.lineno}: {fname}() invokes raw "
+                    "'dbus-run-session' without restricted '--config-file='; "
+                    "use qs_test_env.run_isolated_dbus_session()/run_isolated_probe()/run_isolated_command()"
+                )
+
         unsafe = [c for c in call_consts if UNSAFE_QUICKSHELL_CMD.search(c)]
         if not unsafe:
             continue
@@ -194,7 +233,13 @@ def scan_source_for_isolation_violations(source, relpath="<source>"):
                 "outside the harness (no env control, no private bus wrapper "
                 "guarantee)")
             continue
-        wrapped = any("dbus-run-session" in c for c in call_consts)
+        # Inside qs_test_env.run_wayland_shell_smoke_inner, quickshell is spawned
+        # as a verified Wayland client inside an already-isolated D-Bus session.
+        in_smoke_inner = (
+            is_harness_file
+            and enclosing_func.get(id(node)) == "run_wayland_shell_smoke_inner"
+        )
+        wrapped = in_smoke_inner or any("dbus-run-session" in c for c in call_consts)
         if not wrapped:
             violations.append(
                 f"{relpath}: line {node.lineno}: {fname}() launches quickshell "
@@ -220,19 +265,22 @@ def scan_source_for_isolation_violations(source, relpath="<source>"):
         scope_consts = []
         for s in body_stmts:
             scope_consts.extend(_string_constants_in(s, r4_ignored))
-        if not any("dbus-run-session" in c for c in scope_consts):
-            name = getattr(scope, "name", None)
-            where = f"{relpath}: function '{name}'" if name else f"{relpath}: module top level"
+        scope_name = getattr(scope, "name", None)
+        has_wrapper = (
+            _has_sanctioned_wrapper_call(body_stmts)
+            or (is_harness_file and scope_name == "run_wayland_shell_smoke_inner")
+            or any("dbus-run-session" in c for c in scope_consts)
+        )
+        if not has_wrapper:
+            where = f"{relpath}: function '{scope_name}'" if scope_name else f"{relpath}: module top level"
             violations.append(
-                f"{where}: launches quickshell with no 'dbus-run-session' in "
-                "scope — every quickshell execution path must be wrapped in a "
-                "private D-Bus session")
-        # Function scope: every launch call there must pass env= (a
-        # variable-built argv with no env= inherits the developer's full
-        # environment; env-less qmllint-only functions are untouched).
+                f"{where}: launches quickshell with no 'dbus-run-session' / "
+                "qs_test_env wrapper in scope — every quickshell execution path "
+                "must run in a restricted private D-Bus session")
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for node in ast.walk(scope):
                 if _is_spawn_call(node) and not _has_env_kwarg(node):
+                    # Allow shutil.which / non-spawn calls; _is_spawn_call only matches SPAWN_FUNCS.
                     violations.append(
                         f"{relpath}: line {node.lineno}: launch inside a function "
                         f"that runs quickshell ('{scope.name}') has no explicit env=")
@@ -277,8 +325,16 @@ class TestIsolationContract(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir, base_env=base)
-            for var in SESSION_BOUND_VARS + AGENT_BOUND_VARS:
+            for var in SESSION_BOUND_VARS + AGENT_BOUND_VARS + ALL_RUNTIME_OPT_IN_VARS:
+                if var == "PIPEWIRE_RUNTIME_DIR":
+                    self.assertEqual(
+                        os.path.realpath(env[var]),
+                        os.path.realpath(env["XDG_RUNTIME_DIR"]),
+                    )
+                    continue
                 self.assertNotIn(var, env, f"{var} leaks live session access into probes")
+            self.assertIn(DBUS_CONFIG_ENV_VAR, env)
+            self.assertTrue(os.path.isfile(env[DBUS_CONFIG_ENV_VAR]))
             for var in ("MYAPP_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY",
                         "DB_PASSWORD"):
                 self.assertNotIn(var, env, f"credential variable {var} leaks into probes")
@@ -332,11 +388,13 @@ class TestIsolationContract(unittest.TestCase):
         )
 
     def test_c2_probe_launchers_are_dbus_wrapped(self):
-        """C2: the sanctioned launcher itself guarantees a private session bus."""
+        """C2: the sanctioned launcher enforces restricted --config-file D-Bus sessions."""
         with open(os.path.join(TESTS_DIR, "qs_test_env.py"), encoding="utf-8") as f:
             source = f.read()
-        self.assertIn('"dbus-run-session", "--", "quickshell"', source,
-                      "run_isolated_probe must wrap quickshell in dbus-run-session")
+        self.assertIn('f"--config-file={conf}"', source,
+                      "run_isolated_dbus_session must pass restricted --config-file= to dbus-run-session")
+        self.assertIn('["quickshell", "-p", probe_path, "--no-duplicate"]', source,
+                      "run_isolated_probe must route quickshell through run_isolated_dbus_session")
 
     # --- deliberate reintroduction fixtures (wave 2) --------------------------
     #
@@ -385,6 +443,12 @@ def rig(tmpdir):
     return subprocess.run(["bash", "-c", script], env={}, capture_output=True)
 '''
 
+    SNIPPET_UNRESTRICTED_DBUS = '''\
+import subprocess
+def launch(probe, env):
+    return subprocess.run(["dbus-run-session", "--", "quickshell", "-p", probe], env=env)
+'''
+
     SNIPPET_SANCTIONED = '''\
 from qs_test_env import isolated_probe_env, run_isolated_probe
 def launch(probe, tmpdir):
@@ -401,6 +465,8 @@ def launch(probe, tmpdir):
             ("SNIPPET_DRIVER_SCRIPT", self.SNIPPET_DRIVER_SCRIPT, ["os.system"]),
             ("SNIPPET_BASH_RIG_UNWRAPPED", self.SNIPPET_BASH_RIG_UNWRAPPED,
              ["dbus-run-session"]),
+            ("SNIPPET_UNRESTRICTED_DBUS", self.SNIPPET_UNRESTRICTED_DBUS,
+             ["--config-file="]),
         ]
         for name, src, expect_substrings in cases:
             with self.subTest(pattern=name):
@@ -454,8 +520,9 @@ def qdbus():
         """C3: an isolated quickshell probe observes no compositor and no live bus.
 
         The probe still runs to completion (marker + clean exit), so this is
-        a behavioral proof of isolation, not a skipped/vacuous one.
+        a behavioral proof of isolation when offscreen tests are opted into.
         """
+        require_offscreen_tests("Isolation contract offscreen Quickshell runtime proof")
         if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
             self.skipTest("quickshell or dbus-run-session not available")
         live_dbus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")

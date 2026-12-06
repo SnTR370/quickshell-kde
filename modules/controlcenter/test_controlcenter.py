@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(_REPO, "tests"))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
 )
 
@@ -152,6 +153,7 @@ class TestControlCenterModule(unittest.TestCase):
 
     def test_09_live_qml_runtime_controlcenter_and_bar_integration(self):
         """Real QML Runtime Test (via quickshell): Verify ControlCenterButton starts closed, ModuleRegistry slot preservation, Badge coloring, small-screen height clamping, and safe dry-run session actions."""
+        require_offscreen_tests("ControlCenter offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:

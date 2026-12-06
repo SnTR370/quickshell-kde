@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -214,6 +215,7 @@ FloatingWindow {
 
 
 def run_harness(timeout=90):
+    require_offscreen_tests("Slider binding offscreen QML probe")
     if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
         raise unittest.SkipTest("quickshell or dbus-run-session not available")
     with tempfile.TemporaryDirectory(prefix="qs-slider-binding-") as tmp:
@@ -237,6 +239,7 @@ def run_harness(timeout=90):
 class TestSliderBinding(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_offscreen_tests("Slider binding offscreen QML probe")
         cls.R = run_harness()
 
     def test_01_initial_binding_respected(self):

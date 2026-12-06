@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -593,6 +594,7 @@ class TestStacksRuntimeE2E(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        require_offscreen_tests("Dock stacks offscreen QML E2E")
         if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
             raise unittest.SkipTest("quickshell or dbus-run-session not available")
         cls.testroot = tempfile.mkdtemp(prefix="qs-stacks-e2e-")

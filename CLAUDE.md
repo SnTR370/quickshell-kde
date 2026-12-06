@@ -10,6 +10,8 @@ Product: professional KDE Plasma 6 / KWin Wayland shell. Motto: **Your desktop, 
 
 **ONE FEATURE PER SESSION:** inspect existing implementation, select the highest valuable unblocked task only if the user/orchestrator assigned a rush task, implement, test, commit, push feature branch, checkpoint, STOP. Do not treat this file as blanket authorization to start tasks autonomously outside an assigned coding session.
 
+**TEST SAFETY:** `python3 -m unittest discover -s tests` is safe-by-default (static/pure only). Offscreen QML, nested KWin and live-session tests need explicit `QS_KDE_OFFSCREEN_TESTS=1` / `QS_KDE_WAYLAND_RIG_TESTS=1` / `QS_KDE_LIVE_SESSION_TESTS=1`; unattended agents must never set them. See `AGENTS.md`.
+
 **QUALITY GATES:** focused tests + relevant regressions + qmllint + isolated Wayland runtime where needed; never invent results. No automatic merge to `main`. Record exact commit and verification evidence. Failing gates stop progression.
 
 **SAFETY:** Do not touch running Plasma, `~/.config/quickshell/sena`, unrelated Git worktrees, user data; no sudo/force push/destructive git/install without source & script review. Instructions do not enforce OS isolation; if no sandbox, do not use `--dangerously-skip-permissions` for unattended work.

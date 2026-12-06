@@ -32,6 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
+    run_isolated_dbus_session,
 )
 BADGES_JS = os.path.join(REPO, "services/notifications/NotificationBadges.js")
 NOTIF_SERVICE = os.path.join(REPO, "services/notifications/NotificationService.qml")
@@ -508,10 +510,9 @@ class TestNotificationBadgesRuntimeE2E(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        require_offscreen_tests("Notification badges offscreen QML + private D-Bus E2E")
         if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
             raise unittest.SkipTest("quickshell or dbus-run-session not available")
-        if not os.path.exists("/usr/share/applications/org.kde.dolphin.desktop"):
-            raise unittest.SkipTest("org.kde.dolphin desktop entry not available")
         cls.testroot = tempfile.mkdtemp(prefix="qs-notifbadges-e2e-")
         # Probe lives in a throwaway symlink workspace, never in the repo.
         cls.workspace = isolated_probe_workspace(os.path.join(cls.testroot, "ws"))
@@ -525,35 +526,50 @@ class TestNotificationBadgesRuntimeE2E(unittest.TestCase):
             shutil.rmtree(cls.testroot, ignore_errors=True)
 
     def _run_probe(self, phase, config_home, extra_script=""):
-        """Run quickshell in a private D-Bus session; extra_script runs
-        inside the same session once the probe is up. Returns the probe
+        """Run quickshell in a restricted private D-Bus session; extra_script
+        runs inside the same session once the probe is up. Returns the probe
         log."""
-        runtime_dir = os.path.join(self.testroot, "runtime-" + phase)
-        os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
+        env = isolated_probe_env(os.path.join(self.testroot, "env-" + phase))
+        # Seed deterministic Dolphin fixture into private XDG_DATA_HOME so the
+        # test never depends on host /usr/share/applications/org.kde.dolphin.desktop.
+        # scan_apps.py reads $HOME/.local/share/applications; XDG_DATA_HOME is
+        # seeded as well for XDG-aware consumers.
+        fixture = os.path.join(REPO, "tests", "fixtures", "applications",
+                               "org.kde.dolphin.desktop")
+        for apps_dir in (os.path.join(env["HOME"], ".local", "share", "applications"),
+                         os.path.join(env["XDG_DATA_HOME"], "applications")):
+            os.makedirs(apps_dir, exist_ok=True)
+            shutil.copy(fixture, os.path.join(apps_dir, "org.kde.dolphin.desktop"))
+        runtime_dir = env["XDG_RUNTIME_DIR"]
         logfile = os.path.join(self.testroot, "qs-" + phase + ".log")
         script = os.path.join(self.testroot, "driver-" + phase + ".sh")
         with open(script, "w") as f:
             f.write(
                 "#!/bin/bash\n"
+                "set -u\n"
                 "rm -f {log}\n"
+                "QSPID=''\n"
+                "cleanup() {{\n"
+                "    [ -n \"$QSPID\" ] && kill \"$QSPID\" 2>/dev/null || true\n"
+                "    for i in $(seq 1 20); do [ -n \"$QSPID\" ] && kill -0 \"$QSPID\" 2>/dev/null || break; sleep 0.3; done\n"
+                "    [ -n \"$QSPID\" ] && kill -9 \"$QSPID\" 2>/dev/null || true\n"
+                "    [ -n \"$QSPID\" ] && wait \"$QSPID\" 2>/dev/null || true\n"
+                "}}\n"
+                "trap cleanup EXIT INT TERM\n"
                 "QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR={rt} "
                 "XDG_CONFIG_HOME={cfg} NB_PHASE={ph} NB_TARGET={tg} "
                 "quickshell -p {probe} --no-duplicate > {log} 2>&1 &\n"
                 "QSPID=$!\n".format(log=logfile, rt=runtime_dir, cfg=config_home,
                                     ph=phase, tg=self.TARGET, probe=self.probe)
                 + extra_script
-                + "\nkill $QSPID 2>/dev/null\n"
-                "for i in $(seq 1 20); do kill -0 $QSPID 2>/dev/null || break; sleep 0.3; done\n"
-                "kill -9 $QSPID 2>/dev/null\nwait $QSPID 2>/dev/null\nexit 0\n")
+                + "\nexit 0\n")
         os.chmod(script, 0o755)
-        # Outer env: shared isolation harness (session/credential stripping,
-        # private HOME/XDG state). The driver script keeps its per-phase
-        # inline overrides and runs inside its own dbus-run-session, so the
-        # in-session quickshell + notification-sending helpers only ever see
-        # the private bus.
-        env = isolated_probe_env(os.path.join(self.testroot, "env-" + phase))
-        subprocess.run(["dbus-run-session", "--", script], cwd=REPO, env=env,
-                       capture_output=True, text=True, timeout=180)
+        run_isolated_dbus_session(
+            [script],
+            env=env,
+            timeout=180,
+            cwd=REPO,
+        )
         with open(logfile, errors="replace") as f:
             return f.read()
 

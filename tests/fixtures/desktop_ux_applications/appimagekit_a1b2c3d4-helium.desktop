@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Helium
+GenericName=Web Browser
+Icon=appimagekit_a1b2c3d4_helium
+Exec=helium-0.10.9.1-x86_64.AppImage %U
+StartupWMClass=helium
+Categories=Network;WebBrowser;

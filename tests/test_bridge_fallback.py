@@ -21,11 +21,18 @@ Run with: python3 -m unittest tests.test_bridge_fallback
 """
 import os
 import shutil
-import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from qs_test_env import (  # noqa: E402
+    isolated_probe_env,
+    require_offscreen_tests,
+    run_isolated_command,
+)
 BRIDGE_DIR = os.path.join(REPO, "services/kwin", "bridge")
 QML_BIN = "/usr/lib/qt6/bin/qml" if os.path.exists("/usr/lib/qt6/bin/qml") else shutil.which("qml")
 
@@ -56,14 +63,21 @@ def run_loader_check(bridge_copy_dir):
     """Run the offscreen Loader harness against a bridge directory copy.
 
     Returns (returncode, combined_output)."""
+    require_offscreen_tests("Bridge plugin offscreen Loader check")
+    if QML_BIN is None or shutil.which("dbus-run-session") is None:
+        raise unittest.SkipTest("missing required tool: qml or dbus-run-session")
     with tempfile.TemporaryDirectory(prefix="qs-bridge-fallback-") as tmp:
         harness = os.path.join(tmp, "check.qml")
         with open(harness, "w") as f:
             f.write(HARNESS % bridge_copy_dir)
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_FORCE_STDERR_LOGGING="1")
-        proc = subprocess.run(
+        env = isolated_probe_env(tmp)
+        env["QT_FORCE_STDERR_LOGGING"] = "1"
+        proc = run_isolated_command(
             [QML_BIN, "-platform", "offscreen", harness],
-            capture_output=True, text=True, timeout=30, env=env)
+            env=env,
+            timeout=30,
+            cwd=tmp,
+        )
         return proc.returncode, (proc.stdout or "") + "\n" + (proc.stderr or "")
 
 
@@ -88,13 +102,16 @@ def copy_bridge(tmp, with_binaries=None, garbage_plugin=False):
 
 class TestBridgePluginFallback(unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        if QML_BIN is None:
-            raise unittest.SkipTest("missing required tool: qml (Qt6 qml runtime)")
+    def setUp(self):
+        # Runtime-only requirements; static tests (04/05) never need them.
+        if self._testMethodName.startswith(("test_01", "test_02", "test_03")):
+            require_offscreen_tests("Bridge plugin offscreen Loader check")
+            if QML_BIN is None or shutil.which("dbus-run-session") is None:
+                self.skipTest("missing required tool: qml or dbus-run-session")
 
     def test_01_missing_plugin_degrades_to_loader_error(self):
         """A sources-only checkout (no built .so) must fail the Loader, not crash."""
+        require_offscreen_tests("Bridge plugin offscreen Loader check")
         with tempfile.TemporaryDirectory(prefix="qs-bridge-fallback-") as tmp:
             dst = copy_bridge(tmp)
             rc, out = run_loader_check(dst)
@@ -104,6 +121,7 @@ class TestBridgePluginFallback(unittest.TestCase):
 
     def test_02_incompatible_plugin_degrades_to_loader_error(self):
         """An unloadable binary in plugin position must fail the Loader, not crash."""
+        require_offscreen_tests("Bridge plugin offscreen Loader check")
         with tempfile.TemporaryDirectory(prefix="qs-bridge-fallback-") as tmp:
             dst = copy_bridge(tmp, garbage_plugin=True)
             rc, out = run_loader_check(dst)
@@ -112,6 +130,7 @@ class TestBridgePluginFallback(unittest.TestCase):
 
     def test_03_built_plugin_loads_ready(self):
         """With the locally built binaries in place the Loader must succeed."""
+        require_offscreen_tests("Bridge plugin offscreen Loader check")
         if not os.path.exists(os.path.join(BRIDGE_DIR, "libkwineventbridgeplugin.so")):
             self.skipTest("bridge plugin not built in this checkout (see services/kwin/bridge/README.md)")
         with tempfile.TemporaryDirectory(prefix="qs-bridge-fallback-") as tmp:

@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -76,6 +77,7 @@ class TestThemeServiceValidation(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"qmllint failed: {res.stderr}")
 
     def test_probe_validation_results(self):
+        require_offscreen_tests("ThemeService offscreen QML validation probe")
         if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
             self.skipTest("quickshell or dbus-run-session not available")
         with tempfile.TemporaryDirectory(prefix="qs-theme-") as tmpdir:

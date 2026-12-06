@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Spotify
+GenericName=Music Player
+Icon=com.spotify.Client
+Exec=flatpak run --branch=stable --arch=x86_64 --command=spotify com.spotify.Client %U
+StartupWMClass=spotify
+Categories=Audio;Music;Player;AudioVideo;

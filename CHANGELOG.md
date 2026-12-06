@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Tests
+
+- Safe-by-default test discovery: offscreen QML, nested KWin and live-session suites now require `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` (see `AGENTS.md`).
+- `tests/qs_test_env.py`: restricted private D-Bus config, fail-closed preflight, verified Wayland socket readiness, process-group cleanup.
+- Legacy `.rig/*.sh` scripts are non-executable and refuse to run without explicit opt-in.
+- Rush Supervisor test gate forces all runtime opt-ins to `0`.
+
 ## a.b-0.01v — 2026-12-05
 
 First Unified Development Release (Alpha/Beta).

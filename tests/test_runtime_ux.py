@@ -21,68 +21,79 @@ import subprocess
 import unittest
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURE_APPS_DIR = os.path.join(REPO_DIR, "tests", "fixtures", "desktop_ux_applications")
 
-# Live-session tests (real session-bus state: KWin WindowsRunner, MPRIS,
-# org.kde.ScreenBrightness) are opt-in: they depend on whatever is running
-# on the user's desktop and must not run in the default regression suite.
-LIVE_TESTS_OPT_IN = os.environ.get("QS_KDE_LIVE_SESSION_TESTS") == "1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_DIR, "services", "applications"))
-sys.path.insert(0, os.path.join(REPO_DIR, "services", "brightness"))
 
-import scan_apps
-import discover_displays
+from qs_test_env import (  # noqa: E402
+    isolated_probe_env,
+    require_live_session_tests,
+    require_offscreen_tests,
+    require_wayland_rig_tests,
+    run_isolated_command,
+    run_isolated_dbus_session,
+)
+import scan_apps  # noqa: E402
+
 
 class TestDesktopUX(unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.scanned_apps = scan_apps.scan_all()
-        # Build alias map matching ApplicationService.qml 2-pass indexing
-        cls.alias_map = {}
+    @staticmethod
+    def _build_alias_map(apps):
+        """Build alias map matching ApplicationService.qml 2-pass indexing."""
+        import re
+        alias_map = {}
         # Pass 1: Primary identifiers
-        for app in cls.scanned_apps:
+        for app in apps:
             if not app:
                 continue
             if app.get("id"):
                 aid = app["id"].lower().replace(".desktop", "")
-                cls.alias_map[aid] = app
-                cls.alias_map[app["id"].lower()] = app
+                alias_map[aid] = app
+                alias_map[app["id"].lower()] = app
                 if aid.startswith("appimagekit_"):
                     clean = aid.replace("appimagekit_", "")
-                    import re
                     clean = re.sub(r'^[0-9a-f]+-', '', clean)
-                    cls.alias_map[clean] = app
+                    alias_map[clean] = app
             if app.get("startupWMClass"):
-                cls.alias_map[app["startupWMClass"].lower()] = app
+                alias_map[app["startupWMClass"].lower()] = app
             if app.get("name"):
                 clean_name = app["name"].split("(")[0].strip().lower()
                 if len(clean_name) > 1:
-                    cls.alias_map[clean_name] = app
+                    alias_map[clean_name] = app
             if app.get("icon"):
-                cls.alias_map[app["icon"].lower().replace(".desktop", "")] = app
+                alias_map[app["icon"].lower().replace(".desktop", "")] = app
 
         # Pass 2: Secondary fallback aliases
-        for app in cls.scanned_apps:
+        for app in apps:
             if not app:
                 continue
             if app.get("execBinary"):
                 eb = app["execBinary"].lower()
-                if eb not in cls.alias_map:
-                    cls.alias_map[eb] = app
+                if eb not in alias_map:
+                    alias_map[eb] = app
             if app.get("aliases"):
                 for a in app["aliases"]:
                     al = a.lower()
-                    if al not in cls.alias_map:
-                        cls.alias_map[al] = app
+                    if al not in alias_map:
+                        alias_map[al] = app
+        return alias_map
 
-    def resolve_app(self, title, icon):
+    @classmethod
+    def setUpClass(cls):
+        cls.scanned_apps = scan_apps.scan_all(extra_dirs=[FIXTURE_APPS_DIR], locale="C")
+        cls.alias_map = cls._build_alias_map(cls.scanned_apps)
+
+    def resolve_app(self, title, icon, alias_map=None):
         """Replicates tightened ApplicationService.findAppByTitleOrIcon logic."""
+        active_map = self.alias_map if alias_map is None else alias_map
         lower_icon = (icon or "").strip().lower()
         lower_title = (title or "").strip().lower()
 
         # 1. Check icon name first
-        if lower_icon and lower_icon in self.alias_map:
-            return self.alias_map[lower_icon]
+        if lower_icon and lower_icon in active_map:
+            return active_map[lower_icon]
 
         # 2. Exact title suffix segment (standard Wayland / XDG window title convention: "<Doc Title> — <App Name>")
         if lower_title:
@@ -90,8 +101,8 @@ class TestDesktopUX(unittest.TestCase):
             segments = re.split(r'\s+[—–\-:|]\s+', lower_title)
             if len(segments) > 0:
                 last_seg = segments[-1].strip()
-                if len(last_seg) > 1 and last_seg in self.alias_map:
-                    return self.alias_map[last_seg]
+                if len(last_seg) > 1 and last_seg in active_map:
+                    return active_map[last_seg]
 
         return None
 
@@ -170,7 +181,7 @@ class TestDesktopUX(unittest.TestCase):
     # --- 3. Integration Tests: Application Metadata & Alias Resolution ---
 
     def test_04_target_app_identity_resolution(self):
-        """Integration test: Query real desktop files and test alias resolution for Konsole, Dolphin, Spotify, and Helium."""
+        """Fixture test: Parse deterministic desktop fixtures and verify alias resolution for Konsole, Dolphin, Spotify, and Helium."""
         # 1. Konsole
         konsole_app = self.resolve_app("quickshell-kde : fish — Konsole", "utilities-terminal")
         self.assertIsNotNone(konsole_app, "Konsole must resolve from title and icon")
@@ -181,17 +192,16 @@ class TestDesktopUX(unittest.TestCase):
         self.assertIsNotNone(dolphin_app, "Dolphin must resolve from title and icon")
         self.assertEqual(dolphin_app["id"], "org.kde.dolphin")
 
-        # 3. Spotify
+        # 3. Spotify (Flatpak)
         spotify_app = self.resolve_app("Spotify Free", "com.spotify.Client")
         self.assertIsNotNone(spotify_app, "Spotify must resolve from Flatpak app id/icon")
         self.assertEqual(spotify_app["id"], "com.spotify.Client")
 
-        # 4. Helium (AppImage) - only assert if installed on host
-        if "helium" in self.alias_map:
-            helium_app = self.resolve_app("Google — Helium", "helium")
-            self.assertIsNotNone(helium_app, "Helium must resolve from window title/class")
-            self.assertIn("helium", helium_app["id"].lower())
-            self.assertIn("helium", helium_app["aliases"])
+        # 4. Helium (AppImage)
+        helium_app = self.resolve_app("Google — Helium", "helium")
+        self.assertIsNotNone(helium_app, "Helium must resolve from AppImage window title/class")
+        self.assertIn("helium", helium_app["id"].lower())
+        self.assertIn("helium", helium_app["aliases"])
 
     def test_05_pinned_and_unpinned_dock_persistence(self):
         """Unit test: Verify pinned and unpinned running app calculation logic."""
@@ -264,8 +274,7 @@ class TestDesktopUX(unittest.TestCase):
 
     def test_08_live_dbus_brightness_display_discovery(self):
         """Live D-Bus test: Execute discover_displays.py against real org.kde.ScreenBrightness service."""
-        if not LIVE_TESTS_OPT_IN:
-            self.skipTest("live session-bus test; set QS_KDE_LIVE_SESSION_TESTS=1 to opt in")
+        require_live_session_tests("ScreenBrightness live D-Bus discovery")
         out = subprocess.check_output([sys.executable, os.path.join(REPO_DIR, "services/brightness/discover_displays.py")], text=True)
         disps = json.loads(out)
         self.assertIsInstance(disps, list)
@@ -333,55 +342,34 @@ class TestDesktopUX(unittest.TestCase):
     def test_11_quickshell_process_startup_smoke_test(self):
         """Startup smoke test against an ISOLATED virtual KWin, never the user's session.
 
-        Runs the root shell.qml inside a private D-Bus session against
-        `kwin_wayland --virtual` with private XDG_RUNTIME_DIR/XDG_CONFIG_HOME
-        (same recipe as tests/test_milestone_3a.py test_09). Previously this
-        attached the real shell to the active graphical session and used the
-        user's real config directory.
+        Runs the root shell.qml inside a restricted private D-Bus session
+        against `kwin_wayland --virtual`, verifying the private Wayland socket
+        (`S_ISSOCK`) before launching Quickshell with `QT_QPA_PLATFORM=wayland`.
+        Opt-in via `QS_KDE_WAYLAND_RIG_TESTS=1`.
         """
-        missing = [t for t in ("quickshell", "kwin_wayland", "dbus-run-session", "bash")
+        require_wayland_rig_tests("Daily-Use UX shell.qml virtual KWin startup smoke")
+        missing = [t for t in ("quickshell", "kwin_wayland", "dbus-run-session")
                    if shutil.which(t) is None]
         if missing:
             self.skipTest("isolated startup rig requires: " + ", ".join(missing))
-        with tempfile.TemporaryDirectory() as tmpdir:
-            runtime_dir = os.path.join(tmpdir, "runtime")
-            os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
-            env = dict(os.environ)
-            env.pop("WAYLAND_DISPLAY", None)
-            env.pop("DISPLAY", None)
-            env.update({
-                "XDG_RUNTIME_DIR": runtime_dir,
-                "XDG_CONFIG_HOME": tmpdir,
-                "QT_QPA_PLATFORM": "wayland",
-            })
-            env.pop("JOURNAL_STREAM", None)
-            env.pop("INVOCATION_ID", None)
-            rig = (
-                "set -u\n"
-                "kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen "
-                "--no-global-shortcuts --no-kactivities --socket qsrigux "
-                ">'" + tmpdir + "/kwin.log' 2>&1 &\n"
-                "KWINPID=$!\n"
-                "for i in $(seq 1 150); do [ -e \"$XDG_RUNTIME_DIR/qsrigux\" ] && break; sleep 0.1; done\n"
-                "if [ ! -e \"$XDG_RUNTIME_DIR/qsrigux\" ]; then echo KWIN-NO-SOCKET; "
-                "kill $KWINPID 2>/dev/null; exit 1; fi\n"
-                "sleep 1\n"
-                "export WAYLAND_DISPLAY=qsrigux\n"
-                "quickshell -p '" + REPO_DIR + "/shell.qml' --no-duplicate "
-                ">'" + tmpdir + "/shell.log' 2>&1 &\n"
-                "QSPID=$!\n"
-                "sleep 3\n"
-                "if kill -0 $QSPID 2>/dev/null; then echo SHELL-RUNNING; else echo SHELL-EXITED; fi\n"
-                "kill $QSPID 2>/dev/null; wait $QSPID 2>/dev/null\n"
-                "kill $KWINPID 2>/dev/null; wait $KWINPID 2>/dev/null\n"
-                "exit 0\n"
-            )
-            proc = subprocess.run(
-                ["dbus-run-session", "--", "bash", "-c", rig],
+        with tempfile.TemporaryDirectory(prefix="qs-ux-smoke-") as tmpdir:
+            env = isolated_probe_env(tmpdir)
+            env["XDG_CONFIG_HOME"] = tmpdir
+            env["XDG_CURRENT_DESKTOP"] = "KDE"
+            env["KDE_FULL_SESSION"] = "true"
+            proc = run_isolated_dbus_session(
+                [
+                    sys.executable,
+                    os.path.join(REPO_DIR, "tests", "qs_test_env.py"),
+                    "--wayland-shell-smoke-inner",
+                    tmpdir,
+                    "--shell-qml",
+                    os.path.join(REPO_DIR, "shell.qml"),
+                ],
                 env=env,
-                capture_output=True,
-                text=True,
-                timeout=120
+                timeout=120,
+                cwd=REPO_DIR,
+                allow_kde_session_simulation=True,
             )
             combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
             self.assertIn("SHELL-RUNNING", combined,
@@ -392,9 +380,8 @@ class TestDesktopUX(unittest.TestCase):
 
     def test_12_live_kwin_running_apps_enumeration(self):
         """Live Integration test: Query real KWin /WindowsRunner and verify empty-icon windows parse into runningAppIds."""
-        if not LIVE_TESTS_OPT_IN:
-            self.skipTest("live session-bus test (depends on the user's running "
-                          "apps); set QS_KDE_LIVE_SESSION_TESTS=1 to opt in")
+        require_live_session_tests("KWin /WindowsRunner live session enumeration")
+        live_alias_map = self._build_alias_map(scan_apps.scan_all())
         try:
             raw = subprocess.check_output(
                 ["qdbus6", "--literal", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1.Match", ""],
@@ -436,8 +423,8 @@ class TestDesktopUX(unittest.TestCase):
         def resolve_with_live_mpris(title, icon):
             lower_icon = (icon or "").strip().lower()
             lower_title = (title or "").strip().lower()
-            if lower_icon and lower_icon in self.alias_map:
-                return self.alias_map[lower_icon]
+            if lower_icon and lower_icon in live_alias_map:
+                return live_alias_map[lower_icon]
             for p in mpris_players:
                 p_title = (p["trackTitle"] or "").strip().lower()
                 p_artist = (p["trackArtist"] or "").strip().lower()
@@ -458,9 +445,9 @@ class TestDesktopUX(unittest.TestCase):
 
                 if matches:
                     target = p.get("desktopEntry") or p.get("identity")
-                    if target and target.lower() in self.alias_map:
-                        return self.alias_map[target.lower()]
-            return self.resolve_app(title, icon)
+                    if target and target.lower() in live_alias_map:
+                        return live_alias_map[target.lower()]
+            return self.resolve_app(title, icon, alias_map=live_alias_map)
 
         for match in pattern.finditer(raw):
             wid = match.group(1)
@@ -636,12 +623,24 @@ class TestDesktopUX(unittest.TestCase):
         self.assertIn("parentWindowRef.activePopupItem = root", item_content)
         self.assertIn("parentWindowRef.activePopupItem = null", item_content)
 
-        # If Qt6 qmltestrunner is available, run interactive hover simulation test in offscreen mode
+    def test_19b_dock_autohide_qmltest_offscreen(self):
+        """Offscreen QtTest hover simulation for tst_dock_autohide.qml (opt-in)."""
+        require_offscreen_tests("Dock autohide qmltestrunner offscreen simulation")
         qmltest_bin = "/usr/lib/qt6/bin/qmltestrunner"
-        if os.path.isfile(qmltest_bin) and os.access(qmltest_bin, os.X_OK):
-            test_qml = os.path.join(REPO_DIR, "tests/tst_dock_autohide.qml")
-            res = subprocess.run([qmltest_bin, "-platform", "offscreen", "-input", test_qml], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"QtTest simulation failed:\n{res.stdout}\n{res.stderr}")
+        if not (os.path.isfile(qmltest_bin) and os.access(qmltest_bin, os.X_OK)):
+            self.skipTest("missing Qt6 qmltestrunner")
+        if shutil.which("dbus-run-session") is None:
+            self.skipTest("missing dbus-run-session")
+        test_qml = os.path.join(REPO_DIR, "tests/tst_dock_autohide.qml")
+        with tempfile.TemporaryDirectory(prefix="qs-qmltest-") as qtmp:
+            qenv = isolated_probe_env(qtmp)
+            res = run_isolated_command(
+                [qmltest_bin, "-platform", "offscreen", "-input", test_qml],
+                env=qenv,
+                timeout=60,
+                cwd=REPO_DIR,
+            )
+        self.assertEqual(res.returncode, 0, f"QtTest simulation failed:\n{res.stdout}\n{res.stderr}")
 
     def test_20_popup_grab_focus_and_dismissal_contract(self):
         """Structural test: Verify AnchoredPopup specifies grabFocus false (Wayland layer-shell safe), Escape key handler, and active window/desktop dismissal without app-hardcoding."""

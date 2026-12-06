@@ -42,9 +42,12 @@ Exit codes: `0` success/dry-run, `2` supervisor stop (a gate failed — read std
    on a `done` claim, commit exists on the feature branch and descends from the base.
 5. **Provider route gate**: reads the local CCR usage DB (read-only, no credentials) and
    requires that requests during the worker run routed to EVREN GLM-5.3 with HTTP 200.
-6. **Independent test evidence**: re-runs `python3 -m unittest discover -s tests` itself.
+6. **Independent test evidence**: re-runs `python3 -m unittest discover -s tests` itself
+   with `QS_KDE_OFFSCREEN_TESTS`, `QS_KDE_WAYLAND_RIG_TESTS`,
+   `QS_KDE_LIVE_SESSION_TESTS` and `QS_KDE_ALLOW_LEGACY_RIG` explicitly forced to `0`
+   (safe-by-default suite: no GUI, compositor or D-Bus process; see `AGENTS.md`).
    Only failures documented as environmental in the backlog's baseline record
-   (the live-session Spotify enumeration test) are tolerated.
+   are tolerated.
 7. On `done`: merges the feature branch into the orchestrator branch (`--no-ff`, never
    `main`), pushes both, updates `DOCK_BACKLOG.json` with status + evidence, writes a
    scrubbed run log to `tools/rush/runs/`.

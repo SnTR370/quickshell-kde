@@ -1,12 +1,16 @@
 #!/bin/bash
-# Outer: fresh isolated dirs + fresh dbus session, then run probe-inner.sh.
-set -u
-TESTROOT=/tmp/ih-rig
-rm -rf "$TESTROOT"
-mkdir -p "$TESTROOT/runtime" "$TESTROOT/config" "$TESTROOT/scripts"
-chmod 700 "$TESTROOT/runtime"
+# Legacy KWin scripting probe #1 outer launcher.
+# Requires explicit opt-in: QS_KDE_WAYLAND_RIG_TESTS=1 bash .rig/probe-session.sh --run-legacy-rig
+set -euo pipefail
 
 RIGDIR="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$RIGDIR/.." && pwd)"
+# shellcheck source=_rig_guard.sh
+. "$REPO/.rig/_rig_guard.sh"
+rig_require_opt_in "probe-session.sh" "${1:-}"
+
+rig_make_testroot "qs-probe1"
+SOCK="$(rig_unique_socket "kwinih")"
 
 cat > "$TESTROOT/scripts/probe1.js" <<'EOF'
 print("PROBE hello");
@@ -29,4 +33,10 @@ try {
 print("PROBE done-initial");
 EOF
 
-TESTROOT="$TESTROOT" dbus-run-session -- bash "$RIGDIR/probe-inner.sh"
+rig_run_isolated "$REPO" \
+    --extra-env "XDG_CURRENT_DESKTOP=KDE" \
+    --extra-env "KDE_FULL_SESSION=true" \
+    --extra-env "QS_KDE_INTERNAL_RIG_INNER=1" \
+    --extra-env "TESTROOT=$TESTROOT" \
+    --extra-env "SOCK=$SOCK" \
+    -- bash "$RIGDIR/probe-inner.sh"

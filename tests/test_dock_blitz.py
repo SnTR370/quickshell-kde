@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     run_isolated_command,
 )
@@ -100,6 +101,7 @@ class TestDockBlitz(unittest.TestCase):
 
     def test_09_runtime_click_bounce_magnification_preservation(self):
         """Live QML Runtime Test: Verify clicking a DockItem animates bounceScale and preserves reactive hover/popup magnification without breaking iconContainer.scale binding."""
+        require_offscreen_tests("Dock click bounce offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -198,6 +200,7 @@ Scope {
 
     def test_11_runtime_window_cycling_forward_reverse_and_edge_cases(self):
         """Live QML Runtime Test: Verify forward/reverse wheel window cycling, 0/1/multi windows, window close/open during cycle, and stale indices."""
+        require_offscreen_tests("Dock window cycling offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -430,6 +433,7 @@ Scope {
 
     def test_12_runtime_pinned_ordering_persistence_and_edge_cases(self):
         """Live QML Runtime Test: Verify pinned app reordering, DockMenu Move Left/Right, boundary/invalid no-ops, duplicate prevention, uninstalled preservation, repeated pin/unpin, and reload persistence."""
+        require_offscreen_tests("Dock pinned ordering offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -683,6 +687,7 @@ Scope {
 
     def test_14_runtime_horizontal_and_vertical_drag_reordering_and_persistence(self):
         """Real QML Drag Event Test: Verify horizontal and vertical Dock drag-to-reorder across multiple positions in both directions, single-item Dock no-op, uninstalled preservation, and reload persistence."""
+        require_offscreen_tests("Dock drag reorder offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -910,6 +915,7 @@ Scope {
 
     def test_15_runtime_drag_to_pin_running_apps_and_session_pin_unpin(self):
         """Real QML Drag Event Test: Verify dragging unpinned running apps into empty, single-item, and multi-item Dock, canonical ID resolution, duplicate icon prevention, unknown app rejection, and session pin/unpin."""
+        require_offscreen_tests("Dock drag-to-pin offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1159,6 +1165,7 @@ FloatingWindow {
 
     def test_16_runtime_drag_cancellation_invalid_drops_and_interaction_safety(self):
         """Real QML Drag Event Test: Verify drag cancellation, target unavailability, invalid drop no-ops, no accidental launch/toggle on drag, left/middle/right click preservation, wheel cycling, popup/tooltip suppression, and autohide preservation."""
+        require_offscreen_tests("Dock drag safety offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1380,6 +1387,7 @@ FloatingWindow {
 
     def test_17_runtime_window_state_reconciliation_identity_and_cycling_reliability(self):
         """Live QML Runtime Test: Verify late app-index resolution, zero-title windows, shared-icon cross-app isolation, rejected KWin action reconciliation, chooser auto-close, and forward/reverse cycling after start/middle/end window disappearance."""
+        require_offscreen_tests("Dock window reconciliation offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1657,6 +1665,7 @@ Scope {
 
     def test_18_runtime_pin_atomicity_canonical_dedup_and_mid_drag_disappearance(self):
         """Live QML Runtime Test: Verify pinAppAt atomicity, invalid index rejection without partial state, canonical/alias dedup, uninstalled preservation, and mid-drag app/window disappearance safety."""
+        require_offscreen_tests("Dock pin atomicity offscreen QML probe")
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1867,6 +1876,7 @@ FloatingWindow {
 
     def test_19_runtime_kwin_native_window_actions_and_capabilities(self):
         """Phase 1 (P0 #5): Verify KWin native window actions (maximize, minimize, fullscreen, keep-above, move-desktop, move-output, close), capability gating, non-optimistic reconciliation, and DockMenu integration."""
+        require_offscreen_tests("Dock KWin window actions offscreen QML probe")
         import json
         import tempfile
 
@@ -2208,12 +2218,8 @@ Scope {
                 if os.path.exists(probe_path):
                     os.remove(probe_path)
 
-    def test_20_xdg_desktop_quick_actions_fixtures_and_runtime(self):
-        """Phase 2 (P0 #6): Verify XDG Desktop Entry Quick Actions parsing, ordering, localization, field code safety, identity isolation, and DockMenu runtime execution."""
-        import json
-        import sys
-        import tempfile
-
+    def test_20_xdg_desktop_quick_actions_fixtures(self):
+        """Phase 2 (P0 #6): Pure fixture verification of XDG Desktop Entry Quick Actions parsing, ordering, localization, field code safety, and identity isolation."""
         apps_dir = os.path.join(REPO_DIR, "services", "applications")
         if apps_dir not in sys.path:
             sys.path.insert(0, apps_dir)
@@ -2255,7 +2261,21 @@ Scope {
         for forbidden_alias in ["hijack-binary", "hijack-icon", "window-new", "view-private", "user-identity", "profile manager"]:
             self.assertNotIn(forbidden_alias, ff_en["aliases"])
 
-        # 6. Live QML Runtime Test with ApplicationService & DockMenu
+    def test_20b_runtime_xdg_desktop_quick_actions(self):
+        """Phase 2 (P0 #6): Live QML Runtime Test with ApplicationService & DockMenu quick actions."""
+        require_offscreen_tests("Dock XDG quick actions offscreen QML probe")
+        import importlib
+        import json
+        import tempfile
+
+        apps_dir = os.path.join(REPO_DIR, "services", "applications")
+        if apps_dir not in sys.path:
+            sys.path.insert(0, apps_dir)
+        import scan_apps
+        importlib.reload(scan_apps)
+        fixture_dir = os.path.join(REPO_DIR, "tests", "fixtures", "applications")
+        apps_en = scan_apps.scan_all(extra_dirs=[fixture_dir], locale="C")
+
         with tempfile.TemporaryDirectory() as tmpdir:
             env = isolated_probe_env(tmpdir)
             workspace = isolated_probe_workspace(os.path.join(tmpdir, "ws"))

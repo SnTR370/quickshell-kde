@@ -23,7 +23,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Session-safe launch harness: probes must never inherit the live
 # compositor/session-bus environment (tests/qs_test_env.py).
-from qs_test_env import isolated_probe_env, isolated_probe_workspace, run_isolated_probe
+from qs_test_env import (
+    isolated_probe_env,
+    isolated_probe_workspace,
+    require_offscreen_tests,
+    run_isolated_probe,
+)
 
 WFF1 = "0_{11111111-1111-1111-1111-111111111111}"
 WFF2 = "0_{22222222-2222-2222-2222-222222222222}"
@@ -501,6 +506,7 @@ class TestDockKeyboardRuntime(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        require_offscreen_tests("Dock keyboard navigation offscreen QML probe")
         cls.tmp = tempfile.TemporaryDirectory()
         env = isolated_probe_env(cls.tmp.name)
         workspace = isolated_probe_workspace(os.path.join(cls.tmp.name, "ws"))
