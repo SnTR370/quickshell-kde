@@ -2,12 +2,56 @@
 
 ## Unreleased
 
+### Fixed
+
+- Dock input region after a runtime switch into fixed mode (5d58d29):
+  the mask and blur Regions now track an untransformed `dockRestArea`
+  mirror. Quickshell `Region` re-evaluates only on x/y/width/height
+  changes, so binding it to the slide-Translate-carrying surface froze
+  the input region off-surface (visible but unclickable dock).
+- Floating dock corner rounding (92d2568): the blur Region mirrors the
+  Surface corner radius instead of painting a sharp-rect blur patch
+  through the transparent rounded corners, which made the corners read
+  as unrounded. The click mask deliberately stays rectangular.
+
 ### Tests
 
 - Safe-by-default test discovery: offscreen QML, nested KWin and live-session suites now require `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` (see `AGENTS.md`).
 - `tests/qs_test_env.py`: restricted private D-Bus config, fail-closed preflight, verified Wayland socket readiness, process-group cleanup.
 - Legacy `.rig/*.sh` scripts are non-executable and refuse to run without explicit opt-in.
 - Rush Supervisor test gate forces all runtime opt-ins to `0`.
+
+### Testing
+
+- `test_dock_fixed_input.py` isolation hardened (0f8c9f5): reuses
+  `isolated_probe_env()` (strips XAUTHORITY, agent sockets,
+  credential-shaped variables), single private runtime-dir creation,
+  process-group SIGTERM/SIGKILL cleanup; the nested-KWin E2E is gated
+  behind `QS_KDE_WAYLAND_RIG_TESTS=1` (unified with the central
+  safe-by-default rig opt-in during a.b-0.02v Wave 1 integration; the
+  source branch used a provisional `QS_KDE_GRAPHICAL_RIG_TESTS` name).
+- New static contracts: blur-region radius mirror and rect-mask guard
+  (`test_runtime_ux` test_25).
+
+### Verification
+
+Source branch `fix/dock-fixed-input` (pre-integration): full suite with
+graphical and live-session gates enabled — 423 tests OK, 2 pre-existing
+skips (unbuilt KWin bridge plugin), qmllint clean. The a.b-0.02v Wave 1
+integration candidate itself was verified with the safe-by-default
+static allowlist only (runtime opt-ins never enabled); runtime
+re-verification is deferred to manual daily-drive testing.
+
+### Known limitations
+
+- Visual confirmation of the rounded floating corners on real hardware
+  remains a manual smoke test; the `--virtual` rig validates the
+  input-region protocol, not perceived rendering.
+- Quickshell `Region` transform-invalidation behavior remains an
+  upstream limitation; `dockRestArea` is the documented workaround
+  (upstream bug-report candidate).
+- User-reported "single click launches app twice" is unconfirmed;
+  investigation was stopped and remains open.
 
 ## a.b-0.01v — 2026-12-05
 
