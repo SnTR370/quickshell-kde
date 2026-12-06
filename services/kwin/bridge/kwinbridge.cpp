@@ -86,19 +86,24 @@ bool KWinEventBridge::start(const QString &scriptTemplatePath)
     // Bus endpoint: deterministic name per checkout (so a stale script from a
     // crashed shell cannot deliver to a different instance), collision-suffixed
     // if a second Quickshell from the same checkout is running.
+    // The "g" prefix is REQUIRED: D-Bus well-known-name elements may not
+    // begin with a digit, and the hex hash can start with one (which made
+    // registerService reject the raw hash name outright).
     QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString baseName = QStringLiteral("org.quickshell.kwineventbridge.") + hashHex(m_templatePath);
+    const QString baseName = QStringLiteral("org.quickshell.kwineventbridge.g") + hashHex(m_templatePath);
     m_busName = baseName;
     for (int attempt = 2; !bus.registerService(m_busName); ++attempt) {
         if (attempt > 8) {
-            qWarning() << "KWinEventBridge: cannot register bus service" << m_busName;
+            qWarning() << "KWinEventBridge: cannot register bus service" << m_busName
+                       << "-" << bus.lastError().message();
             return false;
         }
         m_busName = baseName + QString::number(attempt);
     }
     if (!bus.registerObject(QLatin1String(kObjectPath), this,
                             QDBusConnection::ExportScriptableSlots)) {
-        qWarning() << "KWinEventBridge: cannot register object" << kObjectPath;
+        qWarning() << "KWinEventBridge: cannot register object" << kObjectPath
+                   << "-" << bus.lastError().message();
         bus.unregisterService(m_busName);
         return false;
     }
@@ -171,7 +176,8 @@ QString KWinEventBridge::record(const QString &payload)
         return QStringLiteral("error:version");
     const QString type = obj.value(QStringLiteral("type")).toString();
     if (type != QLatin1String("snapshot") && type != QLatin1String("update")
-        && type != QLatin1String("remove") && type != QLatin1String("desktop")) {
+        && type != QLatin1String("remove") && type != QLatin1String("desktop")
+        && type != QLatin1String("active") && type != QLatin1String("output")) {
         return QStringLiteral("error:type");
     }
 

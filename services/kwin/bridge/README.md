@@ -1,11 +1,23 @@
 # KWin event bridge (compiled QML plugin)
 
 This directory contains the compiled Qt6 QML plugin behind the event-driven
-Intellihide (P0 #9). `WindowService.qml` loads `BridgeHost.qml` (here) through
-a `Loader` when running in a live KWin session with
-`ConfigService.dockIntellihide` enabled; the plugin exports the
-`KWinEventBridge` QML element that receives live window events from a resident
-KWin script (`services/kwin/scripts/kwin-event-bridge.js`) over D-Bus.
+window state (P0 #9) and, since 2026-12-06, window activation and
+active-output events (see `docs/development/KWIN_EVENT_DRIVEN_2026-12-06.md`).
+`WindowService.qml` loads `BridgeHost.qml` (here) through a `Loader` in every
+live KWin session (independent of the Intellihide setting); the plugin exports
+the `KWinEventBridge` QML element that receives live window events from a
+resident KWin script (`services/kwin/scripts/kwin-event-bridge.js`) over
+D-Bus. The script reports which native event signals it connected
+(`activeEvents`/`outputEvents` snapshot fields) and, right after each
+snapshot, sends one handshake `active`/`output` record. The shell's
+suppression is **arrival-based**: a fallback poll is only demoted once a
+genuine record has actually passed this plugin end-to-end, and every new
+snapshot (new generation) unproves the flags until the next handshake. An
+older plugin built before this protocol extension therefore never loses its
+active-window updates (it rejects the new record types, so no arrival ever
+happens and the 1 s poll stays on). Note: on KWin 6.8.3 the scripting
+wrapper exposes no active-output signal at all — the output path gracefully
+reports `false` and its 3 s poll keeps running.
 
 ## What is committed vs. built
 

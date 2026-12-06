@@ -351,9 +351,13 @@ class TestStaticContracts(unittest.TestCase):
         self.assertIn("readonly property string dockEdge:", src)
         self.assertEqual(src.count("edge: root.dockEdge"), 5)
 
-    def test_window_service_intellihide_gate(self):
+    def test_window_service_bridge_decoupled_from_intellihide(self):
+        # 2026-12-06: the KWin event bridge used to be gated on
+        # anyDockIntellihide. It now also feeds activation and active-output
+        # events that every consumer needs, so WindowService must NOT read
+        # the intellihide gate at all; the bridge loads for any live session.
         src = read(WINDOW_SERVICE)
-        self.assertIn("ConfigService.anyDockIntellihide", src)
+        self.assertNotIn("ConfigService.anyDockIntellihide", src)
         self.assertNotIn("ConfigService.dockIntellihide", src)
 
     def test_settings_ui_profile_management(self):

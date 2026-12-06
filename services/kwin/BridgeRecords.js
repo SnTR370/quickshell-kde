@@ -111,6 +111,28 @@ function validDesktopId(raw) {
     return (id && DESKTOP_ID_RE.test(id)) ? id : "";
 }
 
+var OUTPUT_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+
+// {type:"active", uuid} — uuid is the raw KWin internalId ("{...}"), or ""
+// for "no active window". Returns { ok, cleaned, raw }; ok=false when the
+// payload is malformed and must be skipped.
+function validateActivePayload(payload) {
+    if (!payload || typeof payload.uuid !== "string") return { ok: false };
+    var raw = payload.uuid.trim();
+    if (raw === "" || raw === "null") return { ok: true, cleaned: "", raw: "" };
+    var cleaned = cleanUuid(raw);
+    if (!cleaned) return { ok: false };
+    return { ok: true, cleaned: cleaned, raw: raw };
+}
+
+// {type:"output", name} — name is an output name or "" (unknown).
+function validOutputName(raw) {
+    if (typeof raw !== "string") return null;
+    var name = raw.trim();
+    if (!name) return "";
+    return OUTPUT_NAME_RE.test(name) ? name : null;
+}
+
 // Apply one parsed payload to (states, outputs). Mutates the maps; snapshot
 // replaces them atomically. Returns true when the payload was applied.
 function applyPayload(states, outputs, payload) {
@@ -155,8 +177,18 @@ function applyPayload(states, outputs, payload) {
 }
 
 // payloads: array of parsed payload objects (order preserved).
-// Returns { ok, states, outputs, desktopId, changed, applied, skipped }.
+// Returns { ok, states, outputs, desktopId, changed, applied, skipped,
+//           activeId, activeIdRaw, outputName, activeEvents, outputEvents }.
 // states/outputs are fresh maps; the caller assigns them for QML reactivity.
+// activeId/activeIdRaw/outputName are null when no payload in the batch
+// carried the information; "" is an explicit "none/unknown" value and is
+// distinct from null. hasSnapshot is true when the batch carried a snapshot
+// (a fresh script generation — any earlier end-to-end proof belongs to a
+// dead generation). activeEvent/outputEvent are true only when a genuine
+// (non-snapshot) active/output record was applied in this batch — that
+// arrival, not a snapshot claim, proves the end-to-end event path.
+// activeEvents/outputEvents are booleans only when a snapshot in the batch
+// reported the capability, otherwise undefined.
 function applyBatch(states, outputs, payloads) {
     if (!payloads || !Array.isArray(payloads)) return { ok: false };
 
@@ -171,6 +203,14 @@ function applyBatch(states, outputs, payloads) {
     var applied = 0;
     var skipped = 0;
     var changed = false;
+    var activeId = null;
+    var activeIdRaw = null;
+    var outputName = null;
+    var activeEvents;
+    var outputEvents;
+    var activeEvent = false;
+    var outputEvent = false;
+    var hasSnapshot = false;
 
     for (var i = 0; i < payloads.length; i++) {
         var payload = payloads[i];
@@ -180,12 +220,42 @@ function applyBatch(states, outputs, payloads) {
             else skipped++;
             continue;
         }
+        if (payload && payload.type === "active") {
+            var act = validateActivePayload(payload);
+            if (act.ok) {
+                activeId = act.cleaned;
+                activeIdRaw = act.raw;
+                activeEvent = true;
+                applied++;
+            } else {
+                skipped++;
+            }
+            continue;
+        }
+        if (payload && payload.type === "output") {
+            var outName = validOutputName(payload.name);
+            if (outName !== null) { outputName = outName; outputEvent = true; applied++; }
+            else skipped++;
+            continue;
+        }
         if (applyPayload(st, out, payload)) {
             applied++;
             changed = true;
             if (payload.type === "snapshot") {
+                hasSnapshot = true;
                 var snapDesk = validDesktopId(payload.desktop);
                 if (snapDesk) desktopId = snapDesk;
+                // Authoritative active window at load time; the field is
+                // optional (older script templates omit it).
+                if (typeof payload.active === "string") {
+                    var snapAct = validateActivePayload({ uuid: payload.active });
+                    if (snapAct.ok) {
+                        activeId = snapAct.cleaned;
+                        activeIdRaw = snapAct.raw;
+                    }
+                }
+                if (typeof payload.activeEvents === "boolean") activeEvents = payload.activeEvents;
+                if (typeof payload.outputEvents === "boolean") outputEvents = payload.outputEvents;
             }
         } else {
             skipped++;
@@ -199,7 +269,15 @@ function applyBatch(states, outputs, payloads) {
         desktopId: desktopId,
         changed: changed,
         applied: applied,
-        skipped: skipped
+        skipped: skipped,
+        activeId: activeId,
+        activeIdRaw: activeIdRaw,
+        outputName: outputName,
+        activeEvents: activeEvents,
+        outputEvents: outputEvents,
+        activeEvent: activeEvent,
+        outputEvent: outputEvent,
+        hasSnapshot: hasSnapshot
     };
 }
 

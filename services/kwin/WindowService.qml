@@ -54,6 +54,9 @@ Singleton {
     property var latestRunnerWids: null
     property var inFlightWids: []
     property string lastScannerRawText: ""
+    // Identity of the last published window model (id/title/appId/name/icon
+    // per window). Identical re-scans must not re-publish the model.
+    property string lastWindowsSignature: ""
 
     // Process to query open windows directly from /WindowsRunner (fast, 1 process)
     Process {
@@ -299,25 +302,29 @@ Singleton {
 
     // Periodic sync timer for external window changes (KWin fallback).
     //
-    // The active-window poll keeps its 1 s cadence in every mode: focus
-    // changes have no bridge event source (the compiled plugin whitelists
-    // record types) and the dock's active-app indicator binds
-    // activeWindowId directly.
-    //
     // The window-list scan is NOT run at 1 Hz while the KWin event bridge
     // is healthy: the bridge forwards window add/remove events (each
     // triggers one debounced scanner pass via bridgeMembershipTimer) and
     // is the authoritative writer of window state, so the scan drops to a
     // slow safety net (bridgeScannerTimer, titles/app resolution only).
-    // Without the bridge (plugin missing, intellihide off, KWin gone) the
-    // original 1 s fallback cadence is unchanged.
+    //
+    // The active-window poll is kdotool getactivewindow, which costs one
+    // KWin script load/unload pair plus a process launch per query. Once
+    // the bridge proves its native activation-event path end-to-end
+    // (bridgeActiveEvents: a real "active" record arrived through the
+    // plugin) this poll drops to the same slow safety net; bridge "active"
+    // records keep the indicator live in between. Without a proven event
+    // path (plugin missing, KWin gone, older template/plugin, missing
+    // workspace signal) the original 1 s fallback cadence is unchanged.
     Timer {
         id: syncTimer
         interval: 1000
         repeat: true
         running: KWinService.isKWin && root.outputsOverride === null
         onTriggered: {
-            root.refreshActiveWindow();
+            if (!root.bridgeActive || !root.bridgeActiveEvents) {
+                root.refreshActiveWindow();
+            }
             if (!root.bridgeActive) {
                 root.refreshWindows();
             }
@@ -325,37 +332,51 @@ Singleton {
     }
 
     // Slow safety-net cadence for the window-list scan while the bridge is
-    // active (see syncTimer).
+    // active (see syncTimer); also bounds reconciliation of the active
+    // window while the native event path suppresses the 1 s poll.
     Timer {
         id: bridgeScannerTimer
         interval: 5000
         repeat: true
         running: root.bridgeActive && KWinService.isKWin && root.outputsOverride === null
-        onTriggered: root.refreshWindows()
-    }
-
-    // Bridge-reported membership changes (window open/close, snapshots)
-    // still need one scanner pass for titles/icons/app resolution and an
-    // active-window refresh; run them promptly but debounced, never once
-    // per record.
-    Timer {
-        id: bridgeMembershipTimer
-        interval: 250
-        repeat: false
         onTriggered: {
             root.refreshWindows();
             root.refreshActiveWindow();
         }
     }
 
-    // Prompt reconciliation timer after user-initiated activate/toggle/close/move actions
+    // Bridge-reported membership changes (window open/close, snapshots)
+    // still need one scanner pass for titles/icons/app resolution; an
+    // active-window refresh is only needed when the native activation
+    // event path is not proven (otherwise the activation event itself
+    // already arrived with the open). Run promptly but debounced, never
+    // once per record.
+    Timer {
+        id: bridgeMembershipTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            root.refreshWindows();
+            if (!root.bridgeActiveEvents) {
+                root.refreshActiveWindow();
+            }
+        }
+    }
+
+    // Prompt reconciliation timer after user-initiated activate/toggle/close/move actions.
+    // With the bridge healthy, window membership and window state arrive as
+    // events, so only the modes without those event sources poll here.
     Timer {
         id: actionReconcileTimer
         interval: 180
         repeat: false
         onTriggered: {
-            root.refreshWindows();
-            root.refreshActiveWindow();
+            if (!root.bridgeActive) {
+                root.refreshWindows();
+            }
+            if (!root.bridgeActiveEvents) {
+                root.refreshActiveWindow();
+            }
             root.refreshWindowOutputs();
         }
     }
@@ -463,7 +484,28 @@ Singleton {
             }
         }
 
+        // Unchanged-model suppression: the scanner answers every poll, but
+        // most responses are byte-identical to the previous one. Rebuilding
+        // root.windows and firing windowsUpdated() again makes every dock
+        // delegate re-evaluate for nothing, so an identical model only
+        // refreshes membership bookkeeping and stops.
+        let sig = "";
+        for (let s = 0; s < list.length; s++) {
+            const lw = list[s];
+            sig += lw.id + "\u0001" + lw.title + "\u0001" + lw.appId
+                + "\u0001" + lw.appName + "\u0001" + lw.icon + "\n";
+        }
         root.latestRunnerWids = seenIds;
+
+        if (sig === root.lastWindowsSignature && root.windows
+            && root.windows.length === list.length) {
+            if (root.activeWindowId && !activeCleanWids[root.activeWindowId]) {
+                root.activeWindowId = "";
+            }
+            return;
+        }
+        root.lastWindowsSignature = sig;
+
         root.windows = list;
         root.windowCount = list.length;
         root.runningAppIds = appIdsList;
@@ -854,14 +896,17 @@ Singleton {
     }
 
     // ---- KWin event bridge (authoritative state when healthy) ----
-    // Loaded only for a live KWin session with Intellihide enabled (on the
-    // global toggle or on any per-monitor profile — DOCK-012). If the
-    // compiled plugin is missing or its Qt/ABI does not match, the Loader
-    // stays in error state and the snapshot-based sync path above remains
-    // the authoritative writer (graceful degradation).
+    // Loaded for every live KWin session: besides Intellihide it now also
+    // feeds window activation and active-output events, which the dock and
+    // popups consume regardless of the Intellihide setting (decoupled
+    // 2026-12-06; see docs/development/KWIN_EVENT_DRIVEN_2026-12-06.md). If
+    // the compiled plugin is missing or its Qt/ABI does not match, the
+    // Loader stays in error state and the snapshot-based sync path above
+    // remains the authoritative writer (graceful degradation, all fallback
+    // polls unchanged).
     Loader {
         id: bridgeLoader
-        active: root.isLiveKWinSession && ConfigService.anyDockIntellihide
+        active: root.isLiveKWinSession
         source: "bridge/BridgeHost.qml"
         onLoaded: {
             if (!item.enable(Quickshell.shellDir + "/services/kwin/scripts/kwin-event-bridge.js")) {
@@ -895,7 +940,25 @@ Singleton {
     readonly property bool bridgeActive: bridgeLoader.item !== null
         && bridgeLoader.item.active && bridgeLoader.item.connected
 
+    // Proven native event capabilities. Suppression follows ARRIVAL, not the
+    // snapshot's claim: the flag turns true only when a genuine "active"/
+    // "output" record made it through the compiled plugin end-to-end (the
+    // script's post-load handshake sends one right after each snapshot).
+    // A plugin built before this extension accepts the snapshot's capability
+    // fields yet rejects the record types, so a claim alone would suppress
+    // polls whose event path does not exist. Every fresh snapshot (a new
+    // script generation) unproves both flags until its handshake arrives;
+    // false keeps the original poll cadence.
+    property bool bridgeActiveEvents: false
+    property bool bridgeOutputEvents: false
+
     onBridgeActiveChanged: {
+        KWinService.externalEventsActive = root.bridgeActive;
+        if (!root.bridgeActive) {
+            root.bridgeActiveEvents = false;
+            root.bridgeOutputEvents = false;
+            KWinService.externalOutputEvents = false;
+        }
         if (!root.bridgeActive && root.isLiveKWinSession) {
             // Bridge stopped (config toggle, plugin failure, KWin restart):
             // repopulate window state through the snapshot path.
@@ -924,6 +987,27 @@ Singleton {
         }
         if (res.desktopId) {
             KWinService.applyExternalDesktop(res.desktopId);
+        }
+        // Arrival-based capability proof (see bridgeActiveEvents docs): a
+        // snapshot means a new generation (previous proofs are stale), and
+        // only records that actually passed the plugin turn the flags on.
+        if (res.hasSnapshot) {
+            root.bridgeActiveEvents = false;
+            root.bridgeOutputEvents = false;
+        }
+        if (res.activeEvent) root.bridgeActiveEvents = true;
+        if (res.outputEvent) root.bridgeOutputEvents = true;
+        KWinService.externalOutputEvents = root.bridgeOutputEvents;
+        // Active window: the bridge record is KWin's own activation event.
+        // Apply the same validation path as kdotool text output (never
+        // optimistic) and mirror the raw id to KWinService for the popup
+        // contract. null = no active-window payload in this batch.
+        if (res.activeId !== null) {
+            root.handleActiveWindowOutput(res.activeId);
+            KWinService.applyExternalActiveWindow(res.activeIdRaw);
+        }
+        if (res.outputName !== null && res.outputName !== "") {
+            KWinService.applyExternalOutput(res.outputName);
         }
         if (membership) {
             // Window open/close per bridge event: refresh the window list

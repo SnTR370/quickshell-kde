@@ -123,6 +123,10 @@ Item {
         root.windowOutputs = res.outputs
         if (res.changed) root.windowStateRevision += 1
         if (res.desktopId) root.desktopId = res.desktopId
+        if (typeof res.activeEvents === "boolean") console.log("CAP-ACTIVE:" + res.activeEvents)
+        if (typeof res.outputEvents === "boolean") console.log("CAP-OUTPUT:" + res.outputEvents)
+        if (res.activeId !== null) console.log("ACTIVE-EVT:" + res.activeId)
+        if (res.outputName !== null) console.log("OUTPUT-EVT:" + res.outputName)
         console.log("MERGED:" + JSON.stringify({
             desktopId: root.desktopId, states: root.windowStates}))
     }
@@ -168,7 +172,9 @@ def run_inner(testroot):
     template_canonical = os.path.realpath(TEMPLATE)
     plugin_hash = hashlib.sha256(template_canonical.encode()).hexdigest()[:8]
     plugin_name = "quickshell-kwineventbridge-" + plugin_hash
-    bus_name = "org.quickshell.kwineventbridge." + plugin_hash
+    # Mirrors kwinbridge.cpp: the "g" prefix is required because D-Bus name
+    # elements may not begin with a digit (the hex hash sometimes does).
+    bus_name = "org.quickshell.kwineventbridge.g" + plugin_hash
 
     with open(os.path.join(scripts, "e2ewin.qml"), "w") as f:
         f.write(WIN_QML)
@@ -253,6 +259,19 @@ def run_inner(testroot):
         print("E2E-SPOOF-REPLY:[" + (spoof.stdout + spoof.stderr).strip() + "]")
         assert "error:sender" in spoof.stdout + spoof.stderr, "spoofed record was not rejected"
 
+        # The extended record types must pass the plugin's type whitelist
+        # (rejected only for the wrong sender, never with error:type).
+        spoof2 = qdbus(bus_name, OBJECT_PATH, "record",
+                       '{"v":1,"gen":1,"seq":1,"type":"active","uuid":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}')
+        assert "error:type" not in spoof2.stdout + spoof2.stderr, \
+            "active record type not whitelisted: " + (spoof2.stdout + spoof2.stderr)
+        assert "error:sender" in spoof2.stdout + spoof2.stderr, \
+            "spoofed active record was not sender-rejected"
+        spoof3 = qdbus(bus_name, OBJECT_PATH, "record",
+                       '{"v":1,"gen":1,"seq":1,"type":"output","name":"DP-9"}')
+        assert "error:type" not in spoof3.stdout + spoof3.stderr, \
+            "output record type not whitelisted"
+
         win.wait(timeout=30)
         harness.wait(timeout=30)
         harness_logf.close()
@@ -285,6 +304,29 @@ def run_inner(testroot):
         desks = [m.get("desktopId") for m in states_log if m.get("desktopId")]
         assert desks and desk2 in desks, \
             "desktop switch not forwarded, saw=" + str(desks) + " want " + desk2
+
+        # Native activation events (2026-12-06 extension): the script proves
+        # it connected workspace.windowActivated via the snapshot, and the
+        # driven window's activation arrives as an "active" record (the
+        # driven window is created, reactivated via kdotool and finally
+        # closed during phase A).
+        assert "CAP-ACTIVE:true" in logA, \
+            "script did not report the windowActivated capability:\n" + logA
+        # Active output: KWin 6.8.3's scripting wrapper exposes neither
+        # activeOutputChanged nor currentOutputChanged (measured in the rig),
+        # so the script reports the capability as connected=false and the
+        # shell simply keeps its 3 s output poll — a graceful miss, not an
+        # error. The claim is informational; if it ever turns true (older or
+        # future KWin exposing the signal) the handshake record must follow.
+        if "CAP-OUTPUT:true" in logA:
+            assert any(ln.startswith("OUTPUT-EVT:") and ln.strip() != "OUTPUT-EVT:"
+                       for ln in logA.splitlines()), \
+                "output capability claimed without a delivered handshake record:\n" + logA
+        actives = [ln.split("ACTIVE-EVT:", 1)[1].strip()
+                   for ln in logA.splitlines() if "ACTIVE-EVT:" in ln]
+        assert uuid in actives, \
+            "activation of the e2e window was never forwarded, saw=" + str(actives)
+
         assert not script_loaded(), "bridge script still loaded after clean harness exit"
         print("E2E-STEP harnessA-exited scriptLoadedAfterA=false")
 

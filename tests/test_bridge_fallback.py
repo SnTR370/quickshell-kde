@@ -153,25 +153,65 @@ class TestBridgePluginFallback(unittest.TestCase):
         self.assertIn("if (!root.bridgeActive && root.isLiveKWinSession)", src)
 
     def test_05_windowservice_bridge_polling_reduction(self):
-        """Static contract (P1-2): no 1 Hz window-list scan while the bridge is healthy.
+        """Static contract (P1-2 + 2026-12-06 event-driven wave).
 
-        The active-window poll keeps its 1 s cadence (no bridge event source
-        for focus changes); the window-list scan must not run from the 1 s
-        timer while bridgeActive, must keep a slow safety net, and bridge
-        membership changes must trigger the debounced refresh.
+        While the bridge is healthy the window-list scan must not run from
+        the 1 s timer, and the active-window kdotool poll (one KWin script
+        load/unload pair per query) must drop to the slow safety net once
+        the bridge has PROVEN its native activation-event path end-to-end
+        (bridgeActiveEvents turns true only on arrival of a genuine
+        "active" record through the plugin; every fresh snapshot unproves
+        it until the script's handshake record arrives). Without a proven
+        event path the original 1 s cadence stays. The scan keeps a slow
+        safety net, and bridge membership changes must trigger the
+        debounced refresh.
         """
         with open(os.path.join(REPO, "services/kwin/WindowService.qml")) as f:
             src = f.read()
-        # 1 s timer: active window always, window scan only without the bridge.
+        # 1 s timer: window scan only without the bridge...
         self.assertIn("if (!root.bridgeActive) {\n                root.refreshWindows();", src)
-        # Slow safety net gated on the bridge being active.
+        # ...and the active-window poll only without a PROVEN event path.
+        self.assertIn(
+            "if (!root.bridgeActive || !root.bridgeActiveEvents) {\n"
+            "                root.refreshActiveWindow();", src)
+        # Capability is proven by arrival, never assumed: a fresh snapshot
+        # unproves both flags, only genuine records grant them.
+        self.assertIn("if (res.hasSnapshot) {", src)
+        self.assertIn("if (res.activeEvent) root.bridgeActiveEvents = true;", src)
+        self.assertIn("if (res.outputEvent) root.bridgeOutputEvents = true;", src)
+        # Slow safety net gated on the bridge being active; it bounds active
+        # reconciliation while the 1 s poll is suppressed.
         self.assertIn("id: bridgeScannerTimer", src)
         self.assertIn("running: root.bridgeActive && KWinService.isKWin && root.outputsOverride === null", src)
+        self.assertIn("onTriggered: {\n            root.refreshWindows();\n            root.refreshActiveWindow();\n        }", src)
         # Debounced event-driven refresh for bridge membership changes.
         self.assertIn("id: bridgeMembershipTimer", src)
         self.assertIn("repeat: false", src)
         self.assertIn("const membership = BridgeRecords.membershipChanged(root.windowStates, payloads);", src)
         self.assertIn("bridgeMembershipTimer.restart();", src)
+
+    def test_06_bridge_decoupled_from_intellihide(self):
+        """Static contract (2026-12-06): the bridge loads for every live KWin
+        session — activation and active-output events serve the dock and
+        popups regardless of the Intellihide setting."""
+        with open(os.path.join(REPO, "services/kwin/WindowService.qml")) as f:
+            src = f.read()
+        self.assertIn("active: root.isLiveKWinSession\n", src)
+        self.assertNotIn("ConfigService.anyDockIntellihide", src)
+        # The external-event flag is single-written from bridgeActive.
+        with open(os.path.join(REPO, "services/kwin/KWinService.qml")) as f:
+            ksrc = f.read()
+        self.assertIn("property bool externalEventsActive: false", ksrc)
+        self.assertIn("interval: root.externalEventsActive ? 30000 : 3000", ksrc)
+        # Output reconciliation is gated separately: the 30 s cadence only
+        # starts once a genuine "output" record arrived (externalOutputEvents).
+        self.assertIn("property bool externalOutputEvents: false", ksrc)
+        self.assertIn("interval: root.externalOutputEvents ? 30000 : 3000", ksrc)
+        with open(os.path.join(REPO, "services/kwin/WindowService.qml")) as f:
+            wsrc = f.read()
+        self.assertIn("KWinService.externalEventsActive = root.bridgeActive;", wsrc)
+        self.assertIn("KWinService.externalOutputEvents = root.bridgeOutputEvents;", wsrc)
+        self.assertIn("KWinService.externalOutputEvents = false;", wsrc)
 
 
 if __name__ == "__main__":

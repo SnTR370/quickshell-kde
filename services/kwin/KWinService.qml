@@ -130,9 +130,16 @@ Singleton {
         }
     }
 
+    // `current` and `desktops` are D-Bus PROPERTIES (verified by interface
+    // introspection). Read them through org.freedesktop.DBus.Properties.Get
+    // instead of relying on the qdbus6 method-call property fallback. The
+    // --literal output format of Properties.Get matches the method-call
+    // fallback byte-for-byte, so the parser below is unchanged.
     Process {
         id: currentDesktopProc
-        command: ["qdbus6", "org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager.current"]
+        command: ["qdbus6", "org.kde.KWin", "/VirtualDesktopManager",
+            "org.freedesktop.DBus.Properties.Get",
+            "org.kde.KWin.VirtualDesktopManager", "current"]
         property string buf: ""
         stdout: SplitParser {
             onRead: data => { currentDesktopProc.buf += data; }
@@ -151,7 +158,9 @@ Singleton {
 
     Process {
         id: desktopsListProc
-        command: ["qdbus6", "--literal", "org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager.desktops"]
+        command: ["qdbus6", "--literal", "org.kde.KWin", "/VirtualDesktopManager",
+            "org.freedesktop.DBus.Properties.Get",
+            "org.kde.KWin.VirtualDesktopManager", "desktops"]
         property string buf: ""
         stdout: SplitParser {
             onRead: data => { desktopsListProc.buf += data; }
@@ -240,12 +249,48 @@ Singleton {
         root.refreshDesktops();
     }
 
+    // Active output name pushed by the KWin event bridge (active-output
+    // signal, where the scripting API exposes one — not on KWin 6.8.3).
+    // The name is KWin's own, not inferred.
+    function applyExternalOutput(outputName) {
+        if (!root.isKWin || typeof outputName !== "string") return;
+        const name = outputName.trim();
+        if (!name) return;
+        const screens = Quickshell.screens || [];
+        let known = false;
+        for (let i = 0; i < screens.length; i++) {
+            if (screens[i] && screens[i].name === name) { known = true; break; }
+        }
+        if (!known) return;
+        if (root.activeOutputName !== name) {
+            root.activeOutputName = name;
+            root.activeOutputChanged(name);
+        }
+    }
+
+    // Active window pushed by the KWin event bridge
+    // (workspace.windowActivated). Keeps the cached value and the
+    // activeWindowChanged contract fresh for consumers (e.g. AnchoredPopup)
+    // while the WindowService kdotool poll is suppressed. The value carries
+    // the same raw internalId format that kdotool produces.
+    function applyExternalActiveWindow(windowId) {
+        if (!root.isKWin) return;
+        const wid = (typeof windowId === "string") ? windowId.trim() : "";
+        if (root.activeWindowId === wid) return;
+        root.activeWindowId = wid;
+        root.activeWindowChanged(wid);
+    }
+
     function setCurrentDesktop(idOrIndex) {
         if (!root.isKWin) return;
         if (typeof idOrIndex === "number") {
             Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.setCurrentDesktop", String(idOrIndex + 1)]);
         } else if (typeof idOrIndex === "string") {
-            Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager.current", idOrIndex]);
+            // `current` is a readwrite property: write it via Properties.Set.
+            // qdbus6 marshals the trailing plain argument as a QString variant.
+            Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/VirtualDesktopManager",
+                "org.freedesktop.DBus.Properties.Set",
+                "org.kde.KWin.VirtualDesktopManager", "current", idOrIndex]);
             root.currentDesktopId = idOrIndex;
             root.updateActiveDesktopState();
         }
@@ -344,16 +389,44 @@ Singleton {
         onTriggered: root.refreshDesktops()
     }
 
+    // True while the KWin event bridge is up (written only by
+    // WindowService.onBridgeActiveChanged — one writer). "desktop" records
+    // are part of the original bridge contract, so bridge availability
+    // itself proves the path: external desktop switches (global shortcuts,
+    // gestures, swipes) arrive as records instead of being discovered by
+    // polling, and the desktop reconciliation timer below widens from 3 s
+    // to 30 s; every bridge drop restores the original 3 s cadence.
+    property bool externalEventsActive: false
+
+    // True only once a genuine bridge "output" record has arrived
+    // end-to-end (written only by WindowService: handleBridgeBatch grants,
+    // onBridgeActiveChanged revokes on any bridge drop). Active
+    // output is a newer extension of the bridge protocol, so the
+    // output-name poll keeps its 3 s cadence until the event path is
+    // proven by arrival — a capability claim from an older plugin that
+    // rejects the record type never suppresses it.
+    property bool externalOutputEvents: false
+
     // Documented Polling:
-    // A lightweight 3000ms periodic refresh timer is maintained as an event fallback
+    // A lightweight periodic refresh timer is maintained as an event fallback
     // to synchronize virtual desktop changes triggered externally (e.g. KWin global shortcuts,
     // edge gestures, or trackpad multi-finger swipes) that do not route through Quickshell.
+    // While the event bridge is healthy these all fire native change events
+    // (forwarded as bridge records), so this is bounded reconciliation only.
     Timer {
-        interval: 3000
+        interval: root.externalEventsActive ? 30000 : 3000
         running: root.isKWin
         repeat: true
         onTriggered: {
             root.refreshDesktops();
+        }
+    }
+
+    Timer {
+        interval: root.externalOutputEvents ? 30000 : 3000
+        running: root.isKWin
+        repeat: true
+        onTriggered: {
             root.refreshActiveOutput();
         }
     }

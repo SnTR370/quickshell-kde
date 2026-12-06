@@ -265,5 +265,125 @@ class TestMembershipChanged(unittest.TestCase):
             [{"type": "update", "window": {"uuid": "not-a-uuid"}}]))
 
 
+class TestActiveOutputPayloads(unittest.TestCase):
+    """2026-12-06 native event records: {type:active|output}.
+
+    activeId/activeIdRaw/outputName are null when no payload carried the
+    information; "" is an explicit none/unknown and must stay distinguishable.
+    These records never touch states/outputs and are never a membership
+    change (the bridge scanner already fires for the window itself).
+    """
+
+    def test_active_normalizes_and_keeps_raw(self):
+        res = batch([{"type": "active", "uuid": "{" + UUID.upper() + "}"}])
+        self.assertEqual(res["activeId"], UUID)
+        self.assertEqual(res["activeIdRaw"], "{" + UUID.upper() + "}")
+        self.assertEqual(res["applied"], 1)
+        self.assertFalse(res["changed"])
+        self.assertEqual(res["states"], {})
+
+    def test_active_empty_and_null_are_explicit_none(self):
+        for raw in ("", "  ", "null"):
+            res = batch([{"type": "active", "uuid": raw}])
+            self.assertEqual(res["activeId"], "", "raw=" + repr(raw))
+            self.assertEqual(res["activeIdRaw"], "")
+            self.assertEqual(res["applied"], 1)
+
+    def test_active_malformed_is_skipped(self):
+        for bad in ("not-a-uuid", "0_", 5, None):
+            res = batch([{"type": "active", "uuid": bad}])
+            self.assertIsNone(res["activeId"])
+            self.assertEqual(res["skipped"], 1)
+        res = batch([{"type": "active"}])  # missing uuid
+        self.assertIsNone(res["activeId"])
+        self.assertEqual(res["skipped"], 1)
+
+    def test_output_valid_and_invalid(self):
+        res = batch([{"type": "output", "name": "DP-1"}])
+        self.assertEqual(res["outputName"], "DP-1")
+        self.assertEqual(res["applied"], 1)
+        res = batch([{"type": "output", "name": "  "}])
+        self.assertEqual(res["outputName"], "")
+        for bad in ("DP 1", "DP/1", 5, None):
+            res = batch([{"type": "output", "name": bad}])
+            self.assertIsNone(res["outputName"])
+            self.assertEqual(res["skipped"], 1)
+
+    def test_last_value_wins_in_a_batch(self):
+        res = batch([{"type": "active", "uuid": UUID},
+                     {"type": "active", "uuid": UUID2},
+                     {"type": "output", "name": "DP-1"},
+                     {"type": "output", "name": "HDMI-2"}])
+        self.assertEqual(res["activeId"], UUID2)
+        self.assertEqual(res["outputName"], "HDMI-2")
+
+    def test_active_and_output_never_membership(self):
+        self.assertFalse(run("membership", payloads=[
+            {"type": "active", "uuid": UUID},
+            {"type": "output", "name": "DP-1"}]))
+
+    def test_snapshot_carries_initial_active_and_capabilities(self):
+        res = batch([{"type": "snapshot", "desktop": "d1", "windows": [rec()],
+                      "active": UUID2, "activeEvents": True,
+                      "outputEvents": False}])
+        self.assertEqual(res["activeId"], UUID2)
+        self.assertIs(res["activeEvents"], True)
+        self.assertIs(res["outputEvents"], False)
+
+    def test_old_snapshot_without_new_fields_reports_nothing(self):
+        res = batch([{"type": "snapshot", "desktop": "d1", "windows": [rec()]}])
+        self.assertIsNone(res["activeId"])
+        self.assertIsNone(res.get("activeEvents"))  # absent, not false
+        self.assertIsNone(res.get("outputEvents"))
+
+    def test_snapshot_with_malformed_active_still_merges_windows(self):
+        res = batch([{"type": "snapshot", "windows": [rec()], "active": 5}])
+        self.assertEqual(sorted(res["states"]), [UUID])  # windows applied
+        self.assertIsNone(res["activeId"])                # bad active ignored
+
+    def test_active_alongside_update_both_applied(self):
+        res = batch([{"type": "update", "window": rec()},
+                     {"type": "active", "uuid": UUID}])
+        self.assertEqual(sorted(res["states"]), [UUID])
+        self.assertEqual(res["activeId"], UUID)
+        self.assertEqual(res["applied"], 2)
+        self.assertTrue(res["changed"])  # from the update, not the active
+
+    def test_arrival_flags_only_on_genuine_records(self):
+        # A real (non-snapshot) record proves the end-to-end event path.
+        res = batch([{"type": "active", "uuid": UUID},
+                     {"type": "output", "name": "DP-1"}])
+        self.assertTrue(res["activeEvent"])
+        self.assertTrue(res["outputEvent"])
+        self.assertFalse(res["hasSnapshot"])
+
+    def test_snapshot_claims_do_not_grant_arrival_flags(self):
+        # The snapshot's active field and capability booleans are claims
+        # only: an older compiled plugin forwards them yet rejects the
+        # record types, so suppression must wait for an actual arrival.
+        res = batch([{"type": "snapshot", "windows": [], "active": UUID,
+                      "activeEvents": True, "outputEvents": True}])
+        self.assertTrue(res["hasSnapshot"])
+        self.assertFalse(res["activeEvent"])
+        self.assertFalse(res["outputEvent"])
+
+    def test_handshake_after_snapshot_grants_arrival(self):
+        # Script handshake: genuine records right after a snapshot re-prove
+        # the path for the new generation within the same batch.
+        res = batch([{"type": "snapshot", "windows": [rec()], "active": UUID,
+                      "activeEvents": True, "outputEvents": True},
+                     {"type": "active", "uuid": UUID},
+                     {"type": "output", "name": "DP-1"}])
+        self.assertTrue(res["hasSnapshot"])
+        self.assertTrue(res["activeEvent"])
+        self.assertTrue(res["outputEvent"])
+
+    def test_malformed_record_does_not_grant_arrival(self):
+        res = batch([{"type": "active", "uuid": "junk"},
+                     {"type": "output", "name": "bad name"}])
+        self.assertFalse(res["activeEvent"])
+        self.assertFalse(res["outputEvent"])
+
+
 if __name__ == "__main__":
     unittest.main()
