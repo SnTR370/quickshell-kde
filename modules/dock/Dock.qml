@@ -279,9 +279,16 @@ Variants {
         // None by default (never steals focus). OnDemand only after an explicit local request.
         WlrLayershell.keyboardFocus: keyboardNavActive ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        // Disable blur region completely when dock is hidden to prevent ghost blur artifacts
+        // Disable blur region completely when dock is hidden to prevent ghost blur artifacts.
+        // The region mirrors dockSurface's corner radius: a Region is a sharp rect by default
+        // (region.hpp radius=0), so an unrounded blur region paints blurred backdrop through
+        // the surface's transparent rounded corners — floating dock corners then read as
+        // unrounded (user-reported bottom-edge artifact). The mask stays a rect on purpose:
+        // click-through at the corner pixels is harmless and single-rect regions keep the
+        // protocol-level input-region contract unambiguous.
         BackgroundEffect.blurRegion: Region {
             item: (ConfigService.blurEnabled && dockWindow.isRevealed) ? dockRestArea : null
+            radius: dockWindow.isFloating ? Theme.radiusLarge : 0
         }
 
         // Mask region for click-through: when hidden, ONLY physical edge trigger intercepts pointer.

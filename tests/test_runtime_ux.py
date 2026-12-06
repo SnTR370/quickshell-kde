@@ -699,6 +699,40 @@ class TestDesktopUX(unittest.TestCase):
         self.assertIn("dockWindow.isRevealed ? dockInteractiveArea : edgeTrigger", dock_content,
                       "Revealed mask must cover dockInteractiveArea so cursor at bottom edge or in floating offset gap stays in input mask")
 
+    def test_25_dock_floating_corner_radius_contract(self):
+        """Structural test: the floating dock's blur Region must mirror the
+        surface's corner radius. A Quickshell Region is a sharp rect by
+        default (region.hpp radius=0), so an unrounded blur region paints
+        blurred backdrop through the surface's transparent rounded corners
+        and the corners read as unrounded (user-reported bottom-edge
+        artifact). The click mask deliberately stays rectangular."""
+        with open(os.path.join(REPO_DIR, "modules/dock/Dock.qml")) as f:
+            dock_content = f.read()
+        radius_expr = "radius: dockWindow.isFloating ? Theme.radiusLarge : 0"
+        # Surface rounds, and the blur Region mirrors the SAME expression.
+        self.assertEqual(
+            dock_content.count(radius_expr), 2,
+            "dockSurface radius and blur Region radius must share the "
+            "identical floating-radius expression")
+
+        blur_marker = "BackgroundEffect.blurRegion: Region {"
+        blur_idx = dock_content.find(blur_marker)
+        self.assertGreaterEqual(blur_idx, 0, "blurRegion block missing")
+        blur_block = dock_content[blur_idx:dock_content.find("}", blur_idx)]
+        self.assertIn(radius_expr, blur_block,
+                      "blur Region must mirror the floating corner radius")
+        self.assertIn("dockRestArea", blur_block,
+                      "blur Region must keep tracking the untransformed rest area")
+
+        mask_marker = "mask: Region {"
+        mask_idx = dock_content.find(mask_marker)
+        self.assertGreaterEqual(mask_idx, 0, "mask block missing")
+        mask_block = dock_content[mask_idx:dock_content.find("}", mask_idx)]
+        self.assertNotIn("radius", mask_block,
+                         "mask stays rectangular on purpose: corner-pixel "
+                         "clicks are harmless and single-rect input regions "
+                         "keep the protocol-level contract stable")
+
     def test_23_single_window_toggle_and_script_contract(self):
         """Verify single-window apps toggle between minimize and restore/focus on task click."""
         with open(os.path.join(REPO_DIR, "modules/dock/DockItem.qml")) as f:
