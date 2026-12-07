@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""KWin event bridge reliability regressions (2026-12-07 fixes).
+
+Covers the defects found by the pre-merge audits of 9ccff59, without any
+runtime dependency (no KWin, no quickshell, no D-Bus):
+
+  R1  Legacy-plugin protocol incompatibility: the script template gates ALL
+      extended active/output records (handshake and live events) behind the
+      __PLUGIN_PROTOCOL__ token that only a current plugin substitutes. An
+      unsubstituted template (plugin built before the token) must send v1
+      records ONLY, with strictly consecutive sequence numbers — no record
+      the plugin would reject, hence no sequence gap, no desync/reload
+      storm. Proven by EXECUTING the real template under node with a mock
+      KWin scripting workspace, in both plugin modes.
+  R2  Sequence reset per generation: reloadNow() must reset m_lastSeq so a
+      new generation's snapshot is not silently dropped as a "duplicate"
+      (static source contract; within-generation duplicate protection and
+      sender/generation validation stay untouched).
+  R3  Capability invalidation: a desync or bridge drop unproves every
+      event-derived capability (activation, output, desktop widening) until
+      fresh records arrive (static contract).
+  R4  New-window activation race: an activation that arrives before
+      membership discovery is kept pending and reconciled by the scanner
+      pass, instead of being dropped (static contract).
+  R5  Output polling must never be disabled without evidence: no invented
+      signal spellings in the template; the activeScreen property is used
+      only to seed the handshake name, never to claim a signal.
+
+SAFE: pure JS executed under node (vm) plus static source assertions.
+Run with: python3 -m unittest tests.test_kwin_bridge_reliability
+"""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JS = os.path.join(REPO, "services/kwin/scripts/kwin-event-bridge.js")
+CPP = os.path.join(REPO, "services/kwin/bridge/kwinbridge.cpp")
+WS_QML = os.path.join(REPO, "services/kwin/WindowService.qml")
+KWS_QML = os.path.join(REPO, "services/kwin/KWinService.qml")
+FREQ_PY = os.path.join(REPO, "tests/test_kwin_call_frequency.py")
+INTEGRATION_PY = os.path.join(REPO, "tests/test_kwin_bridge_integration.py")
+
+UUID = "0c1d2e3f-4a5b-4c6d-8e9f-a0b1c2d3e4f5"
+UUID2 = "1d2e3f4a-5b4c-6d8e-9fa0-b1c2d3e4f5a6"
+
+# Executes the real bridge script template inside node with a mock KWin
+# scripting workspace, then applies the scenario steps and prints every
+# record the script delivered. plugin_protocol "none" = NO token
+# substitution (a plugin built before the token existed).
+DRIVER = r"""
+const vm = require('vm'), fs = require('fs');
+let src = fs.readFileSync(process.argv[1], 'utf8');
+src = src.replace(/__BUS_NAME__/g, 'org.test.bridge')
+         .replace(/__GENERATION__/g, '42');
+if (process.argv[2] !== 'none') {
+    src = src.replace(/__PLUGIN_PROTOCOL__/g, process.argv[2]);
+}
+const config = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const sent = [];
+const handlers = {};
+function mockSignal(name) {
+    return { connect: function (h) { handlers[name] = h; } };
+}
+function mockWindow(over) {
+    const w = {
+        internalId: over.internalId,
+        normalWindow: true, deleted: false, active: !!over.active,
+        minimized: false, maximizeMode: 0, maximized: false,
+        fullScreen: false, keepAbove: false, onAllDesktops: false,
+        specialWindow: false, minimizable: true, maximizable: true,
+        fullScreenable: true, closeable: true, moveable: true,
+        moveableAcrossScreens: true,
+        x: 0, y: 0, width: 100, height: 100,
+        desktops: [{ id: 'd1' }],
+        output: { name: 'DP-1' }
+    };
+    for (const s of ['frameGeometryChanged', 'minimizedChanged',
+                     'desktopsChanged', 'outputChanged', 'fullScreenChanged',
+                     'maximizedChanged', 'keepAboveChanged',
+                     'interactiveMoveResizeStepped']) {
+        w[s] = mockSignal('win:' + s);
+    }
+    return w;
+}
+const workspace = {
+    windowAdded: mockSignal('windowAdded'),
+    windowRemoved: mockSignal('windowRemoved'),
+    currentDesktopChanged: mockSignal('currentDesktopChanged'),
+    windowActivated: mockSignal('windowActivated'),
+    currentDesktop: { id: 'd1' },
+    windowList: function () {
+        return (config.initialWindows || []).map(mockWindow);
+    }
+};
+if (config.outputSignal) {
+    workspace.activeOutputChanged = mockSignal('activeOutputChanged');
+}
+if (config.activeScreenName !== undefined) {
+    workspace.activeScreen = { name: config.activeScreenName };
+} else if (config.activeScreenString !== undefined) {
+    workspace.activeScreen = config.activeScreenString;
+}
+const windows = {};
+const ctx = {
+    workspace: workspace,
+    callDBus: function (bus, path, iface, member, payload, cb) {
+        sent.push(JSON.parse(payload));
+    }
+};
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+// The script has loaded: snapshot (+ handshake, when enabled) already ran.
+// Steps only fire handlers the script actually connected: when the protocol
+// gate is off (old plugin), the extension handlers are deliberately NOT
+// connected, so those steps become no-ops — which is exactly the behavior
+// under test (KWin emits the signal, the script stays silent).
+function fire(name, arg) {
+    if (handlers[name]) handlers[name](arg);
+}
+for (const step of (config.steps || [])) {
+    if (step.op === 'addWindow') {
+        const w = mockWindow(step);
+        windows[step.internalId] = w;
+        fire('windowAdded', w);
+    } else if (step.op === 'removeWindow') {
+        fire('windowRemoved', windows[step.internalId]);
+    } else if (step.op === 'activate') {
+        fire('windowActivated', { internalId: step.internalId, deleted: false });
+    } else if (step.op === 'activateNull') {
+        fire('windowActivated', null);
+    } else if (step.op === 'output') {
+        fire('activeOutputChanged', { name: step.name });
+    } else if (step.op === 'desktop') {
+        workspace.currentDesktop = { id: step.id };
+        fire('currentDesktopChanged');
+    } else {
+        throw new Error('unknown step ' + step.op);
+    }
+}
+console.log('SENT ' + JSON.stringify(sent));
+console.log('CONNECTED ' + JSON.stringify(Object.keys(handlers)));
+"""
+
+
+def run_script(plugin_protocol, steps=None, output_signal=False,
+               active_screen_name=None, active_screen_string=None,
+               initial_windows=None):
+    """Run the template under node; returns (records, connected handlers)."""
+    config = {"outputSignal": output_signal, "steps": steps or []}
+    if active_screen_name is not None:
+        config["activeScreenName"] = active_screen_name
+    if active_screen_string is not None:
+        config["activeScreenString"] = active_screen_string
+    if initial_windows is not None:
+        config["initialWindows"] = initial_windows
+    fd, cfg_path = tempfile.mkstemp(suffix=".json")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(config, f)
+        p = subprocess.run(
+            ["node", "-e", DRIVER, JS, str(plugin_protocol), cfg_path],
+            capture_output=True, text=True, timeout=30)
+    finally:
+        os.unlink(cfg_path)
+    if p.returncode != 0:
+        raise AssertionError("node driver failed:\n" + p.stderr)
+    records = connected = None
+    for line in p.stdout.splitlines():
+        if line.startswith("SENT "):
+            records = json.loads(line[5:])
+        elif line.startswith("CONNECTED "):
+            connected = json.loads(line[10:])
+    if records is None or connected is None:
+        raise AssertionError("no SENT/CONNECTED in driver output:\n"
+                             + p.stdout + p.stderr)
+    return records, connected
+
+
+def types_of(records):
+    return [r["type"] for r in records]
+
+
+def seqs_of(records):
+    return [r["seq"] for r in records]
+
+
+def find(records, rtype):
+    return [r for r in records if r["type"] == rtype]
+
+
+def snapshot_of(records):
+    snaps = find(records, "snapshot")
+    assert snaps, "no snapshot delivered: " + json.dumps(records)
+    return snaps[0]
+
+
+class TestLegacyPluginCompatibility(unittest.TestCase):
+    """R1: an unsubstituted template (old plugin) keeps pure v1 behavior."""
+
+    def test_old_plugin_sends_no_extended_records(self):
+        # A busy session: activation, output change, window add and a
+        # desktop switch after load. NONE of it may produce an active/output
+        # record when the plugin did not substitute the protocol token.
+        records, connected = run_script(
+            "none",
+            steps=[
+                {"op": "activate", "internalId": "{%s}" % UUID},
+                {"op": "output", "name": "HDMI-2"},
+                {"op": "addWindow", "internalId": "{%s}" % UUID2},
+                {"op": "desktop", "id": "d2"},
+            ],
+            output_signal=True,
+            active_screen_name="DP-1")
+        extended = [r for r in records if r["type"] in ("active", "output")]
+        self.assertEqual(extended, [],
+                         "old plugin must never receive extended records: "
+                         + json.dumps(records))
+        # The extension handlers are not even connected: KWin may emit the
+        # signals, the script stays silent.
+        self.assertNotIn("windowActivated", connected)
+        self.assertNotIn("activeOutputChanged", connected)
+        # v1 behavior is fully intact: snapshot, update, desktop.
+        self.assertEqual(types_of(records),
+                         ["snapshot", "update", "desktop"])
+        snap = snapshot_of(records)
+        self.assertEqual(snap["desktop"], "d1")
+        self.assertFalse(snap["activeEvents"])
+        self.assertFalse(snap["outputEvents"])
+
+    def test_old_plugin_sequence_numbers_have_no_gaps(self):
+        # THE reload-storm root cause: a record the plugin rejects still
+        # consumed a script-side sequence number, so the next accepted
+        # record gapped and desynchronized the stream. With the gate, every
+        # delivered record must number 1..N strictly consecutively.
+        records, _ = run_script(
+            "none",
+            steps=[
+                {"op": "activate", "internalId": "{%s}" % UUID},
+                {"op": "activateNull"},
+                {"op": "output", "name": "HDMI-2"},
+                {"op": "addWindow", "internalId": "{%s}" % UUID2},
+                {"op": "desktop", "id": "d2"},
+                {"op": "removeWindow", "internalId": "{%s}" % UUID2},
+            ],
+            output_signal=True,
+            active_screen_name="DP-1")
+        self.assertEqual(seqs_of(records), list(range(1, len(records) + 1)),
+                          "sequence gap would desync an old plugin: "
+                          + json.dumps(records))
+
+    def test_old_plugin_still_reports_load_time_active_in_snapshot(self):
+        # The snapshot's `active` field is v1-payload-compatible (an old
+        # plugin forwards unknown fields): the load-time active window is
+        # still reported, only the standalone records are gated.
+        records, _ = run_script(
+            "none",
+            initial_windows=[{"internalId": "{%s}" % UUID, "active": True},
+                             {"internalId": "{%s}" % UUID2, "active": False}])
+        snap = snapshot_of(records)
+        self.assertEqual(snap["active"], "{%s}" % UUID)
+        self.assertEqual(len(snap["windows"]), 2)
+
+
+class TestCurrentPluginExtendedRecords(unittest.TestCase):
+    """R1/R5: a substituted template (current plugin) uses the extension."""
+
+    def test_handshake_and_live_events_flow(self):
+        records, connected = run_script(
+            2,
+            steps=[
+                {"op": "activate", "internalId": "{%s}" % UUID},
+                {"op": "output", "name": "HDMI-2"},
+            ],
+            output_signal=True,
+            active_screen_name="DP-1")
+        snap = snapshot_of(records)
+        self.assertTrue(snap["activeEvents"])
+        self.assertTrue(snap["outputEvents"])
+        self.assertIn("windowActivated", connected)
+        self.assertIn("activeOutputChanged", connected)
+        # Handshake records right after the snapshot (arrival proof), then
+        # the live events.
+        self.assertEqual(types_of(records),
+                         ["snapshot", "active", "output", "active", "output"])
+        handshake_active = find(records, "active")[0]
+        self.assertEqual(handshake_active["uuid"], "")
+        handshake_output = find(records, "output")[0]
+        self.assertEqual(handshake_output["name"], "DP-1")
+        live = find(records, "active")[1]
+        self.assertEqual(live["uuid"], "{%s}" % UUID)
+        self.assertEqual(find(records, "output")[1]["name"], "HDMI-2")
+
+    def test_kwin_683_no_output_signal_is_a_graceful_miss(self):
+        # Rig-measured on KWin 6.8.3: the scripting wrapper exposes no
+        # output-change signal. The capability must report false, no output
+        # record may be invented — the shell keeps its output polling.
+        records, connected = run_script(
+            2,
+            steps=[{"op": "activate", "internalId": "{%s}" % UUID}],
+            output_signal=False,
+            active_screen_name="DP-1")
+        snap = snapshot_of(records)
+        self.assertTrue(snap["activeEvents"])
+        self.assertFalse(snap["outputEvents"])
+        self.assertNotIn("activeOutputChanged", connected)
+        self.assertEqual(find(records, "output"), [])
+        self.assertEqual(find(records, "active")[0]["uuid"], "")
+
+    def test_active_screen_string_semantics_still_seeds_handshake(self):
+        # Older KWin scripting exposed activeScreen as a plain name string.
+        records, _ = run_script(
+            2, output_signal=True, active_screen_string="HDMI-1")
+        self.assertEqual(find(records, "output")[0]["name"], "HDMI-1")
+
+    def test_null_activation_reports_explicit_none(self):
+        records, _ = run_script(
+            2, steps=[{"op": "activateNull"}], output_signal=False)
+        live = find(records, "active")
+        self.assertEqual(live[-1]["uuid"], "")
+
+
+class TestPluginSourceContracts(unittest.TestCase):
+    """R2 + protocol wiring: static contracts on the compiled plugin."""
+
+    def setUp(self):
+        with open(CPP) as f:
+            self.src = f.read()
+
+    def test_reload_resets_sequence_state(self):
+        # A new generation restarts the stream; a stale m_lastSeq would
+        # silently drop the new snapshot as a "duplicate".
+        start = self.src.index("void KWinEventBridge::reloadNow()")
+        end = self.src.index("bool KWinEventBridge::ensureScriptFile()")
+        body = self.src[start:end]
+        self.assertIn("m_lastSeq = 0;", body,
+                      "reloadNow must reset the sequence counter with the "
+                      "generation")
+        # Within-generation duplicate protection and the sender/generation
+        # guards stay in place.
+        self.assertIn("seq <= m_lastSeq", self.src)
+        self.assertIn("generation != m_generation", self.src)
+        self.assertIn("sender != m_kwinOwner", self.src)
+
+    def test_plugin_substitutes_protocol_token(self):
+        self.assertIn('.replace(QStringLiteral("__PLUGIN_PROTOCOL__")',
+                      self.src)
+        self.assertIn("kPluginProtocol = 2", self.src)
+
+    def test_plugin_whitelists_extended_types(self):
+        self.assertIn('QLatin1String("active")', self.src)
+        self.assertIn('QLatin1String("output")', self.src)
+
+
+class TestScriptSourceContracts(unittest.TestCase):
+    """R1/R5: static contracts on the script template."""
+
+    def setUp(self):
+        with open(JS) as f:
+            self.src = f.read()
+
+    def test_extension_gated_behind_protocol_token(self):
+        self.assertIn('typeof __PLUGIN_PROTOCOL__ === "number"', self.src)
+        self.assertIn("var EXTENDED_RECORDS = PLUGIN_PROTOCOL >= 2;", self.src)
+        # BOTH extended signal connections are gated...
+        self.assertIn("var activeEvents = EXTENDED_RECORDS", self.src)
+        self.assertIn("var outputEvents = EXTENDED_RECORDS", self.src)
+
+    def test_no_invented_signal_spellings(self):
+        # currentOutputChanged exists nowhere in the KWin headers and must
+        # not be tried; the only real C++ signal is activeOutputChanged.
+        self.assertNotIn("currentOutputChanged", self.src)
+        self.assertNotIn("workspace.currentOutput", self.src)
+        self.assertIn("workspace.activeOutputChanged", self.src)
+
+    def test_active_screen_only_seeds_handshake_name(self):
+        # The real scripting property (KDE's own shipped scripts compare
+        # window.output against it) may seed the handshake output name but
+        # is never treated as an event source.
+        self.assertIn("workspace.activeScreen", self.src)
+
+
+class TestWindowServiceContracts(unittest.TestCase):
+    """R3/R4: static contracts on the shell-side reliability handling."""
+
+    def setUp(self):
+        with open(WS_QML) as f:
+            self.src = f.read()
+
+    def test_desync_invalidates_every_event_capability(self):
+        handler_start = self.src.index("function onDesynchronized(reason) {")
+        handler_end = self.src.index("}", self.src.index(
+            "KWinService.externalOutputEvents = false;", handler_start))
+        handler = self.src[handler_start:handler_end]
+        for needed in (
+                "root.windowStates = {};",
+                "root.bridgeActiveEvents = false;",
+                "root.bridgeOutputEvents = false;",
+                "root.pendingBridgeActiveRaw = \"\";",
+                "KWinService.externalEventsActive = false;",
+                "KWinService.externalOutputEvents = false;"):
+            self.assertIn(needed, handler,
+                          "desync handler must unprove " + needed)
+
+    def test_bridge_drop_invalidates_every_event_capability(self):
+        handler_start = self.src.index("onBridgeActiveChanged: {")
+        handler_end = self.src.index("\n    }", handler_start)
+        handler = self.src[handler_start:handler_end]
+        for needed in (
+                "root.bridgeActiveEvents = false;",
+                "root.bridgeOutputEvents = false;",
+                "root.pendingBridgeActiveRaw = \"\";",
+                "KWinService.externalEventsActive = false;",
+                "KWinService.externalOutputEvents = false;"):
+            self.assertIn(needed, handler,
+                          "bridge drop must unprove " + needed)
+
+    def test_desktop_widening_granted_on_arrival_only(self):
+        self.assertIn(
+            "if (res.hasSnapshot || res.desktopId) {\n"
+            "            KWinService.externalEventsActive = true;\n"
+            "        }", self.src)
+        self.assertNotIn("KWinService.externalEventsActive = root.bridgeActive;",
+                         self.src)
+
+    def test_pending_activation_reconciled_after_membership(self):
+        # The race: activation arrives before the scanner learns the window.
+        # It must be kept pending (not dropped) and re-applied by the
+        # scanner pass, without adding a polling timer.
+        self.assertIn("property string pendingBridgeActiveRaw: \"\"", self.src)
+        self.assertIn("root.pendingBridgeActiveRaw = res.activeIdRaw;", self.src)
+        self.assertIn("if (root.pendingBridgeActiveRaw !== \"\") {", self.src)
+        self.assertIn("root.handleActiveWindowOutput(pendClean);", self.src)
+        # No new polling: the reconciliation lives in parseWindowsOutput,
+        # not in a timer.
+        reconcile_at = self.src.index("if (root.pendingBridgeActiveRaw !== \"\") {")
+        parse_at = self.src.index("function parseWindowsOutput(text, metaOverride) {")
+        self.assertGreater(reconcile_at, parse_at)
+
+    def test_membership_timer_still_avoids_high_frequency_polling(self):
+        # The pending mechanism replaces polling: the membership timer must
+        # NOT have regained an unconditional refreshActiveWindow.
+        timer_start = self.src.index("id: bridgeMembershipTimer")
+        timer_end = self.src.index("}", self.src.index("onTriggered: {", timer_start))
+        timer = self.src[timer_start:timer_end]
+        self.assertIn("if (!root.bridgeActiveEvents) {", timer)
+
+
+class TestFrequencyRigSafety(unittest.TestCase):
+    """The 9ccff59 frequency rig must be opt-in and isolation-clean."""
+
+    def test_opt_in_gate_present(self):
+        with open(FREQ_PY) as f:
+            src = f.read()
+        self.assertIn('os.environ.get("QS_KDE_BRIDGE_FREQ_TESTS") != "1"',
+                      src)
+
+    def test_stale_plugin_detection_present(self):
+        # Both runtime rigs skip (instead of failing) when the locally built
+        # plugin predates the protocol token.
+        for path in (FREQ_PY, INTEGRATION_PY):
+            with open(path) as f:
+                src = f.read()
+            self.assertIn('b"__PLUGIN_PROTOCOL__" not in fh.read()', src,
+                          path + " must detect stale plugin builds")
+
+
+if __name__ == "__main__":
+    unittest.main()

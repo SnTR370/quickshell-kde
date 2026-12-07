@@ -24,14 +24,19 @@ the phases; the raw counts are printed as FREQ-REPORT lines.
 
 SAFE: private XDG_RUNTIME_DIR/XDG_CONFIG_HOME/HOME, own session bus (started
 by the outer dbus-run-session), own kwin_wayland. The live Plasma session is
-never visible to any child (qs_test_env strips session coordinates; only the
-throwaway bus address is re-added). Skipped when kwin_wayland, quickshell,
-dbus-run-session, qdbus6, kdotool or the built bridge plugin is missing.
+never visible to any child: qs_test_env strips session coordinates, the
+inner rig refuses to run unless it can prove DBUS_SESSION_BUS_ADDRESS is
+the private dbus-run-session bus (not the recorded live address), kwin and
+the probes run in their own process groups (killpg cleanup), and the whole
+rig is OPT-IN: it only runs with QS_KDE_BRIDGE_FREQ_TESTS=1. Also skipped
+when kwin_wayland, quickshell, dbus-run-session, qdbus6, kdotool or a
+current-protocol built bridge plugin is missing.
 
-Run with: python3 -m unittest tests.test_kwin_call_frequency
+Run with: QS_KDE_BRIDGE_FREQ_TESTS=1 python3 -m unittest tests.test_kwin_call_frequency
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -106,16 +111,45 @@ def build_hidden_bridge_workspace(ws):
         os.symlink(os.path.join(BRIDGE_DIR, entry), os.path.join(bridge, entry))
 
 
+def _kill_process_group(proc):
+    """Kill proc's whole process group (it must be start_new_session'd)."""
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def run_phase(name, workspace, env, testroot):
+    # The probe must share the OUTER dbus-run-session's throwaway bus with
+    # the kwin instance (wrapping it in another dbus-run-session would hide
+    # org.kde.KWin from it), so run_inner verified that bus address against
+    # the live-session address before handing it down. Refuse to launch on
+    # anything that is not a confirmed-private dbus-run-session bus.
+    bus = env.get("DBUS_SESSION_BUS_ADDRESS", "")
+    live_bus = env.get("QS_FREQ_LIVE_DBUS", "")
+    if not bus or bus == live_bus:
+        raise AssertionError(
+            "quickshell probe would not run on a private dbus-run-session bus "
+            "(bus=%r live=%r)" % (bus, live_bus))
     probe = write_probe(workspace, PROBE_QML % SECONDS, "_freq_probe.qml")
     log = os.path.join(testroot, "calls-%s.log" % name)
     open(log, "w").close()
     phase_env = dict(env, QS_CALL_LOG=log)
-    proc = subprocess.run(
-        ["quickshell", "-p", probe, "--no-duplicate"],
-        cwd=workspace, env=phase_env,
+    # Never forward the recorded live-bus coordinate to the probe itself.
+    phase_env.pop("QS_FREQ_LIVE_DBUS", None)
+    cmd = ["quickshell", "-p", probe, "--no-duplicate"]
+    proc = subprocess.Popen(
+        cmd, cwd=workspace, env=phase_env, start_new_session=True,
         stdout=open(os.path.join(testroot, "probe-%s.log" % name), "w"),
-        stderr=subprocess.STDOUT, timeout=90)
+        stderr=subprocess.STDOUT)
+    try:
+        proc.wait(timeout=90)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        proc.wait(timeout=15)
     with open(os.path.join(testroot, "probe-%s.log" % name)) as f:
         probe_log = f.read()
     with open(log) as f:
@@ -147,10 +181,22 @@ def run_inner(testroot):
         os.chmod(path, 0o755)
 
     env = isolated_probe_env(testroot)
-    # isolated_probe_env strips every bus coordinate; the throwaway session
-    # started by the OUTER dbus-run-session is the only bus the children may
-    # see, so re-add exactly that address.
-    env["DBUS_SESSION_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+    # isolated_probe_env strips every bus coordinate. The ONLY bus the
+    # children may see is the throwaway session started by the OUTER
+    # dbus-run-session, which sets DBUS_SESSION_BUS_ADDRESS for this inner
+    # process. Re-adding it blindly would leak the developer's LIVE session
+    # bus whenever the inner script is run outside its wrapper, so verify it
+    # first: the outer test records the pre-wrapper (live) address in
+    # QS_FREQ_LIVE_DBUS; a missing or identical address means we are not
+    # inside a private dbus-run-session and the run must abort.
+    inner_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    live_bus = os.environ.get("QS_FREQ_LIVE_DBUS", "")
+    if not inner_bus or inner_bus == live_bus:
+        raise AssertionError(
+            "inner frequency rig is not inside its own dbus-run-session "
+            "(bus=%r live=%r); run via the outer test only" % (inner_bus, live_bus))
+    env["DBUS_SESSION_BUS_ADDRESS"] = inner_bus
+    env["QS_FREQ_LIVE_DBUS"] = live_bus
     env["XDG_RUNTIME_DIR"] = runtime
     env["XDG_CURRENT_DESKTOP"] = "KDE"
     env["PATH"] = wrappers + os.pathsep + env["PATH"]
@@ -160,7 +206,8 @@ def run_inner(testroot):
          "--no-lockscreen", "--no-global-shortcuts", "--no-kactivities",
          "--socket", "freqwin"],
         stdout=open(os.path.join(logs, "kwin.log"), "w"),
-        stderr=subprocess.STDOUT, env=dict(env, QT_QPA_PLATFORM="wayland"))
+        stderr=subprocess.STDOUT, env=dict(env, QT_QPA_PLATFORM="wayland"),
+        start_new_session=True)
     try:
         deadline = time.monotonic() + 15
         while not os.path.exists(os.path.join(runtime, "freqwin")):
@@ -208,21 +255,40 @@ def run_inner(testroot):
             "no strict scanner reduction: fb=%s br=%s" % (fb, br)
         print("FREQ-STEP bridge-ok " + str(br))
     finally:
-        if kwin.poll() is None:
-            kwin.kill()
+        # Process-group cleanup: kwin_wayland may spawn helpers (Xwayland,
+        # etc.) that a bare kwin.kill() would orphan on the private bus.
+        _kill_process_group(kwin)
         kwin.wait(timeout=15)
 
 
 class TestKWinCallFrequency(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Opt-in: this rig spawns a throwaway kwin_wayland and quickshell.
+        # It is safe (private bus/runtime/home, process-group cleanup, live
+        # session unreachable) but heavy and not part of the default suite;
+        # request it explicitly, like the live-session tests.
+        if os.environ.get("QS_KDE_BRIDGE_FREQ_TESTS") != "1":
+            raise unittest.SkipTest(
+                "opt-in only: run with QS_KDE_BRIDGE_FREQ_TESTS=1 "
+                "(spawns kwin_wayland + quickshell on a private bus)")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "qdbus6",
                                "kdotool", "quickshell")
                    if shutil.which(t) is None]
         for f in ("libkwineventbridgeplugin.so", "libkwineventbridge.so"):
-            if not os.path.exists(os.path.join(BRIDGE_DIR, f)):
+            path = os.path.join(BRIDGE_DIR, f)
+            if not os.path.exists(path):
                 missing.append("services/kwin/bridge/" + f
                                + " (see README build steps)")
+                continue
+            # The plugin must implement the CURRENT script protocol: a
+            # plugin built before the __PLUGIN_PROTOCOL__ token existed
+            # silently disables the extended records the bridge phase
+            # asserts on. Rebuild services/kwin/bridge before running this.
+            with open(path, "rb") as fh:
+                if b"__PLUGIN_PROTOCOL__" not in fh.read():
+                    missing.append(f + " (stale build: predates protocol "
+                                   "token; rebuild services/kwin/bridge)")
         if missing:
             raise unittest.SkipTest("missing required tools: " + ", ".join(missing))
         cls.testroot = tempfile.mkdtemp(prefix="qs-freq-")
@@ -236,6 +302,10 @@ class TestKWinCallFrequency(unittest.TestCase):
         env = dict(os.environ)
         env.pop("JOURNAL_STREAM", None)
         env.pop("INVOCATION_ID", None)
+        # Record the pre-wrapper (possibly live) bus address so the inner
+        # rig can prove it ended up on the private dbus-run-session bus
+        # instead of the developer's session (see run_inner).
+        env["QS_FREQ_LIVE_DBUS"] = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
         proc = subprocess.run(
             ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
              "--inner", self.testroot],

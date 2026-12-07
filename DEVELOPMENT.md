@@ -53,7 +53,7 @@ All core services export reactive QML properties and signals. UI components decl
   * Queries running windows via KWin's D-Bus runner interface (`org.kde.KWin /WindowsRunner`) and caches per-UUID window metadata (`desktopFile`, `resourceClass`, `resourceName`) from `org.kde.KWin.getWindowInfo`.
   * Manages UUID-targeted window activation (`activateWindow`), minimize/restore toggling, multi-window cycling (`cycleAppWindows`), graceful window close (`closeWindow`), and multi-monitor movement (`moveWindowToOutput`) via transient KWin 6 scripts (`services/kwin/scripts/`).
   * Employs a 1000ms `/WindowsRunner` polling timer as an external lifecycle sync fallback under standard KWin Wayland sessions where `zwlr_foreign_toplevel_manager_v1` is restricted, without mutating local window/output state optimistically before KWin confirmation.
-  * **KWin event bridge (Intellihide)**: in live KWin sessions with `dockIntellihide` enabled, loads the compiled QML plugin in `services/kwin/bridge/` (see `services/kwin/bridge/README.md`) through a `Loader` and merges live window geometry/minimize/desktop events from a resident KWin script (`services/kwin/scripts/kwin-event-bridge.js`) via `BridgeRecords.js` — this is the authoritative writer for `windowStates`/`windowOutputs` while healthy. If the plugin is missing, unloadable or ABI-incompatible, the Loader fails gracefully and the snapshot-based sync path above remains in charge (covered by `tests/test_bridge_fallback.py`).
+  * **KWin event bridge**: in every live KWin session (independent of the Intellihide setting — it also feeds window activation and active-output events consumed by the dock and popups), loads the compiled QML plugin in `services/kwin/bridge/` (see `services/kwin/bridge/README.md`) through a `Loader` and merges live window geometry/minimize/desktop events from a resident KWin script (`services/kwin/scripts/kwin-event-bridge.js`) via `BridgeRecords.js` — this is the authoritative writer for `windowStates`/`windowOutputs` while healthy. Polling reductions (activation/desktop) are granted only on ARRIVAL of genuine records and revoked on any desync or bridge drop; a plugin built before the protocol-2 extension keeps fully functional v1 behavior (the script gates extended records behind the plugin's `__PLUGIN_PROTOCOL__` substitution). If the plugin is missing, unloadable or ABI-incompatible, the Loader fails gracefully and the snapshot-based sync path above remains in charge (covered by `tests/test_bridge_fallback.py` and `tests/test_kwin_bridge_reliability.py`).
 * **`services/brightness/BrightnessService.qml`**:
   * Event-driven display brightness management listening to `org.kde.ScreenBrightness` D-Bus signals (`BrightnessChanged`).
   * Dynamically discovers connected display paths via `DisplaysDBusNames` and reads hardware `MaxBrightness` and `Brightness`.
@@ -155,7 +155,9 @@ QS_KDE_OFFSCREEN_TESTS=1 python3 -m unittest discover -s tests
 
 # Isolated nested compositor rigs (kwin_wayland --virtual + verified private
 # Wayland socket inside a restricted private D-Bus session):
-#   tests.test_kwin_bridge_integration  — event bridge E2E (needs built bridge plugin)
+#   tests.test_kwin_bridge_integration  — event bridge E2E (needs the built
+#                                         bridge plugin, see bridge/README.md;
+#                                         skips on a stale pre-protocol build)
 #   tests.test_dock_meta_shortcuts      — Meta+1..9 incl. KWin-restart survival
 #   tests.test_milestone_3a             — test_09 full-shell startup smoke
 #   tests.test_runtime_ux               — test_11 full-shell startup smoke
@@ -164,6 +166,10 @@ QS_KDE_WAYLAND_RIG_TESTS=1 python3 -m unittest tests.test_kwin_bridge_integratio
 # Live-session tests (real session-bus state: KWin WindowsRunner, MPRIS,
 # org.kde.ScreenBrightness) are opt-in only:
 QS_KDE_LIVE_SESSION_TESTS=1 python3 -m unittest tests.test_runtime_ux
+
+# Helper-call frequency measurement rig (own kwin_wayland + quickshell on a
+# private bus; heavy) is opt-in only — unified with the central rig gate:
+QS_KDE_WAYLAND_RIG_TESTS=1 python3 -m unittest tests.test_kwin_call_frequency
 ```
 See [`AGENTS.md`](AGENTS.md) and [`tests/qs_test_env.py`](tests/qs_test_env.py) for
 the full isolation and opt-in contract. The `tests/` directory is the single

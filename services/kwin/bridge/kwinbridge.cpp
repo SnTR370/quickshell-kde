@@ -25,6 +25,15 @@ constexpr int kDbusTimeoutMs = 2000;
 constexpr int kMaxPayloadBytes = 2 * 1024 * 1024;
 constexpr int kMaxPendingRecords = 4096;
 
+// Protocol implemented by THIS plugin, substituted into the script template
+// as __PLUGIN_PROTOCOL__. 1 = v1 record types only (snapshot/update/remove/
+// desktop); 2 = additionally accepts standalone "active"/"output" records.
+// A plugin built before this token existed does not substitute it, so the
+// script reads the identifier as undefined and sends v1 records only — an
+// old plugin therefore never receives (and never rejects, consuming a
+// sequence number) a record type it does not know.
+constexpr int kPluginProtocol = 2;
+
 QString hashHex(const QString &source)
 {
     return QString::fromLatin1(
@@ -175,6 +184,10 @@ QString KWinEventBridge::record(const QString &payload)
     if (obj.value(QStringLiteral("v")).toInt(-1) != 1)
         return QStringLiteral("error:version");
     const QString type = obj.value(QStringLiteral("type")).toString();
+    // "active"/"output" are protocol-2 record types: the script only sends
+    // them when this plugin substituted __PLUGIN_PROTOCOL__ >= 2 into its
+    // template, so a rejection here cannot create a sequence gap against a
+    // plugin that predates the extension (see kPluginProtocol).
     if (type != QLatin1String("snapshot") && type != QLatin1String("update")
         && type != QLatin1String("remove") && type != QLatin1String("desktop")
         && type != QLatin1String("active") && type != QLatin1String("output")) {
@@ -250,6 +263,13 @@ void KWinEventBridge::reloadNow()
         return;
 
     resetStreamState();
+    // A fresh generation restarts the stream: the new script instance
+    // numbers its records from 1 again, so the previous generation's last
+    // accepted sequence must not survive (otherwise the new snapshot is
+    // silently dropped as a "duplicate" and the shell keeps stale state).
+    // Within-generation duplicate delivery protection is unaffected; stale
+    // cross-generation replays are still rejected by the generation check.
+    m_lastSeq = 0;
     m_generation = int(QRandomGenerator::global()->bounded(1u, 2000000000u));
     if (!ensureScriptFile()) {
         scheduleReload();
@@ -274,7 +294,8 @@ bool KWinEventBridge::ensureScriptFile()
     QString content = QString::fromUtf8(templateFile.readAll());
     templateFile.close();
     content.replace(QStringLiteral("__BUS_NAME__"), m_busName)
-        .replace(QStringLiteral("__GENERATION__"), QString::number(m_generation));
+        .replace(QStringLiteral("__GENERATION__"), QString::number(m_generation))
+        .replace(QStringLiteral("__PLUGIN_PROTOCOL__"), QString::number(kPluginProtocol));
 
     QFile out(m_scriptPath);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))

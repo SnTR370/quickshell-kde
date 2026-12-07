@@ -12,12 +12,29 @@ D-Bus. The script reports which native event signals it connected
 snapshot, sends one handshake `active`/`output` record. The shell's
 suppression is **arrival-based**: a fallback poll is only demoted once a
 genuine record has actually passed this plugin end-to-end, and every new
-snapshot (new generation) unproves the flags until the next handshake. An
-older plugin built before this protocol extension therefore never loses its
-active-window updates (it rejects the new record types, so no arrival ever
-happens and the 1 s poll stays on). Note: on KWin 6.8.3 the scripting
-wrapper exposes no active-output signal at all — the output path gracefully
-reports `false` and its 3 s poll keeps running.
+snapshot (new generation), desync or bridge drop unproves the flags until
+the next handshake. Note: on KWin 6.8.3 the scripting wrapper exposes no
+output-change signal at all — the output path gracefully reports `false`
+and its 3 s poll keeps running (`workspace.activeScreen` is the real
+scripting property for the active output name, but it has no change signal
+and can never replace polling).
+
+## Protocol compatibility (rebuild required for the extension)
+
+The standalone `active`/`output` records are a **protocol-2 extension**.
+The plugin substitutes `__PLUGIN_PROTOCOL__` into the script template with
+the protocol it implements (see `kPluginProtocol` in `kwinbridge.cpp`), and
+the template connects/sends the extension only when that number is >= 2.
+A plugin built before the token existed performs no substitution; the
+template then reads the identifier as undefined (`typeof` is safe on
+undeclared ids) and sends **v1 records only** — so an old plugin keeps fully
+functional legacy behavior: no record is ever rejected, no sequence number
+is consumed invisibly, and no desync/reload storm can occur. The extension
+(polling reductions for activation events) requires a plugin rebuilt from
+the current sources. Both runtime test rigs detect a stale build (the token
+string is absent from the binary) and skip with a rebuild hint.
+`tests/test_kwin_bridge_reliability.py` proves the old-plugin contract by
+executing the template without substitution.
 
 ## What is committed vs. built
 

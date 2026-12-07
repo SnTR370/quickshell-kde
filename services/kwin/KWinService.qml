@@ -389,30 +389,34 @@ Singleton {
         onTriggered: root.refreshDesktops()
     }
 
-    // True while the KWin event bridge is up (written only by
-    // WindowService.onBridgeActiveChanged — one writer). "desktop" records
-    // are part of the original bridge contract, so bridge availability
-    // itself proves the path: external desktop switches (global shortcuts,
+    // True while the KWin event bridge delivers desktop events (written
+    // only by WindowService — one writer: handleBridgeBatch grants on the
+    // ARRIVAL of a snapshot or desktop record, onBridgeActiveChanged and
+    // the desync handler revoke on any bridge drop or stream break).
+    // Arrival, not bridge availability, proves the path: a bridge whose
+    // script never loads delivers nothing and the original 3 s cadence
+    // stays. While granted, external desktop switches (global shortcuts,
     // gestures, swipes) arrive as records instead of being discovered by
-    // polling, and the desktop reconciliation timer below widens from 3 s
-    // to 30 s; every bridge drop restores the original 3 s cadence.
+    // polling and the desktop reconciliation timer below widens from 3 s
+    // to 30 s.
     property bool externalEventsActive: false
 
     // True only once a genuine bridge "output" record has arrived
     // end-to-end (written only by WindowService: handleBridgeBatch grants,
-    // onBridgeActiveChanged revokes on any bridge drop). Active
-    // output is a newer extension of the bridge protocol, so the
-    // output-name poll keeps its 3 s cadence until the event path is
-    // proven by arrival — a capability claim from an older plugin that
-    // rejects the record type never suppresses it.
+    // onBridgeActiveChanged and the desync handler revoke on any bridge
+    // drop or stream break). Active output is a newer extension of the
+    // bridge protocol, so the output-name poll keeps its 3 s cadence until
+    // the event path is proven by arrival — a capability claim never
+    // suppresses it.
     property bool externalOutputEvents: false
 
     // Documented Polling:
     // A lightweight periodic refresh timer is maintained as an event fallback
     // to synchronize virtual desktop changes triggered externally (e.g. KWin global shortcuts,
     // edge gestures, or trackpad multi-finger swipes) that do not route through Quickshell.
-    // While the event bridge is healthy these all fire native change events
-    // (forwarded as bridge records), so this is bounded reconciliation only.
+    // While the event bridge is proven to deliver (see externalEventsActive
+    // above) these all fire native change events (forwarded as bridge
+    // records), so this is bounded reconciliation only.
     Timer {
         interval: root.externalEventsActive ? 30000 : 3000
         running: root.isKWin

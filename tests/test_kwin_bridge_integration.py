@@ -379,8 +379,20 @@ class TestKWinBridgeIntegration(unittest.TestCase):
         if QML_BIN is None:
             missing.append("qml")
         for f in ("libkwineventbridgeplugin.so", "libkwineventbridge.so", "qmldir"):
-            if not os.path.exists(os.path.join(BRIDGE_DIR, f)):
+            path = os.path.join(BRIDGE_DIR, f)
+            if not os.path.exists(path):
                 missing.append("services/kwin/bridge/" + f)
+                continue
+            if f.endswith(".so"):
+                # The plugin must implement the CURRENT script protocol: a
+                # plugin built before the __PLUGIN_PROTOCOL__ token existed
+                # disables the extended active/output records (and rejects
+                # their types), which this test asserts on. Rebuild
+                # services/kwin/bridge before running it.
+                with open(path, "rb") as fh:
+                    if b"__PLUGIN_PROTOCOL__" not in fh.read():
+                        missing.append(f + " (stale build: predates protocol "
+                                       "token; rebuild services/kwin/bridge)")
         if missing:
             raise unittest.SkipTest("missing required tools: " + ", ".join(missing))
         cls.testroot = tempfile.mkdtemp(prefix="qs-bridge-e2e-")

@@ -16,6 +16,13 @@
  *   - "desktop" on currentDesktopChanged
  *   - "active"  on windowActivated (uuid, "" when no window is active)
  *   - "output"  on activeOutputChanged (output name)
+ * The "active"/"output" records are a protocol-2 extension: the compiled
+ * plugin substitutes __PLUGIN_PROTOCOL__ with the protocol it implements,
+ * and this script only connects/sends the extension when that number is
+ * >= 2. A plugin built before the token existed leaves the identifier
+ * unsubstituted (it reads as undefined, which typeof reports safely), so
+ * an old plugin keeps fully functional v1 behavior with no rejected
+ * records and therefore no sequence gaps or reload storms.
  * The snapshot also carries the initial active window uuid ("active") and
  * which signals it connected ("activeEvents"/"outputEvents"), but the
  * receiver suppresses polls only on ARRIVAL: it trusts a standalone
@@ -174,32 +181,44 @@
         send({ type: "desktop", desktop: currentDesktopId() });
     });
 
+    // Protocol capability: the compiled plugin substitutes
+    // __PLUGIN_PROTOCOL__ with the record protocol it implements. A plugin
+    // built before this token existed performs no substitution, leaving an
+    // undeclared identifier here — `typeof` reports those safely as
+    // "undefined" without throwing, so the extension is simply off and the
+    // script sends only v1 record types (no rejections, no sequence gaps).
+    var PLUGIN_PROTOCOL = (typeof __PLUGIN_PROTOCOL__ === "number")
+        ? __PLUGIN_PROTOCOL__ : 0;
+    var EXTENDED_RECORDS = PLUGIN_PROTOCOL >= 2;
+
     // Activation events (KWin 6: Workspace::windowActivated(Window*),
     // verified against the installed 6.8 headers). A null/deleted window
     // reports the empty uuid ("no active window"), same contract as the
     // kdotool "null" output. Consumers validate against their own window
     // lists; nothing is invented here.
-    var activeEvents = connectSignal(workspace.windowActivated, function (w) {
-        if (dead) return;
-        var uuid = "";
-        try {
-            if (w && !w.deleted) uuid = String(w.internalId);
-        } catch (e) { uuid = ""; }
-        send({ type: "active", uuid: uuid });
-    });
+    var activeEvents = EXTENDED_RECORDS
+        && connectSignal(workspace.windowActivated, function (w) {
+            if (dead) return;
+            var uuid = "";
+            try {
+                if (w && !w.deleted) uuid = String(w.internalId);
+            } catch (e) { uuid = ""; }
+            send({ type: "active", uuid: uuid });
+        });
 
-    // Active output changes. The C++ Workspace signal is activeOutputChanged;
-    // the scripting wrapper has exposed the same event as currentOutputChanged
-    // in parts of the 6.x series. Try both spellings — connectSignal is
-    // cheap and the receiver only trusts a record that actually arrives.
-    var outputSignal = null;
-    try { outputSignal = workspace.activeOutputChanged || workspace.currentOutputChanged; } catch (e) {}
-    var outputEvents = connectSignal(outputSignal, function (out) {
-        if (dead) return;
-        var name = "";
-        try { if (out && out.name) name = String(out.name); } catch (e) {}
-        send({ type: "output", name: name });
-    });
+    // Active output changes. The only real C++ signal is
+    // Workspace::activeOutputChanged (workspace.h, KWin 6.8); on this KWin
+    // the scripting wrapper does not expose it (rig-measured), in which case
+    // connectSignal returns false and the shell keeps its output polling —
+    // a graceful miss. No alternative spelling is tried: a signal name that
+    // exists nowhere in the installed headers must not be invented.
+    var outputEvents = EXTENDED_RECORDS
+        && connectSignal(workspace.activeOutputChanged, function (out) {
+            if (dead) return;
+            var name = "";
+            try { if (out && out.name) name = String(out.name); } catch (e) {}
+            send({ type: "output", name: name });
+        });
 
     // Initial authoritative snapshot of existing normal windows.
     var existing = [];
@@ -231,14 +250,24 @@
     // snapshot proves end-to-end that the receiver's plugin accepts the
     // extended record types. The shell only suppresses its 1 s active-window
     // poll once such a record actually arrives; a plugin built before this
-    // extension rejects the record type and the poll keeps its cadence.
+    // extension never receives the record type at all (see EXTENDED_RECORDS)
+    // and the poll keeps its cadence.
     if (activeEvents) send({ type: "active", uuid: activeUuid });
-    // Output handshake when the current active output is readable; without
-    // it the receiver keeps its output-name polling (bounded, correct).
+    // Output handshake when the current active output name is readable.
+    // workspace.activeScreen is the real KWin scripting property for the
+    // active output (KDE's own shipped scripts compare window.output
+    // against it); it is an output object on KWin 6 and has no change
+    // signal, so it can seed the name but never replace polling. The C++
+    // accessor spelling workspace.activeOutput is kept as a fallback.
+    // Without a readable name the receiver keeps its output polling
+    // (bounded, correct).
     if (outputEvents) {
         try {
-            var ao = workspace.activeOutput || workspace.currentOutput;
-            if (ao && ao.name) send({ type: "output", name: String(ao.name) });
+            var ao = workspace.activeScreen || workspace.activeOutput;
+            if (ao) {
+                var name = (typeof ao === "string") ? ao : String(ao.name || "");
+                if (name) send({ type: "output", name: name });
+            }
         } catch (e) {}
     }
 })();

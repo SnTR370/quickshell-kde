@@ -57,6 +57,13 @@ Singleton {
     // Identity of the last published window model (id/title/appId/name/icon
     // per window). Identical re-scans must not re-publish the model.
     property string lastWindowsSignature: ""
+    // Raw uuid of a bridge activation event whose window was not yet in the
+    // dock model when the event arrived (membership discovery lags the
+    // activation by one debounced scanner pass). Re-applied by
+    // parseWindowsOutput() once the scanner learns the window; cleared by a
+    // newer activation, an explicit none, a bridge drop or a desync. This
+    // reconciles the race without restoring a continuous kdotool poll.
+    property string pendingBridgeActiveRaw: ""
 
     // Process to query open windows directly from /WindowsRunner (fast, 1 process)
     Process {
@@ -514,6 +521,18 @@ Singleton {
             root.activeWindowId = "";
         }
 
+        // Bridge activation that outran membership discovery: the scanner
+        // may have just learned the window — reconcile the pending
+        // activation now (bounded: pending is overwritten by the next
+        // activation record and cleared on bridge drop/desync; no polling).
+        if (root.pendingBridgeActiveRaw !== "") {
+            const pendClean = root.cleanWindowId(root.pendingBridgeActiveRaw);
+            if (pendClean && root.findWindowById(pendClean)) {
+                root.pendingBridgeActiveRaw = "";
+                root.handleActiveWindowOutput(pendClean);
+            }
+        }
+
         // Prune closed windows from cache, retry tracker, and output map before emitting windowsUpdated
         const cachedKeys = Object.keys(root.metadataCache);
         for (let i = 0; i < cachedKeys.length; i++) {
@@ -931,6 +950,16 @@ Singleton {
             root.windowStates = {};
             root.windowOutputs = {};
             root.windowStateRevision += 1;
+            // A desync (generation/sequence/overflow/KWin owner loss) means
+            // the event stream is broken until the reload delivers a fresh
+            // snapshot: unprove every event-derived capability now so the
+            // fallback polls return immediately instead of trusting proofs
+            // from the dead stream. The next snapshot/handshake re-proves.
+            root.bridgeActiveEvents = false;
+            root.bridgeOutputEvents = false;
+            root.pendingBridgeActiveRaw = "";
+            KWinService.externalEventsActive = false;
+            KWinService.externalOutputEvents = false;
         }
     }
 
@@ -944,25 +973,30 @@ Singleton {
     // snapshot's claim: the flag turns true only when a genuine "active"/
     // "output" record made it through the compiled plugin end-to-end (the
     // script's post-load handshake sends one right after each snapshot).
-    // A plugin built before this extension accepts the snapshot's capability
-    // fields yet rejects the record types, so a claim alone would suppress
-    // polls whose event path does not exist. Every fresh snapshot (a new
-    // script generation) unproves both flags until its handshake arrives;
-    // false keeps the original poll cadence.
+    // A plugin built before this extension never receives the record types
+    // at all (the script template gates them behind the plugin's
+    // __PLUGIN_PROTOCOL__ substitution), so its polls keep the original
+    // cadence. Every fresh snapshot (a new script generation) unproves both
+    // flags until its handshake arrives, and a desync or bridge drop
+    // unproves them immediately; false keeps the original poll cadence.
     property bool bridgeActiveEvents: false
     property bool bridgeOutputEvents: false
 
     onBridgeActiveChanged: {
-        KWinService.externalEventsActive = root.bridgeActive;
         if (!root.bridgeActive) {
+            // Bridge stopped (config toggle, plugin failure, KWin restart):
+            // every event-derived capability is unproven again — all
+            // fallback polls return to their original cadence until fresh
+            // records re-prove them (arrival-based, never availability).
             root.bridgeActiveEvents = false;
             root.bridgeOutputEvents = false;
+            root.pendingBridgeActiveRaw = "";
+            KWinService.externalEventsActive = false;
             KWinService.externalOutputEvents = false;
-        }
-        if (!root.bridgeActive && root.isLiveKWinSession) {
-            // Bridge stopped (config toggle, plugin failure, KWin restart):
-            // repopulate window state through the snapshot path.
-            root.refreshWindowOutputs();
+            if (root.isLiveKWinSession) {
+                // Repopulate window state through the snapshot path.
+                root.refreshWindowOutputs();
+            }
         }
     }
 
@@ -988,6 +1022,15 @@ Singleton {
         if (res.desktopId) {
             KWinService.applyExternalDesktop(res.desktopId);
         }
+        // Desktop polling reduction is arrival-proven too (not bridge
+        // availability): a snapshot means the resident script actually
+        // loaded and delivered end-to-end, and a desktop record is a live
+        // v1 event. Either grants the widened reconciliation cadence; a
+        // desync, bridge drop or a stream that never delivers keeps the
+        // original 3 s poll.
+        if (res.hasSnapshot || res.desktopId) {
+            KWinService.externalEventsActive = true;
+        }
         // Arrival-based capability proof (see bridgeActiveEvents docs): a
         // snapshot means a new generation (previous proofs are stale), and
         // only records that actually passed the plugin turn the flags on.
@@ -1001,10 +1044,19 @@ Singleton {
         // Active window: the bridge record is KWin's own activation event.
         // Apply the same validation path as kdotool text output (never
         // optimistic) and mirror the raw id to KWinService for the popup
-        // contract. null = no active-window payload in this batch.
+        // contract. null = no active-window payload in this batch. When the
+        // activated window is not in the dock model yet (membership
+        // discovery lags by one debounced scanner pass), keep it pending
+        // instead of dropping it — parseWindowsOutput() re-applies it as
+        // soon as the scanner learns the window.
         if (res.activeId !== null) {
             root.handleActiveWindowOutput(res.activeId);
             KWinService.applyExternalActiveWindow(res.activeIdRaw);
+            if (res.activeId !== "" && root.activeWindowId !== res.activeId) {
+                root.pendingBridgeActiveRaw = res.activeIdRaw;
+            } else {
+                root.pendingBridgeActiveRaw = "";
+            }
         }
         if (res.outputName !== null && res.outputName !== "") {
             KWinService.applyExternalOutput(res.outputName);

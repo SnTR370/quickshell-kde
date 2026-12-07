@@ -149,8 +149,13 @@ class TestBridgePluginFallback(unittest.TestCase):
         # resumes exactly when the bridge is unavailable.
         self.assertIn("if (!root.isLiveKWinSession || root.bridgeActive) return;", src)
         self.assertIn("if (exitCode === 0 && !root.bridgeActive", src)
-        # Bridge drop repopulates state through the snapshot path.
-        self.assertIn("if (!root.bridgeActive && root.isLiveKWinSession)", src)
+        # Bridge drop repopulates state through the snapshot path (nested
+        # since the 2026-12-07 reliability wave: the drop handler also
+        # unproves every event-derived capability first).
+        self.assertIn(
+            "if (!root.bridgeActive) {", src)
+        drop_at = src.index("onBridgeActiveChanged: {")
+        self.assertIn("root.refreshWindowOutputs();", src[drop_at:])
 
     def test_05_windowservice_bridge_polling_reduction(self):
         """Static contract (P1-2 + 2026-12-06 event-driven wave).
@@ -198,7 +203,7 @@ class TestBridgePluginFallback(unittest.TestCase):
             src = f.read()
         self.assertIn("active: root.isLiveKWinSession\n", src)
         self.assertNotIn("ConfigService.anyDockIntellihide", src)
-        # The external-event flag is single-written from bridgeActive.
+        # The external-event flag is single-written from arrival proofs.
         with open(os.path.join(REPO, "services/kwin/KWinService.qml")) as f:
             ksrc = f.read()
         self.assertIn("property bool externalEventsActive: false", ksrc)
@@ -209,9 +214,19 @@ class TestBridgePluginFallback(unittest.TestCase):
         self.assertIn("interval: root.externalOutputEvents ? 30000 : 3000", ksrc)
         with open(os.path.join(REPO, "services/kwin/WindowService.qml")) as f:
             wsrc = f.read()
-        self.assertIn("KWinService.externalEventsActive = root.bridgeActive;", wsrc)
+        # Desktop widening is ARRIVAL-proven (snapshot/desktop record), never
+        # granted from bridge availability alone...
+        self.assertIn(
+            "if (res.hasSnapshot || res.desktopId) {\n"
+            "            KWinService.externalEventsActive = true;\n"
+            "        }", wsrc)
+        self.assertNotIn("KWinService.externalEventsActive = root.bridgeActive;", wsrc)
+        # ...and every stream break (desync, bridge drop) revokes it together
+        # with the activation/output capability flags until fresh records
+        # re-prove them.
         self.assertIn("KWinService.externalOutputEvents = root.bridgeOutputEvents;", wsrc)
         self.assertIn("KWinService.externalOutputEvents = false;", wsrc)
+        self.assertIn("KWinService.externalEventsActive = false;", wsrc)
 
 
 if __name__ == "__main__":
