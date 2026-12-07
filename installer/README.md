@@ -106,9 +106,12 @@ package provides it (Arch package names; adapt for your distribution).
 - **Concurrency**: an flock on `.lock` serializes installs; a second
   concurrent installer exits with an error instead of racing.
 - **Compiled KWin bridge is optional**: if the source contains the
-  built `libkwineventbridgeplugin.so`, it is shipped along; without it
-  the shell keeps its documented snapshot-based fallback. `doctor`
-  reports which state is active.
+  built `libkwineventbridgeplugin.so` and its required sibling
+  `libkwineventbridge.so` (`RUNPATH=$ORIGIN`), both are shipped along;
+  without them the shell keeps its documented snapshot-based fallback
+  (and event-driven activation polling / Intellihide stay inactive).
+  `doctor` currently checks only for `libkwineventbridgeplugin.so` and
+  does not verify the sibling backing library or protocol-2 version.
 - **Autostart off by default**: nothing is added to
   `~/.config/autostart` unless `--enable-autostart` is passed.
 

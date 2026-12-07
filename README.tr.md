@@ -6,15 +6,15 @@
 
 **Quickshell (Qt 6 / QML) ile geliştirilmiş, KWin Wayland üzerinde KDE Plasma 6 için birleştirilebilir masaüstü kabuğu.** KDE masaüstü ortamını koruyarak bar, dock, başlatıcı, hızlı ayarlar ve diğer masaüstü yüzeylerini kendi düzenine göre şekillendir.
 
-[English](README.md) · [Türkçe](README.tr.md) · [Sürüm](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v) · [Belgeler](#belgeler) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
+[English](README.md) · [Türkçe](README.tr.md) · [Sürüm](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v) · [Belgeler](#belgeler) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
 
-[![Sürüm: a.b-0.01v](https://img.shields.io/badge/release-a.b--0.01v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v)
+[![Sürüm: a.b-0.02v](https://img.shields.io/badge/release-a.b--0.02v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v)
 [![Kanal: alpha/beta](https://img.shields.io/badge/channel-alpha%2Fbeta-d97706)](CHANGELOG.md)
-[![Seçili regresyon testleri: 77/77](https://img.shields.io/badge/selected%20tests-77%2F77-16835d)](#sürüm-doğrulaması)
+[![Doğrulama: statik izin listesi](https://img.shields.io/badge/validation-static%20allowlist-16835d)](#sürüm-doğrulaması)
 [![Lisans: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 > [!IMPORTANT]
-> **İlk birleşik geliştirme sürümü — `a.b-0.01v` (5 Aralık 2026).** Deneysel bir ön sürümdür; günlük kullanım kararlılığı doğrulanmış bir alternatif değildir. Öncelikle ayrı bir KDE Wayland test oturumunda veya sanal makinede değerlendir.
+> **İkinci birleşik geliştirme ön sürümü — `a.b-0.02v` (7 Aralık 2026).** Deneysel bir ön sürümdür; günlük kullanım kararlılığı doğrulanmış bir alternatif değildir. Öncelikle ayrı bir KDE Wayland test oturumunda veya sanal makinede değerlendir.
 
 ## Masaüstün, düzenin.
 
@@ -41,7 +41,7 @@ quickshell-kde, KDE ekosisteminden ayrılmadan özelleştirilebilir bir kabuk is
 | **Ayarlar ve temalar** | Yüzey ve monitör seçimi, JSON temaları, Everyday / Classic / Minimal düzen önayarları. |
 | **Bildirimler** | İsteğe bağlı bildirim sunucusu; Plasma ile çakışmayı önlemek için varsayılan olarak kapalı. |
 
-KWin entegrasyonunun merkezinde `KWinService` ve `WindowService` bulunur. İsteğe bağlı derlenmiş olay köprüsü, anlık durum sorgularıyla yapılan senkronizasyonu destekler; kaynak sürümle birlikte derlenmiş eklenti dağıtılmaz.
+KWin entegrasyonunun merkezinde `KWinService` ve `WindowService` bulunur. İsteğe bağlı derlenmiş olay köprüsü (protokol 2), anlık durum sorgularıyla yapılan senkronizasyonu destekler ve olay güdümlü etkinleştirme yoklama azaltımını açar; kaynak sürümle birlikte derlenmiş `.so` ikili dosyaları dağıtılmaz (`libkwineventbridgeplugin.so` ve `libkwineventbridge.so` birlikte `services/kwin/bridge/` içinden yerel olarak derlenmelidir).
 
 Ayrıntılı yapılandırma şeması için [yapılandırma](docs/CONFIGURATION.md) ve [modül referansına](docs/MODULES.md) bak. Özellik bazlı test kaynakları [`tests/`](tests/) dizinindedir.
 
@@ -56,16 +56,16 @@ Hedef: Linux, KDE Plasma 6 / KWin Wayland, Quickshell **0.3.2+**, Qt 6 ve Python
 Değişebilen bir geliştirme dalı yerine yayımlanmış sürüm etiketini klonla:
 
 ```sh
-git clone --branch a.b-0.01v https://github.com/SnTR370/quickshell-kde.git
+git clone --branch a.b-0.02v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
-python3 installer/arena_installer.py install . --version a.b-0.01v --dry-run
+python3 installer/arena_installer.py install . --version a.b-0.02v --dry-run
 ```
 
-Devam etmeden önce kaynak kodunu, bağımlılıkları ve kurulum planını incele. Deneysel sürümün riskini kabul ediyorsan yalnızca ayrı bir KDE test oturumunda veya sanal makinede kur ve başlat:
+Devam etmeden önce kaynak kodunu, bağımlılıkları ve kurulum planını incele. İsteğe bağlı yerel KWin olay köprüsünü (olay güdümlü etkinleştirme yoklama azaltımı ve Intellihide için gereklidir) kullanmak istiyorsan kurulumdan önce derle ([köprü derleme kılavuzu](services/kwin/bridge/README.md)). Deneysel sürümün riskini kabul ediyorsan yalnızca ayrı bir KDE test oturumunda veya sanal makinede kur ve başlat:
 
 ```sh
-python3 installer/arena_installer.py install . --version a.b-0.01v
+python3 installer/arena_installer.py install . --version a.b-0.02v
 ~/.local/bin/quickshell-kde
 ```
 
@@ -73,26 +73,25 @@ Kabuk çalıştığında gerçek masaüstü oturumunda eylemler yürütür; **bi
 
 ## Sürüm doğrulaması
 
-`a.b-0.01v`, denetim sonrası geliştirme ağacını, arayüz kararlılık düzeltmelerini, Colosseum test izolasyonunu ve Arena Installer'ı birleştirir. Seçili regresyon paketi [`5947395`](https://github.com/SnTR370/quickshell-kde/commit/5947395) entegrasyon commit'ine karşı Bubblewrap içinde, salt okunur kaynak ağacı, geçici HOME ve ayrı namespace alanlarıyla çalıştırıldı.
+`a.b-0.02v` entegrasyonu (`integration/ab-002`, `4c00252` commit'ine kadar doğrulandı), Wave 1'i (dock sabit mod girdi bölgesi ve yuvarlak köşe bulanıklık düzeltmeleri, birleşik üst bar yüzeyi/düzeni, ipucu açılır pencere boyutlandırması ve varsayılan olarak güvenli test keşfi) ile Wave 2'yi (varışla kanıtlanmış olay güdümlü KWin etkinleştirme yoklaması, protokol-2 köprü kapısı, sıra sıfırlama ve yetenek geçersiz kılma) birleştirir.
 
-| Seçili test paketi | Başarılı |
+| Entegrasyon doğrulama kapsamı (statik izin listesi, çalışma zamanı opt-in'leri kapalı) | Sonuç |
 | --- | ---: |
-| Isolation Contract | 10/10 |
-| Slider Binding | 10/10 |
-| Anchored Popup | 10/10 |
-| Arena Installer | 47/47 |
-| **Toplam** | **77/77** |
+| Wave 1 izin listesi (`d3c743d`: güvenlik/izolasyon, dock sabit girdi, üst bar, ipucu, runtime_ux, dock_blitz/opacity, rush) | 154 başarılı, 18 kapılı atlama |
+| Wave 2 izin listesi (`4c00252`: güvenlik/izolasyon, köprü güvenilirlik/kayıt/intellihide, geri dönüş/rig, monitör profilleri/runtime_ux, dock_blitz/meta_shortcuts) | 199 başarılı, 22 kapılı atlama |
+| `WindowService.qml` ve `KWinService.qml` üzerinde `qmllint` | Temiz |
+| Yerel köprü derleme kontrolü (`services/kwin/bridge/`, gitignored) | Protokol-2 UTF-16LE belirteci doğrulandı |
 
-Seçilen 77 testin tamamı geçti; başarısız veya atlanan test olmadı. Bu kayıt yerel sandbox doğrulamasıdır; **CI sonucu veya bütün birleşik test paketinin geçtiği iddiası değildir.** Sürüm metadata'sı eklendikten sonra installer testleri ayrıca yeniden geçti.
+Bu kayıt yerel ve **yalnızca statik** doğrulamadır (tüm offscreen, iç içe KWin Wayland rig ve canlı oturum opt-in'leri kapalıdır); **CI rozeti veya çalışma zamanı E2E geçiş iddiası değildir.** Önceki `a.b-0.01v` Bubblewrap sandbox tabanı (`5947395` üzerinde 77/77 seçili test) için [CHANGELOG.md](CHANGELOG.md) dosyasına bak.
 
-- **Colosseum** — ortak probe ortamı, geçici çalışma alanları, özel D-Bus oturumları ve AST regresyon korumaları. [İzolasyon raporu](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md). Bu yardımcılar tek başına güvenlik sandbox'ı değildir.
+- **Varsayılan güvenli testler ve Colosseum** — standart `unittest` keşfi yalnızca statik sözleşmeleri, deterministik fixture'ları, saf JS testlerini, `qmllint` ve sahte (mock) testleri çalıştırır; çalışma zamanı paketleri kısıtlı özel D-Bus yapılandırmasıyla açık `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` veya `QS_KDE_LIVE_SESSION_TESTS=1` opt-in'i gerektirir (`AGENTS.md`, [izolasyon raporu](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md)). Bu yardımcılar tek başına güvenlik sandbox'ı değildir.
 - **Arena** — sürümlendirilmiş kurulum, güncelleme, geri alma, `doctor` ve sahipliğe dayalı kaldırma. [Kurulum aracı kılavuzu](installer/README.md).
 
 ### Henüz doğrulanmayanlar
 
-Fiziksel çoklu monitör davranışı, donanımlar arası kesirli ölçekleme, bileştirici yeniden başlatma sonrası toparlanma, yerel fare/menü yakalamaları ve günlük kullanım kararlılığı ek doğrulama gerektirir. Bütün birleşik test paketi bu sürüm için yeniden çalıştırılmadı. Canlı pencere küçük resimleri uygulanmış değildir; pencere seçici başlık ve ikon kullanır. CI ve gerçek ekran görüntüleri henüz hazır değildir.
+Offscreen QML yoklamaları, iç içe `kwin_wayland --virtual` düzenekleri (köprü entegrasyonu, çağrı sıklığı ölçümleri ve dock sabit girdi E2E dâhil), canlı oturum D-Bus testleri ve `Properties.Set current` masaüstü geçişi birleşik `a.b-0.02v` ağacında yeniden çalıştırılmadı ve ertelenmiş durumdadır. Fiziksel çoklu monitör davranışı, donanımlar arası kesirli ölçekleme, yüzen dock yuvarlak köşe bulanıklık çizimi, bileştirici yeniden başlatma sonrası toparlanma, yerel fare/menü yakalamaları ve günlük kullanım kararlılığı canlı donanım doğrulaması gerektirir. Doğrulanmamış tek tıkla çift uygulama başlatma bildirimi açık durumdadır. Yerel PipeWire canlı pencere önizlemeleri (`feat/dock-native-live-preview`) `a.b-0.02v` sürümüne dâhil değildir; pencere seçici başlık ve ikon kullanmaya devam eder. CI ve gerçek ekran görüntüleri henüz hazır değildir.
 
-[Sürüm notları ve sınırlamalar](CHANGELOG.md) · [Yayımlanmış sürüm](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v)
+[Sürüm notları ve sınırlamalar](CHANGELOG.md) · [Yayımlanmış sürüm](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v)
 
 ## Mimari
 

@@ -1,6 +1,6 @@
 {
-  "version": "a.b-0.01v",
+  "version": "a.b-0.02v",
   "channel": "alpha-beta",
   "prerelease": true,
-  "release_date": "2026-12-05"
+  "release_date": "2026-12-07"
 }

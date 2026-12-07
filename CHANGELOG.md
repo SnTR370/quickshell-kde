@@ -1,87 +1,79 @@
 # Changelog
 
-## Unreleased
+## a.b-0.02v — 2026-12-07
 
-### Fixed
+Second Unified Development Pre-Release (Alpha/Beta) — Wave 1 (UI Stabilization & Safe-by-Default Testing) and Wave 2 (KWin Event-Driven Optimization).
 
-- Dock input region after a runtime switch into fixed mode (5d58d29):
-  the mask and blur Regions now track an untransformed `dockRestArea`
-  mirror. Quickshell `Region` re-evaluates only on x/y/width/height
-  changes, so binding it to the slide-Translate-carrying surface froze
-  the input region off-surface (visible but unclickable dock).
-- Floating dock corner rounding (92d2568): the blur Region mirrors the
-  Surface corner radius instead of painting a sharp-rect blur patch
-  through the transparent rounded corners, which made the corners read
-  as unrounded. The click mask deliberately stays rectangular.
+### Documentation & Product Identity
 
-### Tests
+- Bilingual showcase landing page (`README.md`, `README.tr.md`), project SVG wordmark (`docs/assets/wordmark.svg`), and consolidated installation & runtime requirements guide (`docs/INSTALLATION.md`) (PR #3, `af19eee` / `3f67f72`).
 
-- Safe-by-default test discovery: offscreen QML, nested KWin and live-session suites now require `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` (see `AGENTS.md`).
-- `tests/qs_test_env.py`: restricted private D-Bus config, fail-closed preflight, verified Wayland socket readiness, process-group cleanup.
-- Legacy `.rig/*.sh` scripts are non-executable and refuse to run without explicit opt-in.
-- Rush Supervisor test gate forces all runtime opt-ins to `0`.
+### Fixed — UI Stabilization (Wave 1)
 
-### Testing
+- **Dock fixed-mode input region (`5e67913`):** The dock's `mask` and `blur` `Region`s now track an untransformed sibling `dockRestArea` mirroring `dockSurface`'s rest geometry. Quickshell `Region` re-evaluates only on `x`/`y`/`width`/`height` changes (not on `Translate`-only transforms), which previously froze the Wayland input region off-surface after switching from hidden auto-hide/intellihide into fixed mode (visible but unclickable dock).
+- **Floating dock corner rounding (`e95f721`):** The blur `Region` now mirrors the floating `Surface` corner radius (`Theme.radiusLarge` when floating) instead of painting a sharp rectangular blur patch through transparent rounded corners. The click mask deliberately remains rectangular (`test_runtime_ux` `test_25`).
+- **Top bar unified surface and layout stabilization (`752a2c7`):** Removed per-module pill borders/backgrounds while preserving hover/active states; added bar-local `BarStyle` metric ladder with bounded icons across 24–120 px bar heights; kept the clock centered at the output midpoint and shifted only on real collisions (`BarLayout.js`); capped and elided media titles; added compact icon-first vertical bar layout (`tests/test_topbar_visual_ux.py`).
+- **Tooltip popup surface sizing (`c26116a`):** Bound `PopupWindow.implicitWidth` and `implicitHeight` to the rendered bubble (replacing Quickshell's 100×100 default), kept text inside the constrained bubble width, and capped width to parent screen logical pixels on narrow outputs (`components/Tooltip.qml`, `components/TooltipGeometry.js`, `tests/test_tooltip_clipping.py`).
 
-- `test_dock_fixed_input.py` isolation hardened (0f8c9f5): reuses
-  `isolated_probe_env()` (strips XAUTHORITY, agent sockets,
-  credential-shaped variables), single private runtime-dir creation,
-  process-group SIGTERM/SIGKILL cleanup; the nested-KWin E2E is gated
-  behind `QS_KDE_WAYLAND_RIG_TESTS=1` (unified with the central
-  safe-by-default rig opt-in during a.b-0.02v Wave 1 integration; the
-  source branch used a provisional `QS_KDE_GRAPHICAL_RIG_TESTS` name).
-- New static contracts: blur-region radius mirror and rect-mask guard
-  (`test_runtime_ux` test_25).
+### Changed — KWin Event-Driven Optimization (Wave 2)
+
+- **Event-driven activation polling with arrival-proven capability (`f4b7fbf`):**
+  - The resident KWin bridge script (`services/kwin/scripts/kwin-event-bridge.js`) forwards `workspace.windowActivated` as `active` records and emits a standalone post-snapshot handshake record.
+  - `WindowService.qml` loads the optional event bridge in every live KWin session (decoupled from the Intellihide setting) and demotes the 1 Hz `kdotool` active-window and window-scan polls to the 5 s `bridgeScannerTimer` safety net only once genuine `active` records arrive end-to-end (never on a snapshot claim alone).
+  - Unchanged window-model signatures skip redundant model reassignment and `windowsUpdated()` emissions.
+  - `KWinService.qml` splits desktop and output reconciliation into separate 3 s timers (desktop widens to 30 s on proven event arrival; output stays at 3 s on KWin 6.8.3 where no scripting output-change signal is exposed), reads `current`/`desktops` via `org.freedesktop.DBus.Properties.Get`, and switches desktops via `Properties.Set`.
+  - Fixed a pre-existing D-Bus bus-name bug in `services/kwin/bridge/kwinbridge.cpp` where digit-leading SHA-256 hash prefixes caused `registerService` rejection (now prefixed with `g`) and added `bus.lastError()` diagnostics.
+- **Protocol-2 gating, sequence reset, and capability invalidation (`217b8a8`):**
+  - Added explicit plugin protocol capability (`__PLUGIN_PROTOCOL__`, `kPluginProtocol = 2`) so older v1 bridge binaries never receive extended `active`/`output` records, avoiding rejected-record sequence gaps and desync/reload storms while preserving v1 fallback behavior.
+  - Reset `m_lastSeq = 0` in `KWinEventBridge::reloadNow()` so new generations after KWin restarts or desync recovery do not silently drop fresh snapshots as duplicates.
+  - Unproved all event-derived capabilities on desync or bridge drop; kept early activation events pending (`pendingBridgeActiveRaw`) for scanner reconciliation instead of dropping them; granted desktop widening on snapshot/desktop-record arrival; restricted output-signal connection to the real `Workspace::activeOutputChanged` C++ signal (seeding handshake output name from `workspace.activeScreen` without disabling output polling).
+
+### Testing & Safety Infrastructure
+
+- **Safe-by-default test discovery (`0edea0e`):** Standard `unittest` discovery executes only static contracts, deterministic `.desktop` fixtures (`tests/fixtures/`), pure Node JS unit tests, `qmllint`, and mock-based safety checks (`tests/test_safety_defaults.py`). Offscreen QML, nested `kwin_wayland --virtual` rigs, and live-session checks require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, or `QS_KDE_LIVE_SESSION_TESTS=1` (documented in `AGENTS.md`).
+- **Central isolation harness (`tests/qs_test_env.py`):** Enforces restricted private D-Bus (`--config-file=` with no host service auto-activation), sanitized environments, verified Wayland socket readiness, fail-closed preflight, and process-group `SIGTERM`/`SIGKILL` cleanup. Legacy `.rig/*.sh` scripts are non-executable (`0644`) and guarded by `.rig/_rig_guard.sh`. `tools/rush/rush_supervisor.py` forces all runtime opt-ins to `0`.
+- **Wave 1 & Wave 2 integration gating (`3a9bd7a`, `d3c743d`, `4c00252`):** Unified `tests/test_dock_fixed_input.py` and `tests/test_kwin_call_frequency.py` onto `QS_KDE_WAYLAND_RIG_TESTS` with restricted `--config-file=` D-Bus sessions (isolation contract R5); gated `TestBarStyleRuntime` (`tests/test_topbar_visual_ux.py`) on `QS_KDE_OFFSCREEN_TESTS`; registered all new runtime targets in `tests/test_safety_defaults.py`. Added `tests/test_bridge_records.py` (44 unit tests) and `tests/test_kwin_bridge_reliability.py` (template and static contract regressions). Fixed bridge staleness detection (`bridge_binaries_are_current()`) to inspect UTF-16LE and ASCII across both `libkwineventbridgeplugin.so` and `libkwineventbridge.so`.
+
+### Packaging & Native KWin Event Bridge Build Requirements
+
+- Distributed as a **source pre-release** (git tag / GitHub source archive). Compiled bridge binaries (`services/kwin/bridge/libkwineventbridgeplugin.so` and `services/kwin/bridge/libkwineventbridge.so`) are **not** committed or bundled because they are ABI-bound to the local Qt 6 build and CPU architecture.
+- **Without compiled bridge binaries:** the shell remains valid via `optional plugin kwineventbridgeplugin` and falls back to snapshot-based `kdotool` sync — however, Wave 2 event-driven activation polling reduction and event-driven Intellihide are **not active** until built locally.
+- **Upgrading from a pre-`a.b-0.02v` (protocol-1) binary:** protocol-2 gating safely retains legacy v1 behavior without reload storms, but enabling activation-event polling reduction requires rebuilding **both** `.so` files from `a.b-0.02v` sources.
+- **Native bridge build dependencies:** Linux, `cmake >= 3.21`, C++17 compiler, `Qt6 >= 6.6` (`Qml` and `DBus` modules + development headers; `Qt6::Qml` transitively links `libQt6Network.so.6`, provided by `qt6-base` + `qt6-declarative` on Arch or `qt6-base-dev` + `qt6-declarative-dev` on Debian/Ubuntu), matching the Qt 6 build used by `quickshell`. Copy **both** `libkwineventbridgeplugin.so` and `libkwineventbridge.so` together into `services/kwin/bridge/` (`RUNPATH=$ORIGIN`); building before running `arena_installer.py install` installs both binaries into the versioned release directory.
 
 ### Verification
 
-Source branch `fix/dock-fixed-input` (pre-integration): full suite with
-graphical and live-session gates enabled — 423 tests OK, 2 pre-existing
-skips (unbuilt KWin bridge plugin), qmllint clean. The a.b-0.02v Wave 1
-integration candidate itself was verified with the safe-by-default
-static allowlist only (runtime opt-ins never enabled); runtime
-re-verification is deferred to manual daily-drive testing.
+Validated on integration branch `integration/ab-002` up to commit `4c00252` using the **safe-by-default static allowlist only** (all runtime opt-ins unset; no Quickshell, nested KWin, `qmltestrunner`, offscreen probe, or live D-Bus call executed during integration):
 
-### KWin event-driven optimization (Wave 2)
+- **Wave 1 static allowlist (`d3c743d`):**
+  - `test_safety_defaults` + `test_isolation_contract`: 30 OK, 1 gated skip.
+  - `test_dock_fixed_input` + `test_topbar_visual_ux` + `test_tooltip_clipping`: 31 OK, 2 gated skips.
+  - `test_runtime_ux`: 26 OK, 4 gated skips.
+  - `test_dock_blitz` + `test_dock_opacity`: 25 OK, 11 gated skips.
+  - `tools.rush.tests.test_rush_supervisor`: 42 OK.
+- **Wave 2 static allowlist (`4c00252`):**
+  - `test_safety_defaults` + `test_isolation_contract`: 30 OK, 1 gated skip.
+  - `test_kwin_bridge_reliability` + `test_bridge_records` + `test_intellihide`: 72 OK.
+  - `test_bridge_fallback` + `test_kwin_bridge_integration` + `test_kwin_call_frequency`: 6 OK, 5 gated skips.
+  - `test_dock_monitor_profiles` + `test_runtime_ux`: 48 OK, 5 gated skips.
+  - `test_dock_blitz` + `test_dock_meta_shortcuts`: 43 OK, 11 gated skips.
+  - `qmllint` on `WindowService.qml` and `KWinService.qml`: clean.
+  - Local bridge build check (gitignored artifacts, not committed): `libkwineventbridgeplugin.so` (`RUNPATH=$ORIGIN`, needs `libkwineventbridge.so`) and `libkwineventbridge.so` (UTF-16LE `__PLUGIN_PROTOCOL__` present) verified against integrated sources.
+- **Pre-integration branch-level evidence (not re-run on the unified tree):** `fix/dock-fixed-input` ran its gated suite (423 OK, 2 pre-existing skips for unbuilt bridge) and isolated nested-KWin `WAYLAND_DEBUG` input-region proof; `perf/kwin-event-driven` observed partial bridge handshake and `active` event arrival before runtime testing was halted due to host instability (`docs/development/KWIN_EVENT_DRIVEN_2026-12-06.md`).
+- Maintainer manually reviewed and approved Wave 1 and Wave 2 integration prior to release preparation.
 
-- Event-driven activation polling (9ccff59): the resident KWin bridge
-  script forwards `windowActivated` as `active` records; the 1 Hz
-  kdotool active-window and window-scan polls demote to the 5 s safety
-  net only once the event path is proven end-to-end by record arrival
-  (never by a snapshot claim). Desktop/output reconciliation widens to
-  30 s on proven event paths; the bridge now loads for every live KWin
-  session (decoupled from the Intellihide setting).
-- Protocol gating and capability invalidation (8d54a59): explicit
-  plugin protocol capability (`__PLUGIN_PROTOCOL__`, protocol 2) gates
-  all extended records; sequence reset on generation restart; desync or
-  bridge drop unproves every event-derived capability and keeps early
-  activations pending for scanner reconciliation; the template uses
-  only the real `Workspace::activeOutputChanged` signal.
-- Frequency-rig and integration-rig runtime gates unified with the
-  central `QS_KDE_WAYLAND_RIG_TESTS` opt-in; the frequency rig's outer
-  launch now routes through the restricted `--config-file=` session bus
-  (isolation contract R5).
-- Fixed the bridge staleness detection: the `__PLUGIN_PROTOCOL__`
-  token is a QStringLiteral stored UTF-16LE in the backing library
-  (never ASCII in the thin plugin module), so the original check
-  reported every current build as stale. The native plugin was rebuilt
-  from the integrated source (`services/kwin/bridge/`
-  `libkwineventbridgeplugin.so` + `libkwineventbridge.so`); protocol-2
-  token and template verified against the fresh binaries.
-- Runtime frequency measurements and the nested-KWin E2E remain
-  deferred (opt-in rigs, never run during integration); see
-  `docs/development/KWIN_EVENT_DRIVEN_2026-12-06.md`.
+### Known limitations & deferred runtime verification
 
-### Known limitations
-
-- Visual confirmation of the rounded floating corners on real hardware
-  remains a manual smoke test; the `--virtual` rig validates the
-  input-region protocol, not perceived rendering.
-- Quickshell `Region` transform-invalidation behavior remains an
-  upstream limitation; `dockRestArea` is the documented workaround
-  (upstream bug-report candidate).
-- User-reported "single click launches app twice" is unconfirmed;
-  investigation was stopped and remains open.
+- **Experimental pre-release:** not certified for daily-driver use.
+- **Deferred runtime verification on unified `a.b-0.02v` tree:** offscreen QML probes (`QS_KDE_OFFSCREEN_TESTS=1`), nested `kwin_wayland --virtual` rigs (`QS_KDE_WAYLAND_RIG_TESTS=1`, including `test_kwin_bridge_integration`, `test_kwin_call_frequency`, and `test_dock_fixed_input` E2E), live-session D-Bus tests (`QS_KDE_LIVE_SESSION_TESTS=1`), and helper-call frequency before/after measurements were **not** re-run on `integration/ab-002` and remain deferred to manual isolated/daily-drive validation.
+- **Unverified `Properties.Set current` desktop switch:** `KWinService.setCurrentDesktop` migration to `org.freedesktop.DBus.Properties.Set` has not been verified against a live KWin session (deliberately deferred to avoid mutating live sessions).
+- **No active-output change signal on KWin 6.8.3:** KWin 6.8.3's scripting wrapper exposes no output-change signal; output polling intentionally remains at 3 s.
+- **Real-hardware visual & compositor smoke debt:** floating dock rounded-corner blur rendering, top bar layout under physical DPI/fractional scaling, tooltip edge positioning across monitors, physical multi-monitor behavior, KWin restart recovery, and native pointer/menu grabs require live hardware validation.
+- **Upstream Quickshell `Region` limitation:** Quickshell `Region` does not re-evaluate on `Translate`-only transforms; `dockRestArea` is the documented QML workaround.
+- **Unconfirmed open report:** user-reported "single click launches app twice" on the dock remains untriaged and open (`docs/roadmap/DOCK_BACKLOG.json`).
+- **Excluded branch:** native PipeWire live window previews (`feat/dock-native-live-preview`) are **not** included in `a.b-0.02v`; the window chooser continues to display window titles and icons.
+- **Arena Installer notes:** `arena_installer.py doctor` checks only for `libkwineventbridgeplugin.so` and does not verify the sibling `libkwineventbridge.so` or protocol-2 compatibility; activation and manifest persistence are not journaled as a single power-loss-safe transaction.
+- **Infrastructure:** automated CI and real desktop screenshots remain pending; test isolation helpers are not a security sandbox against malicious code.
 
 ## a.b-0.01v — 2026-12-05
 

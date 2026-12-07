@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Türkçe](../README.tr.md) · [Arena installer](../installer/README.md)
 
-The target platform for `a.b-0.01v` is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. The release is experimental; use a disposable KDE Wayland test session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
+The target platform for `a.b-0.02v` is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. The release is an experimental pre-release; use a disposable KDE Wayland test session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ The following is a consolidated reference from the release-tag dependency table 
 | KDE settings tools | `kcmshell6`, `systemsettings` | Recommended native settings integration |
 | UPower / NetworkManager | `upower`, `networkmanager` | Recommended battery / network integration |
 | Fonts | Noto Sans and Hack | Recommended theme typography |
-| KWin Event Bridge | [Local build guide](../services/kwin/bridge/README.md) | Optional compiled QML plugin; snapshot fallback is available without it |
+| KWin Event Bridge | [Local build guide](../services/kwin/bridge/README.md) (`cmake >= 3.21`, C++17, `qt6-base` + `qt6-declarative` dev headers) | Optional compiled QML plugin (protocol 2); not bundled in source archives. Both `libkwineventbridgeplugin.so` and `libkwineventbridge.so` are required together for Wave 2 event-driven activation polling and event-driven Intellihide; snapshot fallback works without it |
 
 Package names are guidance, not an instruction to install blindly. Use trusted distribution sources, review packages and installation scripts, and confirm the native interfaces available in your environment. Arena does not install dependencies, invoke a package manager or require root.
 
@@ -32,16 +32,26 @@ Package names are guidance, not an instruction to install blindly. Use trusted d
 Clone the exact tag in a disposable environment. Review the source and verify the dependencies before changing anything:
 
 ```sh
-git clone --branch a.b-0.01v https://github.com/SnTR370/quickshell-kde.git
+git clone --branch a.b-0.02v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
-python3 installer/arena_installer.py install . --version a.b-0.01v --dry-run
+python3 installer/arena_installer.py install . --version a.b-0.02v --dry-run
+```
+
+If you want Wave 2 event-driven activation polling and event-driven Intellihide, build the native KWin Event Bridge **before** installing so Arena ships both `.so` binaries (`libkwineventbridgeplugin.so` and `libkwineventbridge.so`) into the versioned release directory (see [services/kwin/bridge/README.md](../services/kwin/bridge/README.md)):
+
+```sh
+cmake -S services/kwin/bridge -B /tmp/kwineventbridge-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/kwineventbridge-build -j4
+cp /tmp/kwineventbridge-build/libkwineventbridgeplugin.so \
+   /tmp/kwineventbridge-build/libkwineventbridge.so \
+   services/kwin/bridge/
 ```
 
 If the plan is acceptable and dependencies are available, installation is an explicit action:
 
 ```sh
-python3 installer/arena_installer.py install . --version a.b-0.01v
+python3 installer/arena_installer.py install . --version a.b-0.02v
 python3 installer/arena_installer.py doctor
 ```
 
@@ -63,8 +73,8 @@ python3 installer/arena_installer.py uninstall --dry-run
 
 ## Development and validation
 
-The documented development tools include `qmllint`, `qmltestrunner`, Python `unittest`, `dbus-run-session`, Node.js for pure JS tests, and KWin virtual-compositor rigs. Building the optional plugin requires CMake and compatible Qt development headers. See [DEVELOPMENT.md](../DEVELOPMENT.md) and the [bridge guide](../services/kwin/bridge/README.md).
+The documented development tools include `qmllint`, `qmltestrunner`, Python `unittest`, `dbus-run-session`, Node.js for pure JS tests, and KWin virtual-compositor rigs. Building the optional bridge plugin requires CMake (`>= 3.21`), a C++17 compiler, and compatible Qt 6 (`>= 6.6`) `Qml`/`DBus` development headers matching Quickshell's Qt 6 line. See [DEVELOPMENT.md](../DEVELOPMENT.md), [AGENTS.md](../AGENTS.md) and the [bridge guide](../services/kwin/bridge/README.md).
 
-Run session-touching tests only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. The recorded `a.b-0.01v` selected regression run used Bubblewrap with private namespaces and a read-only checkout; full hardware testing remains outstanding. See the [changelog](../CHANGELOG.md).
+Default `python3 -m unittest discover -s tests` runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks. Offscreen QML, nested KWin rigs and live-session tests require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` opt-ins and should be run only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. For `a.b-0.02v`, integration verification used the static allowlist only; runtime tests and full hardware testing remain deferred. See the [changelog](../CHANGELOG.md).
 
 The original, detailed [release-tag requirements](https://github.com/SnTR370/quickshell-kde/blob/a.b-0.01v/README.md#tested-platforms--dependencies) remain available for reference.

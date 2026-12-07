@@ -6,15 +6,15 @@
 
 **A composable desktop shell for KDE Plasma 6 on KWin Wayland, built with Quickshell (Qt 6 / QML).** Keep KDE as your desktop environment; make the bar, dock, launcher, quick settings and other desktop surfaces your own.
 
-[English](README.md) · [Türkçe](README.tr.md) · [Release](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v) · [Documentation](#documentation) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
+[English](README.md) · [Türkçe](README.tr.md) · [Release](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v) · [Documentation](#documentation) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
 
-[![Release: a.b-0.01v](https://img.shields.io/badge/release-a.b--0.01v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v)
+[![Release: a.b-0.02v](https://img.shields.io/badge/release-a.b--0.02v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v)
 [![Channel: alpha/beta](https://img.shields.io/badge/channel-alpha%2Fbeta-d97706)](CHANGELOG.md)
-[![Selected regression tests: 77/77](https://img.shields.io/badge/selected%20tests-77%2F77-16835d)](#release-evidence)
+[![Validation: static allowlist](https://img.shields.io/badge/validation-static%20allowlist-16835d)](#release-evidence)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 > [!IMPORTANT]
-> **First unified development release — `a.b-0.01v` (5 December 2026).** This is an experimental pre-release, not a certified daily-driver replacement. Evaluate it in a disposable KDE Wayland session or virtual machine first.
+> **Second unified development pre-release — `a.b-0.02v` (7 December 2026).** This is an experimental pre-release, not a certified daily-driver replacement. Evaluate it in a disposable KDE Wayland session or virtual machine first.
 
 ## Your desktop, your layout.
 
@@ -41,7 +41,7 @@ quickshell-kde is built for people who want a customizable shell without leaving
 | **Settings & themes** | Configurable surfaces and monitor choices, JSON themes, Everyday / Classic / Minimal layout presets. |
 | **Notifications** | Optional notification server; disabled by default to avoid competing with Plasma. |
 
-KWin integration is centered on `KWinService` and `WindowService`. An optional compiled event bridge supplements snapshot-based reconciliation; the source release does not ship a compiled plugin.
+KWin integration is centered on `KWinService` and `WindowService`. An optional compiled event bridge (protocol 2) supplements snapshot-based reconciliation and enables event-driven activation polling; the source release does not ship compiled `.so` binaries (`libkwineventbridgeplugin.so` and `libkwineventbridge.so` must be built locally together from `services/kwin/bridge/`).
 
 For the detailed configuration schema, see [Configuration](docs/CONFIGURATION.md) and [Module reference](docs/MODULES.md). Feature-specific test sources are in [`tests/`](tests/).
 
@@ -56,16 +56,16 @@ Target: Linux, KDE Plasma 6 / KWin Wayland, Quickshell **0.3.2+**, Qt 6 and Pyth
 Clone the published tag rather than relying on a moving development branch:
 
 ```sh
-git clone --branch a.b-0.01v https://github.com/SnTR370/quickshell-kde.git
+git clone --branch a.b-0.02v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
-python3 installer/arena_installer.py install . --version a.b-0.01v --dry-run
+python3 installer/arena_installer.py install . --version a.b-0.02v --dry-run
 ```
 
-Review the source, dependencies and dry-run plan before proceeding. In a disposable KDE session or VM, install and launch only if you accept the experimental status:
+Review the source, dependencies and dry-run plan before proceeding. If you want the optional native KWin event bridge (required for event-driven activation polling and Intellihide), build it before installing (see [bridge build guide](services/kwin/bridge/README.md)). In a disposable KDE session or VM, install and launch only if you accept the experimental status:
 
 ```sh
-python3 installer/arena_installer.py install . --version a.b-0.01v
+python3 installer/arena_installer.py install . --version a.b-0.02v
 ~/.local/bin/quickshell-kde
 ```
 
@@ -73,26 +73,25 @@ The shell performs real desktop-session actions when launched; it is **not** its
 
 ## Release evidence
 
-The `a.b-0.01v` integration combines the post-audit development tree, UI stabilization, the Colosseum test isolation work and Arena Installer. The selected regression suite ran inside Bubblewrap against integration commit [`5947395`](https://github.com/SnTR370/quickshell-kde/commit/5947395) with a read-only source tree, temporary HOME and isolated namespaces.
+The `a.b-0.02v` integration (`integration/ab-002`, verified through commit `4c00252`) combines Wave 1 (dock fixed-mode input and rounded-corner blur fixes, top bar unified surface/layout, tooltip popup sizing, and safe-by-default test discovery) with Wave 2 (arrival-proven event-driven KWin activation polling, protocol-2 bridge gating, sequence reset, and capability invalidation).
 
-| Selected suite | Passed |
+| Integration verification scope (static allowlist, runtime opt-ins unset) | Result |
 | --- | ---: |
-| Isolation Contract | 10/10 |
-| Slider Binding | 10/10 |
-| Anchored Popup | 10/10 |
-| Arena Installer | 47/47 |
-| **Total** | **77/77** |
+| Wave 1 allowlist (`d3c743d`: safety/isolation, dock fixed-input, topbar, tooltip, runtime_ux, dock_blitz/opacity, rush) | 154 OK, 18 gated skips |
+| Wave 2 allowlist (`4c00252`: safety/isolation, bridge reliability/records/intellihide, fallback/rigs, monitor profiles/runtime_ux, dock_blitz/meta_shortcuts) | 199 OK, 22 gated skips |
+| `qmllint` on `WindowService.qml` and `KWinService.qml` | Clean |
+| Local native bridge build check (`services/kwin/bridge/`, gitignored) | Protocol-2 UTF-16LE token verified |
 
-All 77 selected tests passed with no failures or skips. This is a recorded local sandbox run, **not** a CI badge or a claim that the full integrated suite passed. The installer suite also passed again after release metadata was added.
+This is a recorded local **static-only** validation run (all offscreen, nested-KWin Wayland rig, and live-session opt-ins unset), **not** a CI badge or a runtime E2E pass claim. For the earlier `a.b-0.01v` Bubblewrap sandbox baseline (77/77 selected tests on `5947395`), see [CHANGELOG.md](CHANGELOG.md).
 
-- **Colosseum** — shared probe environment, temporary workspaces, private D-Bus sessions and AST regression guards. See the [isolation report](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md). Isolation helpers alone do not constitute a security sandbox.
+- **Safe-by-default tests & Colosseum** — default `unittest` discovery runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks; runtime suites require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, or `QS_KDE_LIVE_SESSION_TESTS=1` with restricted private D-Bus configs (`AGENTS.md`, [isolation report](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md)). Isolation helpers alone do not constitute a security sandbox.
 - **Arena** — versioned installation, updates, rollback, `doctor` and ownership-aware uninstallation. See the [installer guide](installer/README.md).
 
 ### What remains unverified
 
-Physical multi-monitor behavior, fractional scaling across hardware, compositor restart recovery, native pointer/menu grabs and daily-driver stability still need validation. The full integrated test suite has not been rerun for this release. Live window thumbnails are not implemented; the window chooser uses titles and icons. CI and real screenshots remain outstanding.
+Offscreen QML probes, nested `kwin_wayland --virtual` rigs (including bridge integration, call-frequency measurements, and dock fixed-input E2E), live-session D-Bus checks, and `Properties.Set current` desktop switching were **not** re-run on the unified `a.b-0.02v` tree and remain deferred. Physical multi-monitor behavior, fractional scaling across hardware, floating-dock rounded-corner blur rendering, compositor restart recovery, native pointer/menu grabs, and daily-driver stability still need live hardware validation. An unconfirmed user report of single-click double app launch remains open. Native PipeWire live window previews (`feat/dock-native-live-preview`) are not included in `a.b-0.02v`; the window chooser uses titles and icons. CI and real screenshots remain outstanding.
 
-[Release notes and known limitations](CHANGELOG.md) · [Published release](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.01v)
+[Release notes and known limitations](CHANGELOG.md) · [Published release](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v)
 
 ## Architecture
 
