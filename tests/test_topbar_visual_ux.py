@@ -8,7 +8,9 @@ Covers:
    symmetric centring, asymmetric edge content, collision shifts and
    constrained outputs.
 3. Isolated offscreen Quickshell probe evaluating the real BarStyle singleton
-   at the 24px and 56px thickness cases from the live UX audit.
+   at the 24px and 56px thickness cases from the live UX audit. Opt-in only
+   (QS_KDE_OFFSCREEN_TESTS=1): default discovery never launches a graphical
+   process.
 
 No compositor, session bus or user configuration is touched.
 """
@@ -27,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qs_test_env import (  # noqa: E402
     isolated_probe_env,
     isolated_probe_workspace,
+    require_offscreen_tests,
     run_isolated_probe,
     write_probe,
 )
@@ -254,6 +257,11 @@ Scope {
 
 class TestBarStyleRuntime(unittest.TestCase):
     def test_metrics_at_audited_thicknesses(self):
+        # Offscreen Quickshell runtime probe: opt-in only (safe-by-default
+        # discovery must never start a graphical process). The sanctioned
+        # launcher in qs_test_env would otherwise fail closed with
+        # IsolationError instead of skipping.
+        require_offscreen_tests("BarStyle runtime metrics offscreen probe")
         if shutil.which("quickshell") is None or shutil.which("dbus-run-session") is None:
             self.skipTest("quickshell or dbus-run-session not available")
         with tempfile.TemporaryDirectory() as tmpdir:

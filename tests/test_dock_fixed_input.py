@@ -34,9 +34,12 @@ edge trigger strip). Protocol-level input region inspection is the
 compositor contract for clickability; physical pointer verification on
 the live session remains a manual smoke test.
 
-The E2E class is GATED: it runs only with QS_KDE_GRAPHICAL_RIG_TESTS=1,
-until the virtualized-compositor isolation pattern is re-validated as a
-hardened isolation guarantee. The static regression tests above run
+The E2E class is GATED: it runs only with QS_KDE_WAYLAND_RIG_TESTS=1
+(the central safe-by-default rig opt-in from tests/qs_test_env.py;
+unified during a.b-0.02v Wave 1 integration — the source branch used a
+provisional QS_KDE_GRAPHICAL_RIG_TESTS name), until the
+virtualized-compositor isolation pattern is re-validated as a hardened
+isolation guarantee. The static regression tests above run
 unconditionally and carry the contract by default.
 """
 
@@ -54,7 +57,12 @@ import unittest
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(TESTS_DIR)
 sys.path.insert(0, TESTS_DIR)
-from qs_test_env import isolated_probe_env, isolated_probe_workspace  # noqa: E402
+from qs_test_env import (  # noqa: E402
+    DBUS_CONFIG_ENV_VAR,
+    isolated_probe_env,
+    isolated_probe_workspace,
+    require_wayland_rig_tests,
+)
 
 DOCK_QML = os.path.join(REPO_DIR, "modules/dock", "Dock.qml")
 
@@ -268,12 +276,15 @@ def run_inner(testroot):
             "pinned": ["org.kde.dolphin"],
         }, f)
 
-    # Isolation contract (R4): every quickshell execution path in this file is
-    # wrapped in the private session bus started by the outer test via
-    # ["dbus-run-session", "--", sys.executable, __file__, "--inner", root];
-    # the probe launch below is additionally wrapped in its own
-    # dbus-run-session so it can never see the developer's session bus even
-    # if the outer wrapper were removed.
+    # Isolation contract (R4/R5): every quickshell execution path in this
+    # file is wrapped in the private session bus started by the outer test
+    # via ["dbus-run-session", "--config-file=<restricted>", "--",
+    # sys.executable, __file__, "--inner", root]; the probe launch below is
+    # additionally wrapped in its own dbus-run-session over the SAME
+    # restricted config so it can never see the developer's session bus —
+    # and can never auto-activate host portal/secret services — even if the
+    # outer wrapper were removed. Fail closed when the restricted config is
+    # not reachable instead of falling back to an unrestricted bus.
 
     kwin = subprocess.Popen(
         ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
@@ -284,10 +295,15 @@ def run_inner(testroot):
         wait_for(lambda: os.path.exists(os.path.join(runtime, "kwine2e")),
                  15, "kwin wayland socket")
 
+        inner_dbus_conf = os.environ.get(DBUS_CONFIG_ENV_VAR, "")
+        assert inner_dbus_conf and os.path.isfile(inner_dbus_conf), (
+            "inner rig requires the restricted D-Bus config passed by the "
+            "outer isolated environment (" + DBUS_CONFIG_ENV_VAR + ")")
         probe_env = dict(os.environ, WAYLAND_DISPLAY="kwine2e", QT_QPA_PLATFORM="wayland")
         probe_env["WAYLAND_DEBUG"] = "1"
         qs = subprocess.Popen(
-            ["dbus-run-session", "--", "quickshell", "-p", probe, "--no-duplicate"],
+            ["dbus-run-session", "--config-file=" + inner_dbus_conf, "--",
+             "quickshell", "-p", probe, "--no-duplicate"],
             stdout=open(os.path.join(logs, "qs.log"), "w"),
             stderr=open(os.path.join(logs, "wayland.log"), "w"),
             env=probe_env, start_new_session=True)
@@ -329,7 +345,8 @@ class TestKWinRigFixedDockInput(unittest.TestCase):
     """E2E: runtime autohide->fixed switch must land the dock's input region
     on its rest geometry (inside the layer surface).
 
-    GATED: runs only with QS_KDE_GRAPHICAL_RIG_TESTS=1. The virtual-KWin
+    GATED: runs only with QS_KDE_WAYLAND_RIG_TESTS=1 (the central
+    safe-by-default rig opt-in from tests/qs_test_env.py). The virtual-KWin
     isolation pattern is the repo's established rig recipe, but hardened
     compositor isolation has not been re-validated, so the default suite
     must never start a compositor.
@@ -337,10 +354,9 @@ class TestKWinRigFixedDockInput(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if os.environ.get("QS_KDE_GRAPHICAL_RIG_TESTS") != "1":
-            raise unittest.SkipTest(
-                "graphical KWin rig is opt-in only until hardened compositor "
-                "isolation is validated; set QS_KDE_GRAPHICAL_RIG_TESTS=1")
+        require_wayland_rig_tests(
+            "fixed-dock input graphical KWin rig (opt-in only until "
+            "hardened compositor isolation is validated)")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "quickshell")
                    if shutil.which(t) is None]
         if missing:
@@ -364,8 +380,13 @@ class TestKWinRigFixedDockInput(unittest.TestCase):
         # itself repoints WAYLAND_DISPLAY/QT_QPA_PLATFORM at the nested rig.
         env["QT_QPA_PLATFORM"] = "wayland"
 
+        # Isolation contract (R5): the outer session bus must run on the
+        # restricted --config-file= config that isolated_probe_env() wrote
+        # (zero activatable host services); a bare `dbus-run-session --`
+        # could auto-activate host portal/secret services.
         proc = subprocess.run(
-            ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
+            ["dbus-run-session", "--config-file=" + env[DBUS_CONFIG_ENV_VAR], "--",
+             sys.executable, os.path.abspath(__file__),
              "--inner", self.testroot],
             env=env, capture_output=True, text=True, timeout=180)
         out = proc.stdout + proc.stderr
