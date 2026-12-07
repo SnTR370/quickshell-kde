@@ -199,7 +199,10 @@ non-runtime regression tests (`tests/test_kwin_bridge_reliability.py`):
    kwin with a bare `kill()`. **Fix:** bus address verified against the
    recorded live address (abort otherwise), quickshell/kwin in their own
    process groups with `killpg` cleanup, C2-clean launch structure, and
-   the whole rig is now opt-in (`QS_KDE_BRIDGE_FREQ_TESTS=1`). Both runtime
+   the whole rig is now opt-in (`QS_KDE_BRIDGE_FREQ_TESTS=1`; unified with
+   the central `QS_KDE_WAYLAND_RIG_TESTS` gate and the sanctioned
+   `run_isolated_dbus_session`/`isolated_probe_env` outer launch during the
+   a.b-0.02v Wave 2 integration on `integration/ab-002`). Both runtime
    rigs skip when the locally built plugin predates the protocol token.
 
 **Still deferred (unchanged):** `Properties.Set current` desktop switch and

@@ -23,16 +23,19 @@ Assertions are absolute bounds plus a strict relative improvement between
 the phases; the raw counts are printed as FREQ-REPORT lines.
 
 SAFE: private XDG_RUNTIME_DIR/XDG_CONFIG_HOME/HOME, own session bus (started
-by the outer dbus-run-session), own kwin_wayland. The live Plasma session is
-never visible to any child: qs_test_env strips session coordinates, the
-inner rig refuses to run unless it can prove DBUS_SESSION_BUS_ADDRESS is
-the private dbus-run-session bus (not the recorded live address), kwin and
-the probes run in their own process groups (killpg cleanup), and the whole
-rig is OPT-IN: it only runs with QS_KDE_BRIDGE_FREQ_TESTS=1. Also skipped
-when kwin_wayland, quickshell, dbus-run-session, qdbus6, kdotool or a
-current-protocol built bridge plugin is missing.
+by the outer run_isolated_dbus_session over the restricted --config-file=
+config), own kwin_wayland. The live Plasma session is never visible to any
+child: qs_test_env strips session coordinates, the inner rig refuses to run
+unless it can prove DBUS_SESSION_BUS_ADDRESS is the private dbus-run-session
+bus (not the recorded live address), kwin and the probes run in their own
+process groups (killpg cleanup), and the whole rig is OPT-IN through the
+central safe-by-default rig gate: it only runs with
+QS_KDE_WAYLAND_RIG_TESTS=1 (unified during a.b-0.02v Wave 2 integration;
+the source branch used a provisional QS_KDE_BRIDGE_FREQ_TESTS name). Also
+skipped when kwin_wayland, quickshell, dbus-run-session, qdbus6, kdotool or
+a current-protocol built bridge plugin is missing.
 
-Run with: QS_KDE_BRIDGE_FREQ_TESTS=1 python3 -m unittest tests.test_kwin_call_frequency
+Run with: QS_KDE_WAYLAND_RIG_TESTS=1 python3 -m unittest tests.test_kwin_call_frequency
 """
 import os
 import shutil
@@ -48,7 +51,13 @@ BRIDGE_DIR = os.path.join(REPO, "services/kwin", "bridge")
 SECONDS = 11
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qs_test_env import isolated_probe_env, isolated_probe_workspace, write_probe  # noqa: E402
+from qs_test_env import (  # noqa: E402
+    isolated_probe_env,
+    isolated_probe_workspace,
+    require_wayland_rig_tests,
+    run_isolated_dbus_session,
+    write_probe,
+)
 
 PROBE_QML = """import QtQuick
 import Quickshell
@@ -261,34 +270,49 @@ def run_inner(testroot):
         kwin.wait(timeout=15)
 
 
+def bridge_binaries_are_current(bridge_dir):
+    """True when the locally built bridge implements the current script
+    protocol. KWinEventBridge::ensureScriptFile() substitutes the
+    __PLUGIN_PROTOCOL__ token; as a QStringLiteral it is stored UTF-16LE
+    in .rodata (never plain ASCII), and it lives only in the backing
+    library libkwineventbridge.so — the thin QML plugin module never
+    contains it. Both binaries must exist; the token must appear in at
+    least one of them, else the build predates the protocol-2 extension.
+    """
+    token = b"__PLUGIN_PROTOCOL__"
+    token_utf16 = "__PLUGIN_PROTOCOL__".encode("utf-16-le")
+    for name in ("libkwineventbridgeplugin.so", "libkwineventbridge.so"):
+        path = os.path.join(bridge_dir, name)
+        if not os.path.exists(path):
+            return False
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if token in data or token_utf16 in data:
+            return True
+    return False
+
+
 class TestKWinCallFrequency(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Opt-in: this rig spawns a throwaway kwin_wayland and quickshell.
-        # It is safe (private bus/runtime/home, process-group cleanup, live
-        # session unreachable) but heavy and not part of the default suite;
-        # request it explicitly, like the live-session tests.
-        if os.environ.get("QS_KDE_BRIDGE_FREQ_TESTS") != "1":
-            raise unittest.SkipTest(
-                "opt-in only: run with QS_KDE_BRIDGE_FREQ_TESTS=1 "
-                "(spawns kwin_wayland + quickshell on a private bus)")
+        # Opt-in through the central safe-by-default rig gate: this rig
+        # spawns a throwaway kwin_wayland and quickshell. It is safe
+        # (private bus/runtime/home, process-group cleanup, live session
+        # unreachable) but heavy and not part of the default suite.
+        require_wayland_rig_tests(
+            "KWin helper-call frequency rig (spawns kwin_wayland + "
+            "quickshell on a private bus)")
         missing = [t for t in ("kwin_wayland", "dbus-run-session", "qdbus6",
                                "kdotool", "quickshell")
                    if shutil.which(t) is None]
-        for f in ("libkwineventbridgeplugin.so", "libkwineventbridge.so"):
-            path = os.path.join(BRIDGE_DIR, f)
-            if not os.path.exists(path):
-                missing.append("services/kwin/bridge/" + f
-                               + " (see README build steps)")
-                continue
-            # The plugin must implement the CURRENT script protocol: a
-            # plugin built before the __PLUGIN_PROTOCOL__ token existed
-            # silently disables the extended records the bridge phase
-            # asserts on. Rebuild services/kwin/bridge before running this.
-            with open(path, "rb") as fh:
-                if b"__PLUGIN_PROTOCOL__" not in fh.read():
-                    missing.append(f + " (stale build: predates protocol "
-                                   "token; rebuild services/kwin/bridge)")
+        # The plugin must implement the CURRENT script protocol: a build
+        # from before the __PLUGIN_PROTOCOL__ token existed silently
+        # disables the extended records the bridge phase asserts on.
+        # Rebuild services/kwin/bridge before running this.
+        if not bridge_binaries_are_current(BRIDGE_DIR):
+            missing.append("stale or missing bridge build: predates the "
+                           "protocol token (see README build steps; rebuild "
+                           "services/kwin/bridge)")
         if missing:
             raise unittest.SkipTest("missing required tools: " + ", ".join(missing))
         cls.testroot = tempfile.mkdtemp(prefix="qs-freq-")
@@ -299,17 +323,24 @@ class TestKWinCallFrequency(unittest.TestCase):
             shutil.rmtree(cls.testroot, ignore_errors=True)
 
     def test_call_frequency_fallback_vs_bridge(self):
-        env = dict(os.environ)
-        env.pop("JOURNAL_STREAM", None)
-        env.pop("INVOCATION_ID", None)
         # Record the pre-wrapper (possibly live) bus address so the inner
         # rig can prove it ended up on the private dbus-run-session bus
-        # instead of the developer's session (see run_inner).
-        env["QS_FREQ_LIVE_DBUS"] = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
-        proc = subprocess.run(
-            ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__),
+        # instead of the developer's session (see run_inner). This must
+        # happen BEFORE isolated_probe_env() strips the live coordinates.
+        live_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+        # Central isolation entry point (tests/qs_test_env.py): sanitized
+        # environment over the restricted --config-file= session bus (zero
+        # activatable host services), fail-closed preflight and process-group
+        # cleanup — never a bare dbus-run-session inheriting this env.
+        env = isolated_probe_env(self.testroot)
+        env["QS_FREQ_LIVE_DBUS"] = live_bus
+        proc = run_isolated_dbus_session(
+            [sys.executable, os.path.abspath(__file__),
              "--inner", self.testroot],
-            env=env, capture_output=True, text=True, timeout=240)
+            env=env,
+            timeout=240,
+            cwd=REPO,
+        )
         out = proc.stdout + proc.stderr
         self.assertIn("FREQ-PASS", out,
                       "frequency E2E failed (rc=%d):\n%s" % (proc.returncode, out[-4000:]))

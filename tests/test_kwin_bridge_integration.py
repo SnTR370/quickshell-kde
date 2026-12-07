@@ -370,6 +370,28 @@ def run_inner(testroot):
                 fh.close()
 
 
+def bridge_binaries_are_current(bridge_dir):
+    """True when the locally built bridge implements the current script
+    protocol. KWinEventBridge::ensureScriptFile() substitutes the
+    __PLUGIN_PROTOCOL__ token; as a QStringLiteral it is stored UTF-16LE
+    in .rodata (never plain ASCII), and it lives only in the backing
+    library libkwineventbridge.so — the thin QML plugin module never
+    contains it. Both binaries must exist; the token must appear in at
+    least one of them, else the build predates the protocol-2 extension.
+    """
+    token = b"__PLUGIN_PROTOCOL__"
+    token_utf16 = "__PLUGIN_PROTOCOL__".encode("utf-16-le")
+    for name in ("libkwineventbridgeplugin.so", "libkwineventbridge.so"):
+        path = os.path.join(bridge_dir, name)
+        if not os.path.exists(path):
+            return False
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if token in data or token_utf16 in data:
+            return True
+    return False
+
+
 class TestKWinBridgeIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -382,17 +404,13 @@ class TestKWinBridgeIntegration(unittest.TestCase):
             path = os.path.join(BRIDGE_DIR, f)
             if not os.path.exists(path):
                 missing.append("services/kwin/bridge/" + f)
-                continue
-            if f.endswith(".so"):
-                # The plugin must implement the CURRENT script protocol: a
-                # plugin built before the __PLUGIN_PROTOCOL__ token existed
-                # disables the extended active/output records (and rejects
-                # their types), which this test asserts on. Rebuild
-                # services/kwin/bridge before running it.
-                with open(path, "rb") as fh:
-                    if b"__PLUGIN_PROTOCOL__" not in fh.read():
-                        missing.append(f + " (stale build: predates protocol "
-                                       "token; rebuild services/kwin/bridge)")
+        # The plugin must implement the CURRENT script protocol: a build
+        # from before the __PLUGIN_PROTOCOL__ token existed disables the
+        # extended active/output records (and rejects their types), which
+        # this test asserts on. Rebuild services/kwin/bridge before it.
+        if not bridge_binaries_are_current(BRIDGE_DIR):
+            missing.append("stale bridge build: predates the protocol token; "
+                           "rebuild services/kwin/bridge")
         if missing:
             raise unittest.SkipTest("missing required tools: " + ", ".join(missing))
         cls.testroot = tempfile.mkdtemp(prefix="qs-bridge-e2e-")

@@ -452,19 +452,72 @@ class TestFrequencyRigSafety(unittest.TestCase):
     """The 9ccff59 frequency rig must be opt-in and isolation-clean."""
 
     def test_opt_in_gate_present(self):
+        # Unified with the central safe-by-default rig gate during the
+        # a.b-0.02v Wave 2 integration: the rig must gate on
+        # require_wayland_rig_tests (QS_KDE_WAYLAND_RIG_TESTS), and no code
+        # may read the provisional QS_KDE_BRIDGE_FREQ_TESTS gate anymore
+        # (docstring provenance mentions are fine).
         with open(FREQ_PY) as f:
             src = f.read()
-        self.assertIn('os.environ.get("QS_KDE_BRIDGE_FREQ_TESTS") != "1"',
-                      src)
+        self.assertIn("require_wayland_rig_tests(", src)
+        self.assertNotIn('os.environ.get("QS_KDE_BRIDGE_FREQ_TESTS")', src)
+
+    def test_outer_launch_uses_restricted_dbus_session(self):
+        # Isolation contract R5: the outer rig launch must route through the
+        # sanctioned harness (restricted --config-file= bus, preflight,
+        # process-group cleanup), never a bare dbus-run-session.
+        with open(FREQ_PY) as f:
+            src = f.read()
+        self.assertIn("run_isolated_dbus_session(", src)
+        self.assertIn("isolated_probe_env(", src)
+        self.assertNotIn('["dbus-run-session", "--"', src)
 
     def test_stale_plugin_detection_present(self):
         # Both runtime rigs skip (instead of failing) when the locally built
-        # plugin predates the protocol token.
+        # plugin predates the protocol token. The token is a QStringLiteral
+        # (UTF-16LE in .rodata) living in the backing library, so the check
+        # must scan both encodings across both binaries (the original
+        # ASCII-only per-file check never matched a real protocol-2 build).
         for path in (FREQ_PY, INTEGRATION_PY):
             with open(path) as f:
                 src = f.read()
-            self.assertIn('b"__PLUGIN_PROTOCOL__" not in fh.read()', src,
+            self.assertIn("def bridge_binaries_are_current(", src,
                           path + " must detect stale plugin builds")
+            self.assertIn('encode("utf-16-le")', src,
+                          path + " must match the QStringLiteral encoding")
+            self.assertNotIn('b"__PLUGIN_PROTOCOL__" not in fh.read()', src,
+                             path + " still uses the broken ASCII-only check")
+
+    def test_bridge_binaries_are_current_logic(self):
+        # Pure check over synthetic binaries: the staleness helper must
+        # require BOTH .so files and accept the protocol token in either
+        # ASCII or UTF-16LE form (real builds store the QStringLiteral as
+        # UTF-16LE, and only in the backing library).
+        import importlib
+        import sys as _sys
+        _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        freq = importlib.import_module("test_kwin_call_frequency")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(freq.bridge_binaries_are_current(tmp),
+                             "missing binaries must count as not current")
+            plug = os.path.join(tmp, "libkwineventbridgeplugin.so")
+            back = os.path.join(tmp, "libkwineventbridge.so")
+            with open(plug, "wb") as fh:
+                fh.write(b"thin qml plugin glue, no token")
+            self.assertFalse(freq.bridge_binaries_are_current(tmp),
+                             "missing backing library must count as not current")
+            with open(back, "wb") as fh:
+                fh.write(b"legacy build without the protocol token")
+            self.assertFalse(freq.bridge_binaries_are_current(tmp),
+                             "token-less build is stale")
+            with open(back, "wb") as fh:
+                fh.write("x__PLUGIN_PROTOCOL__y".encode("utf-16-le"))
+            self.assertTrue(freq.bridge_binaries_are_current(tmp),
+                            "UTF-16LE token in the backing library is current")
+            with open(back, "wb") as fh:
+                fh.write(b"x__PLUGIN_PROTOCOL__y")
+            self.assertTrue(freq.bridge_binaries_are_current(tmp),
+                            "ASCII token is also accepted")
 
 
 if __name__ == "__main__":

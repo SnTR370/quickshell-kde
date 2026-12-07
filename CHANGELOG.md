@@ -42,6 +42,36 @@ integration candidate itself was verified with the safe-by-default
 static allowlist only (runtime opt-ins never enabled); runtime
 re-verification is deferred to manual daily-drive testing.
 
+### KWin event-driven optimization (Wave 2)
+
+- Event-driven activation polling (9ccff59): the resident KWin bridge
+  script forwards `windowActivated` as `active` records; the 1 Hz
+  kdotool active-window and window-scan polls demote to the 5 s safety
+  net only once the event path is proven end-to-end by record arrival
+  (never by a snapshot claim). Desktop/output reconciliation widens to
+  30 s on proven event paths; the bridge now loads for every live KWin
+  session (decoupled from the Intellihide setting).
+- Protocol gating and capability invalidation (8d54a59): explicit
+  plugin protocol capability (`__PLUGIN_PROTOCOL__`, protocol 2) gates
+  all extended records; sequence reset on generation restart; desync or
+  bridge drop unproves every event-derived capability and keeps early
+  activations pending for scanner reconciliation; the template uses
+  only the real `Workspace::activeOutputChanged` signal.
+- Frequency-rig and integration-rig runtime gates unified with the
+  central `QS_KDE_WAYLAND_RIG_TESTS` opt-in; the frequency rig's outer
+  launch now routes through the restricted `--config-file=` session bus
+  (isolation contract R5).
+- Fixed the bridge staleness detection: the `__PLUGIN_PROTOCOL__`
+  token is a QStringLiteral stored UTF-16LE in the backing library
+  (never ASCII in the thin plugin module), so the original check
+  reported every current build as stale. The native plugin was rebuilt
+  from the integrated source (`services/kwin/bridge/`
+  `libkwineventbridgeplugin.so` + `libkwineventbridge.so`); protocol-2
+  token and template verified against the fresh binaries.
+- Runtime frequency measurements and the nested-KWin E2E remain
+  deferred (opt-in rigs, never run during integration); see
+  `docs/development/KWIN_EVENT_DRIVEN_2026-12-06.md`.
+
 ### Known limitations
 
 - Visual confirmation of the rounded floating corners on real hardware

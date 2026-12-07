@@ -521,6 +521,7 @@ class TestDiscoveryAndLegacyRigSafety(unittest.TestCase):
         ("test_json_store", "TestJsonStoreRuntime", None),
         ("test_layout_presets", "TestPresetRuntimeE2E", None),
         ("test_kwin_bridge_integration", "TestKWinBridgeIntegration", None),
+        ("test_kwin_call_frequency", "TestKWinCallFrequency", None),
         ("test_dock_meta_shortcuts", "TestKWinRigIntegration", None),
         ("test_bridge_fallback", "TestBridgePluginFallback", "test_01_missing_plugin_degrades_to_loader_error"),
         ("test_bridge_fallback", "TestBridgePluginFallback", "test_02_incompatible_plugin_degrades_to_loader_error"),
