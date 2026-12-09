@@ -2,49 +2,88 @@
 
 Origin
 ======
-These tests are the hardened, maintainable form of the independent
-adversarial audit performed against ``feat/arena-installer`` v0.2 at
-763c62e (worktree ``~/Projects/quickshell-kde-arena-adversarial-tests``).
-Each defect reproduced during the audit is encoded here as a test that
-asserts the CORRECT expected behavior — the test FAILS against the
-vulnerable implementation and documents the bug. A passing run of the
-expected-failure list means the implementation agent has fixed it.
+These tests are the hardened form of the independent adversarial audit
+against ``feat/arena-installer`` v0.2 at 763c62e, revised per the
+test-correctness review of commit 7d49938. Each confirmed defect is
+encoded as a test that asserts the CORRECT expected behavior — the test
+FAILS against the vulnerable implementation and documents the bug.
 
-Do NOT "fix" these tests by asserting the buggy behavior, and do not add
-``@unittest.expectedFailure``: a test that is green while the bug is
-present hides the regression (audit rule: evidence over claims).
+Correctness contract encoded here (audit review items 1-6)
+==========================================================
+* The DURABLE commit boundary is manifest persistence (save_manifest):
+  a crash BEFORE it must converge recovery back to the previously
+  committed generation; a crash AFTER it must honor the newly committed
+  generation. Recovery never invents a third state.
+* Committed release identity is verified by payload content hashes
+  (everything except the timestamp-bearing release marker) plus the
+  marker's claimed version — before interruption, after repair, and
+  across rollback.
+* Tests never require the implementation to keep any particular
+  intermediate state, directory layout, or pre-commit write ordering
+  (e.g. WHEN the autostart file is written is an implementation
+  detail; what survives uninstall/repair is the contract).
+* Every SIGKILL injection is proven to have reached its intended
+  boundary via the driver's pre-kill stamp file; a missed injection
+  fails the test explicitly.
 
 Expected failures against 763c62e (confirmed defects, release-blocking
-per maintainer):
-  1. TestSameVersionInterruption.test_repair_reclaims_stale_trash_orphan
-  2. TestSameVersionInterruption.test_doctor_not_clean_about_trash_orphan
-  3. TestSameVersionInterruption.test_uninstall_reclaims_crash_trash_orphan
-  4. TestAutostartIntent.test_interrupted_update_leaves_no_orphan_autostart
-  5. TestAutostartIntent.test_interrupted_install_leaves_no_orphan_autostart
-  6. TestAutostartIntent.test_interrupted_deactivate_stays_off_after_repair
-  7. TestLauncherIsolation.test_launcher_kill_is_instance_scoped
-  8. TestBridgeDiagnostics.test_doctor_caveats_unverified_bridge_pair
+per maintainer) — each row also states what the failure establishes:
+  1. TestSameVersionInterruption.test_recovery_before_manifest_save_
+     restores_committed_generation
+     -> repair today adopts the UNCOMMITTED replacement and leaks the
+        committed generation into .trash; recovery must follow the
+        durable boundary (manifest), not the pointer swap.
+  2. TestSameVersionInterruption.test_recovery_after_manifest_persist_
+     honors_commit_and_reclaims_debris
+     -> after a committed transaction a superseded same-version tree
+        survives in .trash forever; repair neither reclaims nor flags
+        it, while the committed replacement is (correctly) active.
+  3. TestSameVersionInterruption.test_doctor_surfaces_uncommitted_divergence
+     -> doctor reports an installation as fully healthy while disk and
+        manifest disagree about which same-version generation is
+        committed (false green).
+  4. TestSameVersionInterruption.test_uninstall_reclaims_crash_trash_orphan
+     -> installer-owned debris from its own crashed transaction
+        survives uninstall; reclaim must be marker-scoped (foreign
+        files still preserved).
+  5. TestAutostartIntent.test_interrupted_install_leaves_no_tagged_autostart
+  6. TestAutostartIntent.test_interrupted_update_leaves_no_tagged_autostart
+     -> an installer-tagged autostart file written pre-commit but never
+        persisted in the manifest survives uninstall forever (the test
+        is order-agnostic: a fix that defers autostart writes past the
+        commit boundary passes vacuously-clean, which is correct).
+  7. TestAutostartIntent.test_interrupted_deactivate_converges_to_disabled
+     -> a crash inside deactivate plus repair RESURRECTS autostart the
+        user had just disabled; user intent must converge, not revert.
+  8. TestLauncherIsolation.test_launcher_kill_is_instance_scoped
+     -> the generated launcher's `kill` is a bare global kill whose
+        blast radius is every shell-host instance of the user session.
+  9. TestBridgeDiagnostics.test_doctor_caveats_unverified_bridge_pair
+     -> doctor claims bridge health from artifact existence + ELF
+        magic alone; an unloadable pair is reported as [ok].
 
-Everything else in this file passes on 763c62e and guards contract
-behavior the audit verified (crash-boundary integrity, recovery from
-.trash when the target is missing, archive/ownership/boundary hardening,
-byte-for-byte configuration preservation). The one offscreen native-bridge
-load test is opt-in gated (``QS_KDE_OFFSCREEN_TESTS=1``) like the rest of
-the repository's runtime probes.
+Everything else passes on 763c62e and guards contract behavior the
+audit verified (crash-boundary convergence, .trash restore when the
+target is missing — protected against over-eager cleanup fixes by
+content-hash identity, archive/ownership/boundary hardening,
+byte-for-byte configuration preservation). The one offscreen native-
+bridge load test is opt-in gated (QS_KDE_OFFSCREEN_TESTS=1) and must
+not be enabled without maintainer authorization.
 
 Safety contract
 ===============
-Every test runs the real installer CLI as a subprocess under a disposable
-temporary HOME / XDG_DATA_HOME / XDG_CONFIG_HOME (with spaces in every
-path). Crashes are injected by the companion driver, which SIGKILLs only
-its own process. The host HOME, Plasma session, and any real
-compositor process are never touched: the launcher tests execute a
-recorded-argv stub binary found earlier on PATH, so no real host process
-is ever launched or signalled.
+Every test runs the real installer CLI as a subprocess under a
+disposable temporary HOME / XDG_DATA_HOME / XDG_CONFIG_HOME (spaces in
+every path). Crashes are injected by the companion driver, which
+SIGKILLs only its own process and stamps its boundary. The host HOME,
+Plasma session, and any real compositor process are never touched:
+launcher tests execute a recorded-argv stub binary found earlier on
+PATH, so no real host process is ever started or signalled.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -74,6 +113,7 @@ CRASH_DRIVER = os.path.join(TESTS_DIR, "arena_crash_driver.py")
 # scope analysis stays meaningful.
 QS_STUB = "quickshell"
 
+RELEASE_MARKER = ".quickshell-kde-release"
 BRIDGE_REL_DIR = os.path.join("services", "kwin", "bridge")
 BRIDGE_PLUGIN_SO = "libkwineventbridgeplugin.so"
 BRIDGE_LIBRARY_SO = "libkwineventbridge.so"
@@ -82,14 +122,24 @@ CONFIG_SENTINEL = '{"sentinel": "byte-for-byte-protected"}'
 
 
 class AdversarialHarness(InstallerHarness):
-    """Shared helpers: crash injection, content identity, sentinels."""
+    """Shared helpers: proven crash injection, content identity, sentinels."""
+
+    # -- crash injection with injection proof -------------------------------
 
     def crash(self, killpoint, *args, path=None):
-        """Run the installer under the SIGKILL injector; assert it died
-        from SIGKILL (a clean exit would mean the injector missed)."""
+        """Run the installer under the SIGKILL injector.
+
+        Fails explicitly unless ALL of:
+          a) the process died by SIGKILL (rc == -9);
+          b) the driver's stamp file proves the boundary predicate for
+             THIS killpoint actually fired (a missed or misplaced
+             injection cannot silently produce a green test)."""
+        stamp = os.path.join(self._tmp_parent, "crash-stamp")
+        env = self.env(path)
+        env["ARENA_CRASH_STAMP"] = stamp
         proc = subprocess.run(
             [sys.executable, CRASH_DRIVER, INSTALLER, killpoint, *args],
-            env=self.env(path),
+            env=env,
             capture_output=True,
             text=True,
             timeout=90,
@@ -99,7 +149,65 @@ class AdversarialHarness(InstallerHarness):
             f"expected SIGKILL at {killpoint}, got rc={proc.returncode}\n"
             f"stdout: {proc.stdout}\nstderr: {proc.stderr}",
         )
+        self.assertTrue(
+            os.path.isfile(stamp),
+            f"injection UNPROVEN: the driver never reached {killpoint!r} "
+            f"(no stamp written); installer likely finished or died elsewhere\n"
+            f"stdout: {proc.stdout}",
+        )
+        with open(stamp) as fh:
+            fired = fh.read().strip()
+        self.assertEqual(fired, f"fired:{killpoint}",
+                         f"injection landed at the wrong boundary: {fired!r}")
+        os.unlink(stamp)
         return proc
+
+    # -- committed generation identity ---------------------------------------
+
+    def tree_hash(self, directory):
+        """Deterministic payload hash of a release tree: every regular
+        file's relpath+content, sorted. The release marker is excluded
+        from the payload digest (it embeds a per-install timestamp) but
+        its claimed version is checked separately via marker_version()."""
+        digest = hashlib.sha256()
+        entries = []
+        for root, dirs, names in os.walk(directory):
+            dirs.sort()
+            for name in sorted(names):
+                full = os.path.join(root, name)
+                rel = os.path.relpath(full, directory)
+                if rel == RELEASE_MARKER:
+                    continue
+                with open(full, "rb") as fh:
+                    entries.append((rel, fh.read()))
+        for rel, data in sorted(entries):
+            digest.update(rel.encode())
+            digest.update(b"\0")
+            digest.update(hashlib.sha256(data).digest())
+        return digest.hexdigest()
+
+    def marker_version(self, directory):
+        with open(os.path.join(directory, RELEASE_MARKER)) as fh:
+            return json.load(fh).get("version")
+
+    def committed_identity(self):
+        """(tree_hash, marker_version, manifest_fields) of the ACTIVE
+        release plus what the manifest RECORDS about it — the full
+        committed-state fingerprint used across interruption."""
+        self.assertIsNotNone(self.current_target(), "current symlink missing")
+        resolved = os.path.join(self.data_root, self.current_target())
+        manifest = self.manifest()
+        version = os.path.basename(self.current_target())
+        record = manifest.get("releases", {}).get(version, {})
+        return {
+            "hash": self.tree_hash(resolved),
+            "marker_version": self.marker_version(resolved),
+            "manifest_current": manifest.get("current"),
+            "manifest_files": record.get("files"),
+            "disk_top_level_entries": sorted(os.listdir(resolved)),
+        }
+
+    # -- sentinels -----------------------------------------------------------
 
     def write_config_sentinel(self):
         os.makedirs(self.user_config_dir, exist_ok=True)
@@ -113,11 +221,7 @@ class AdversarialHarness(InstallerHarness):
             self.assertEqual(fh.read(), CONFIG_SENTINEL,
                              "user configuration was modified")
 
-    def current_content_marker(self):
-        """Marker string baked into the ACTIVE release's shell.qml."""
-        resolved = os.path.join(self.data_root, self.current_target())
-        with open(os.path.join(resolved, "shell.qml")) as fh:
-            return fh.read().strip()
+    # -- .trash forensics ------------------------------------------------------
 
     def trash_entries_with_valid_marker(self, version):
         """Trees in .trash that carry a valid marker claiming `version`."""
@@ -125,12 +229,11 @@ class AdversarialHarness(InstallerHarness):
         found = []
         if not os.path.isdir(trash):
             return found
-        marker_name = ".quickshell-kde-release"
         for name in sorted(os.listdir(trash)):
             candidate = os.path.join(trash, name)
             if os.path.islink(candidate) or not os.path.isdir(candidate):
                 continue
-            marker = os.path.join(candidate, marker_name)
+            marker = os.path.join(candidate, RELEASE_MARKER)
             try:
                 with open(marker) as fh:
                     data = json.load(fh)
@@ -156,77 +259,202 @@ class AdversarialHarness(InstallerHarness):
 
 
 # ---------------------------------------------------------------------------
-# Confirmed defect 1+2: same-version interrupted replacement is ambiguous
-# and leaks the superseded tree in .trash forever.
+# Confirmed defects: same-version interrupted replacement.
+# Recovery must follow the DURABLE commit boundary (manifest persistence),
+# verified by committed-generation content hashes — never by the
+# vulnerable implementation's intermediate directory layout.
 # ---------------------------------------------------------------------------
 
 
 class TestSameVersionInterruption(AdversarialHarness):
-    """SIGKILL a same-version reinstall between the tree replacement and
-    the manifest persistence, then require the installation to converge
-    to a single unambiguous committed state."""
 
     def setUp(self):
         super().setUp()
         self.sentinel = self.write_config_sentinel()
         self.install(version="v1")
-        # Reinstall v1 with different content, killed after the replacement
-        # tree landed but before the manifest was persisted.
-        src_b = self.make_source("replacement-generation")
-        self.crash("before-manifest-save", "install", src_b, "--version", "v1")
+        # Fingerprint the ORIGINAL committed generation (genA) before any
+        # interruption: this identity must be recoverable across every
+        # pre-commit crash window and across rollback.
+        self.gen_a_hash = self.tree_hash(self.release("v1"))
+        self.assertEqual(self.marker_version(self.release("v1")), "v1")
 
-    def test_crash_left_replacement_active_and_old_tree_in_trash(self):
-        """Sanity precondition for the defect tests below (audit B3/B4):
-        the replacement IS active and the superseded tree sits in .trash."""
-        self.assertEqual(self.current_content_marker(),
-                         "// shell replacement-generation")
-        self.assertTrue(self.trash_entries_with_valid_marker("v1"),
-                        "audit precondition: superseded v1 in .trash")
-        self.assert_config_intact(self.sentinel)
+    # -- guards (green on 763c62e): durable-boundary identity -----------------
 
-    def test_repair_reclaims_stale_trash_orphan(self):
-        """DEFECT TEST (expected FAIL on 763c62e).
+    def test_committed_identity_survives_update_and_rollback(self):
+        """GUARD: rollback restores the EXACT committed generation —
+        payload hash and marker version byte-identical to what was
+        committed before the update."""
+        self.install(version="v2", source=self.make_source("genB"))
+        gen_b_hash = self.tree_hash(self.release("v2"))
+        self.assertNotEqual(gen_b_hash, self.gen_a_hash,
+                            "fixture must actually differ between generations")
+        self.run_installer("rollback")
+        identity = self.committed_identity()
+        self.assertEqual(identity["hash"], self.gen_a_hash,
+                         "rollback did not restore the committed generation content")
+        self.assertEqual(identity["marker_version"], "v1")
+        self.assertEqual(identity["manifest_current"], "v1")
 
-        After repair, no marker-valid superseded copy of the ACTIVE
-        version may survive anywhere: the installation must not hold two
-        trees claiming the same committed release id. cmd_repair today
-        checks .trash only when releases/<current> is MISSING, so this
-        orphan is never reclaimed by any installer command.
+    def test_crash_boundaries_converge_to_runnable_consistent_state(self):
+        """GUARD: SIGKILL at each durable-boundary window must always
+        converge — after repair — to a runnable release, executable
+        tagged launcher, doctor rc 0, and intact user config. The test
+        asserts NO intermediate layout: it never inspects .trash or the
+        staging dir here, only post-repair convergence."""
+        for killpoint in (
+            "before-staging-rename",
+            "after-trash-move",
+            "after-symlink-swap",
+            "before-manifest-save",
+            "after-manifest-persist",
+        ):
+            with self.subTest(killpoint=killpoint):
+                self.install(version="w1", source=self.make_source("w1-base"))
+                replacement = self.make_source(f"crash-{killpoint}")
+                self.crash(killpoint, "install", replacement, "--version", "w1")
+                self.assert_config_intact(self.sentinel)
+                repair = self.run_installer("repair")
+                self.assertEqual(repair.returncode, 0,
+                                 repair.stdout + repair.stderr)
+                identity = self.committed_identity()
+                self.assertEqual(identity["marker_version"], "w1")
+                self.assertTrue(
+                    os.path.isfile(os.path.join(
+                        self.data_root, self.current_target(), "shell.qml")),
+                    "current does not resolve to a runnable release",
+                )
+                self.assertTrue(
+                    os.access(self.launcher_path, os.X_OK),
+                    "launcher missing or not executable",
+                )
+                # (The exact-generation identity requirements for the
+                # pre/post manifest-persist windows are the dedicated
+                # defect tests below; this loop only pins convergence to
+                # a runnable, doctor-accepted state at every boundary.)
+                doctor = self.run_installer("doctor")
+                self.assertEqual(doctor.returncode, 0, doctor.stdout)
 
-        Validation target: repair must report and remove (or explicitly
-        refuse with actionable output) the superseded .trash/<v>-* tree.
-        """
+    def test_repair_restores_committed_generation_when_target_missing(self):
+        """GUARD (strengthened): when the crash happens while the OLD
+        committed tree is parked aside and the replacement has NOT
+        landed, repair must restore the COMMITTED generation — proven by
+        exact payload hash, not just 'a v1 exists'. This pins the
+        recovery path a future trash-reclaim fix must not break."""
+        self.install(version="v2", source=self.make_source("genB"))
+        v2_hash = self.tree_hash(self.release("v2"))
+        replacement = self.make_source("genC-not-committed")
+        self.crash("after-trash-move", "install", replacement, "--version", "v2")
         proc = self.run_installer("repair")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        identity = self.committed_identity()
+        self.assertEqual(identity["hash"], v2_hash,
+                         "repair restored something other than the committed "
+                         "generation (or the replacement was wrongly adopted)")
+        self.assertEqual(self.trash_entries_with_valid_marker("v2"), [],
+                         "restore must consume, not duplicate, the parked copy")
+
+    # -- defect tests (RED on 763c62e) ----------------------------------------
+
+    def test_recovery_before_manifest_save_restores_committed_generation(self):
+        """DEFECT TEST (expected FAIL on 763c62e, review items 1+3+4).
+
+        Reinstalling v1 with different content, SIGKILLed BEFORE the
+        durable commit point (save_manifest): the replacement was never
+        committed. Repair must converge back to the ORIGINAL committed
+        generation — same payload hash — and leave no second tree
+        claiming version v1 anywhere. Today repair silently accepts the
+        uncommitted replacement (hash differs from genA) and strands the
+        committed generation in .trash."""
+        replacement = self.make_source("genB-uncommitted")
+        self.crash("before-manifest-save", "install", replacement, "--version", "v1")
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        identity = self.committed_identity()
+        self.assertEqual(
+            identity["hash"], self.gen_a_hash,
+            "recovery adopted the UNCOMMITTED replacement instead of the "
+            "manifest-committed generation (durable boundary violated)",
+        )
+        self.assertEqual(identity["marker_version"], "v1")
         self.assertEqual(
             self.trash_entries_with_valid_marker("v1"), [],
-            "repair left a superseded same-version tree in .trash",
+            "a second tree claiming the committed version survived repair",
+        )
+        recorded = self.manifest()["releases"]["v1"].get("files")
+        if isinstance(recorded, int):
+            self.assertEqual(
+                recorded, len(identity["disk_top_level_entries"]),
+                "manifest record disagrees with the restored tree shape",
+            )
+        self.assert_config_intact(self.sentinel)
+
+    def test_recovery_after_manifest_persist_honors_commit_and_reclaims_debris(self):
+        """DEFECT TEST (expected FAIL on 763c62e, review item 4).
+
+        The mirror window: SIGKILL immediately AFTER save_manifest —
+        the replacement IS committed (manifest persisted), so recovery
+        must HONOR it (not roll it back) while reclaiming the superseded
+        old tree left in .trash by the same transaction. Today repair
+        is a silent no-op and the superseded same-version tree survives
+        indefinitely: the installation holds two trees claiming v1 with
+        only one committed."""
+        replacement = self.make_source("genB-committed")
+        self.crash("after-manifest-persist", "install", replacement, "--version", "v1")
+        committed_hash = self.tree_hash(self.release("v1"))
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        identity = self.committed_identity()
+        # Commit honored: the committed replacement stays active.
+        self.assertEqual(identity["hash"], committed_hash,
+                         "repair must not roll back a committed transaction")
+        # Debris reclaimed: no second v1-claiming tree remains.
+        self.assertEqual(
+            self.trash_entries_with_valid_marker("v1"), [],
+            "superseded generation from the committed transaction was "
+            "neither reclaimed nor survived as an unambiguous state",
+        )
+        doctor = self.run_installer("doctor")
+        self.assertEqual(doctor.returncode, 0, doctor.stdout)
+
+    def test_doctor_surfaces_uncommitted_divergence(self):
+        """DEFECT TEST (expected FAIL on 763c62e, audit P2-1 'false green').
+
+        After a pre-commit crash the disk and the manifest disagree
+        about WHICH same-version generation is committed. doctor must
+        not declare the installation healthy: it must report the
+        divergence (problem or explicit warning) — in ANY wording, and
+        regardless of which directory the implementation uses to stage
+        recovery material."""
+        replacement = self.make_source("genB-uncommitted")
+        self.crash("before-manifest-save", "install", replacement, "--version", "v1")
+        proc = self.run_installer("doctor")
+        output = (proc.stdout + proc.stderr).lower()
+        flagged = (
+            proc.returncode != 0
+            or any(word in output for word in
+                   ("uncommitted", "divergence", "inconsisten", "stale",
+                    "superseded", "orphan", "trash", "torn"))
+        )
+        self.assertTrue(
+            flagged,
+            "doctor declared the installation fully healthy while disk and "
+            f"manifest disagreed on the committed generation:\n{proc.stdout}",
         )
 
-    def test_doctor_not_clean_about_trash_orphan(self):
-        """DEFECT TEST (expected FAIL on 763c62e).
-
-        doctor must not report an installation as healthy while it holds
-        a superseded same-version release tree in .trash. Today doctor
-        exits 0 mentioning nothing about the trash."""
-        proc = self.run_installer("doctor")
-        self.assertIn("trash", proc.stdout.lower(),
-                      "doctor must surface the superseded .trash release")
-
     def test_uninstall_reclaims_crash_trash_orphan(self):
-        """DEFECT TEST (expected FAIL on 763c62e).
+        """DEFECT TEST (expected FAIL on 763c62e, audit B6).
 
-        uninstall removes everything the installer owns; a crash-orphaned
-        superseded release tree is installer debris from a prior release
-        of the same version and must not survive uninstall (audit B6).
-        Foreign files in the data root must STILL be preserved — the
-        reclaim must be marker-scoped, not a blanket rmtree."""
+        uninstall removes everything the installer owns; a superseded
+        release tree its own crashed transaction left in .trash is
+        installer debris and must not survive uninstall. The reclaim
+        must stay marker-scoped: foreign files and user config remain."""
+        replacement = self.make_source("genB-uncommitted")
+        self.crash("before-manifest-save", "install", replacement, "--version", "v1")
         unrelated = os.path.join(self.data_root, "user-notes.txt")
         with open(unrelated, "w") as fh:
             fh.write("keep me")
         proc = self.run_installer("uninstall")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        trash = os.path.join(self.data_root, ".trash")
         leftover = self.trash_entries_with_valid_marker("v1")
         self.assertEqual(
             leftover, [],
@@ -236,67 +464,21 @@ class TestSameVersionInterruption(AdversarialHarness):
                         "unrelated user file in the data root was deleted")
         self.assert_config_intact(self.sentinel)
 
-    def test_repair_restores_old_content_when_target_missing(self):
-        """GUARD (passes on 763c62e): when the crash happens BEFORE the
-        replacement lands (target missing, old tree in .trash), repair
-        must restore the OLD committed content — recovery must not be
-        'cleaned up' by a future orphan-reclaim fix."""
-        self.install(version="v2")  # move off the crashed state cleanly
-        src = self.make_source("v2-refresh")
-        self.crash("after-trash-move", "install", src, "--version", "v2")
-        # current v2 is dangling; the committed v2 tree is in .trash
-        proc = self.run_installer("repair")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        # The COMMITTED content (default fixture), never the crashed
-        # replacement ("v2-refresh") may be activated.
-        self.assertEqual(self.current_content_marker(), "// shell src fixture")
-        self.assertEqual(self.trash_entries_with_valid_marker("v2"), [],
-                         "restore must consume, not duplicate, the trash copy")
-
-    def test_crash_at_every_boundary_keeps_active_release_runnable(self):
-        """GUARD (passes on 763c62e): SIGKILL at each transaction
-        boundary must always leave a resolvable current release with a
-        valid marker, an executable tagged launcher, and intact user
-        config; repair+doctor must converge to a healthy exit code."""
-        for killpoint in (
-            "before-staging-rename",
-            "after-trash-move",
-            "after-symlink-swap",
-            "before-manifest-save",
-            "during-cleanup",
-        ):
-            with self.subTest(killpoint=killpoint):
-                self.install(version="w1")
-                src = self.make_source(f"crash-{killpoint}")
-                self.crash(killpoint, "install", src, "--version", "w1")
-                # Some windows legitimately end pre-repair dangling (the
-                # old tree is in .trash awaiting restore): convergence is
-                # the repair's job, then the state must be fully runnable.
-                self.assert_config_intact(self.sentinel)
-                repair = self.run_installer("repair")
-                self.assertEqual(repair.returncode, 0, repair.stdout + repair.stderr)
-                self.assertIsNotNone(self.current_target())
-                resolved = os.path.join(self.data_root, self.current_target())
-                self.assertTrue(
-                    os.path.isfile(os.path.join(resolved, "shell.qml")),
-                    "current does not resolve to a runnable release",
-                )
-                self.assertTrue(
-                    os.access(self.launcher_path, os.X_OK),
-                    "launcher missing or not executable",
-                )
-                doctor = self.run_installer("doctor")
-                self.assertEqual(doctor.returncode, 0, doctor.stdout)
-
 
 # ---------------------------------------------------------------------------
-# Confirmed defects 4/5/6: autostart intent across interrupted transitions.
+# Confirmed defects: autostart intent across interrupted transitions.
+# Order-agnostic: crash at the durable commit boundary; contract concerns
+# what survives afterwards, never WHEN the file was written.
 # ---------------------------------------------------------------------------
 
 
 class TestAutostartIntent(AdversarialHarness):
-    """The user's autostart decision must survive crashes and must never
-    resurrect or leak files the installer wrote mid-transaction."""
+    """The user's autostart decision must survive crashes and the
+    installer must never leave its own tagged autostart file behind in
+    an unmanifested state. Tests crash at save_manifest entry — the one
+    boundary every implementation must have — so a fix is free to
+    reorder pre-commit side effects (e.g. defer autostart writes past
+    the commit) and pass cleanly instead of breaking the harness."""
 
     def setUp(self):
         super().setUp()
@@ -306,60 +488,73 @@ class TestAutostartIntent(AdversarialHarness):
         self.foreign = os.path.join(self.autostart, "plasma-powerdevil.desktop")
         with open(self.foreign, "w") as fh:
             fh.write("[Desktop Entry]\nName=powerdevil\n")
+        self.sentinel = self.write_config_sentinel()
 
-    def test_interrupted_update_leaves_no_orphan_autostart(self):
+    def _tagged_autostart_present(self):
+        if not os.path.isfile(self.our_autostart):
+            return False
+        with open(self.our_autostart, errors="replace") as fh:
+            return "arena-installer" in fh.read()
+
+    def test_interrupted_install_leaves_no_tagged_autostart(self):
         """DEFECT TEST (expected FAIL on 763c62e, audit B13/B14).
 
-        update --enable-autostart SIGKILLed after the autostart file is
-        written but before commit: the file carries the installer tag but
-        is not in the manifest. uninstall must still reclaim our OWN
-        tagged, unmanifested autostart file (while preserving foreign
-        entries). Today it survives forever."""
+        install --enable-autostart SIGKILLed at the durable commit
+        entry point. Afterwards: uninstall must leave NO installer-
+        tagged autostart file (whether the implementation wrote it
+        pre-commit — then must reclaim the orphan — or defers it past
+        commit — then none exists). Foreign entries and config intact."""
+        self.crash("before-manifest-save", "install", self.source,
+                   "--version", "v1", "--enable-autostart")
+        proc = self.run_installer("uninstall")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(
+            self._tagged_autostart_present(),
+            "installer-tagged autostart entry survived uninstall after an "
+            "interrupted (never-committed) install",
+        )
+        self.assertTrue(os.path.exists(self.foreign),
+                        "foreign autostart entry was deleted")
+        self.assert_config_intact(self.sentinel)
+
+    def test_interrupted_update_leaves_no_tagged_autostart(self):
+        """DEFECT TEST (expected FAIL on 763c62e): same durable-boundary
+        window on the update path."""
         self.install(version="v1")
-        src = self.make_source("v2")
-        self.crash("after-autostart-write", "update", src, "--version", "v2",
-                   "--enable-autostart")
-        # precondition: file exists, old release still active (uncommitted)
-        self.assertTrue(os.path.isfile(self.our_autostart))
-        self.assertEqual(self.current_target(), os.path.join("releases", "v1"))
+        replacement = self.make_source("genB")
+        self.crash("before-manifest-save", "update", replacement,
+                   "--version", "v2", "--enable-autostart")
+        # Whatever the pre-commit ordering, the never-persisted
+        # --enable-autostart request must not materialize as a durable
+        # autostart entry once the user uninstalls.
         proc = self.run_installer("uninstall")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertFalse(os.path.exists(self.our_autostart),
-                         "tagged orphan autostart entry survived uninstall")
+        self.assertFalse(
+            self._tagged_autostart_present(),
+            "installer-tagged autostart entry survived uninstall after an "
+            "interrupted (never-committed) update",
+        )
         self.assertTrue(os.path.exists(self.foreign),
                         "foreign autostart entry was deleted")
 
-    def test_interrupted_install_leaves_no_orphan_autostart(self):
-        """DEFECT TEST (expected FAIL on 763c62e): same leak on the
-        first-install path — uninstall must reclaim the tagged orphan."""
-        src = self.make_source("v1")
-        self.crash("after-autostart-write", "install", src, "--version", "v1",
-                   "--enable-autostart")
-        self.assertTrue(os.path.isfile(self.our_autostart))
-        proc = self.run_installer("uninstall")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertFalse(os.path.exists(self.our_autostart),
-                         "tagged orphan autostart entry survived uninstall")
-        self.assertTrue(os.path.exists(self.foreign),
-                        "foreign autostart entry was deleted")
+    def test_interrupted_deactivate_converges_to_disabled(self):
+        """DEFECT TEST (expected FAIL on 763c62e, review item: repair
+        resurrecting disabled autostart).
 
-    def test_interrupted_deactivate_stays_off_after_repair(self):
-        """DEFECT TEST (expected FAIL on 763c62e).
-
-        deactivate unlinks the autostart file and THEN persists the
-        preference. A crash in that window must not let repair
-        resurrect autostart: the user's last persisted action was
-        'turn it off', and cmd_repair's rewrite rule (manifest says
-        autostart, file missing -> rewrite) must not undo it."""
+        deactivate SIGKILLed at the durable commit entry point, then
+        repair. The user's explicit disable must CONVERGE: after repair
+        there must be no autostart entry the user did not ask for.
+        Today repair rewrites the file because the un-persisted manifest
+        still claims autostart, silently reverting the user's action."""
         self.install(version="v1", extra=("--enable-autostart",))
         self.assertTrue(os.path.isfile(self.our_autostart))
-        self.crash("after-autostart-unlink", "deactivate")
-        self.assertFalse(os.path.exists(self.our_autostart))
+        self.crash("before-manifest-save", "deactivate")
         proc = self.run_installer("repair")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertFalse(
             os.path.exists(self.our_autostart),
-            "repair resurrected autostart that the user had just disabled",
+            "repair resurrected the autostart entry the user had just "
+            "disabled (interrupted deactivate reverted user intent)",
         )
 
     def test_deactivate_activate_roundtrip_guard(self):
@@ -377,7 +572,7 @@ class TestAutostartIntent(AdversarialHarness):
 
 
 # ---------------------------------------------------------------------------
-# Confirmed defect 7: launcher 'kill' subcommand is a global kill.
+# Confirmed defect: launcher 'kill' subcommand is a global kill.
 # ---------------------------------------------------------------------------
 
 
@@ -452,7 +647,7 @@ class TestLauncherIsolation(AdversarialHarness):
 
 
 # ---------------------------------------------------------------------------
-# Confirmed defect 8: doctor overclaims bridge health.
+# Confirmed defect: doctor overclaims bridge health.
 # ---------------------------------------------------------------------------
 
 
@@ -498,11 +693,11 @@ class TestBridgeDiagnostics(AdversarialHarness):
         self.assertNotIn("[ok]      compiled KWin event bridge", proc.stdout)
 
     def test_offscreen_load_check_is_the_real_proof(self):
-        """Gated (QS_KDE_OFFSCREEN_TESTS=1): real build from source must
-        pass the documented offscreen Loader check, and an unrelated ELF
-        in plugin position must NOT report READY. This is the loadability
-        proof doctor defers to; the static suite above pins that doctor
-        says so."""
+        """Gated (QS_KDE_OFFSCREEN_TESTS=1, maintainer authorization
+        required): real build from source must pass the documented
+        offscreen Loader check, and an unrelated ELF in plugin position
+        must NOT report READY. This is the loadability proof doctor
+        defers to; the static suite above pins that doctor says so."""
         require_offscreen_tests("native bridge offscreen load check")
         cmake = shutil.which("cmake")
         compiler = shutil.which("g++") or shutil.which("clang++")

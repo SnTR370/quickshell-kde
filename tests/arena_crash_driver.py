@@ -11,20 +11,34 @@ The driver kills ONLY itself (os.kill(os.getpid(), SIGKILL)); it never
 signals any other process and never touches paths outside the caller-
 supplied temporary HOME environment.
 
-Usage:
-    python3 arena_crash_driver.py <installer.py> <killpoint> <installer argv...>
+Injection proof (audit review item 6): the boundary predicate that
+fires writes a single-line stamp to $ARENA_CRASH_STAMP immediately
+before killing. The completed write lands in the page cache and
+survives the process death, so the test can prove the injector
+reached its INTENDED boundary; a missed injection (installer exited
+normally, or died elsewhere) is detected explicitly by the harness.
 
-Killpoints (all relative to a same-version or new-version install):
-    before-staging-rename   kill before rename(staging -> releases/<v>)
-    after-trash-move        kill right after the old tree lands in .trash
-    after-symlink-swap      kill right after 'current' is atomically replaced
-    before-manifest-save    kill at entry of save_manifest (post-commit)
-    during-cleanup          kill right after save_manifest returns, before
-                            the installer deletes the .trash copy
-    after-autostart-write   kill right after the autostart file lands
-                            (update/install --enable-autostart, pre-commit)
-    after-autostart-unlink  kill right after deactivate unlinks the autostart
-                            file but before the preference is persisted
+Killpoints are expressed ONLY in terms of the documented durable
+commit boundary (save_manifest) and the documented atomic operations
+(staging rename, .trash move, current symlink swap). They deliberately
+do NOT pin incidental write ordering (e.g. when the autostart file is
+written relative to the manifest) so a corrected implementation may
+reorder pre-commit side effects without breaking the harness.
+
+Usage:
+    ARENA_CRASH_STAMP=<path> python3 arena_crash_driver.py \
+        <installer.py> <killpoint> <installer argv...>
+
+Killpoints:
+    before-staging-rename    kill before rename(staging -> releases/<v>)
+    after-trash-move         kill right after the old tree lands in .trash
+    after-symlink-swap       kill right after 'current' is atomically
+                             replaced (the pointer commit point)
+    before-manifest-save     kill at entry of save_manifest (the DURABLE
+                             commit point: the transaction never committed)
+    after-manifest-persist   kill right after save_manifest returned
+                             (the transaction committed; debris from its
+                             cleanup phase must not survive recovery)
 """
 
 import importlib.util
@@ -40,6 +54,7 @@ if len(sys.argv) < 3:
 INSTALLER = sys.argv[1]
 KILLPOINT = sys.argv[2]
 ARGV = sys.argv[3:]
+STAMP = os.environ.get("ARENA_CRASH_STAMP")
 
 spec = importlib.util.spec_from_file_location("arena_installer_under_test", INSTALLER)
 mod = importlib.util.module_from_spec(spec)
@@ -47,25 +62,40 @@ spec.loader.exec_module(mod)
 
 paths = mod.Paths(dict(os.environ))
 
+VALID_KILLPOINTS = {
+    "before-staging-rename",
+    "after-trash-move",
+    "after-symlink-swap",
+    "before-manifest-save",
+    "after-manifest-persist",
+}
+if KILLPOINT not in VALID_KILLPOINTS:
+    print(f"unknown killpoint {KILLPOINT!r}; valid: {sorted(VALID_KILLPOINTS)}",
+          file=sys.stderr)
+    sys.exit(64)
+
 
 def kill():
+    if STAMP:
+        # The write completes before the kill; the data survives our death.
+        fd = os.open(STAMP, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, f"fired:{KILLPOINT}\n".encode())
+        finally:
+            os.close(fd)
     os.kill(os.getpid(), signal.SIGKILL)
 
 
 real_rename = os.rename
 real_replace = os.replace
 real_save = mod.save_manifest
-real_write_autostart = mod.write_autostart
-real_safe_rmfile = mod.safe_rmfile
 
 
 def patched_rename(src, dst, *a, **kw):
     if KILLPOINT == "after-trash-move" and (os.sep + mod.TRASH_DIR + os.sep) in str(dst):
         real_rename(src, dst, *a, **kw)
         kill()
-    if KILLPOINT == "before-staging-rename" and str(src).find(
-        os.sep + mod.STAGING_PREFIX
-    ) != -1:
+    if KILLPOINT == "before-staging-rename" and os.sep + mod.STAGING_PREFIX in str(src):
         kill()
     return real_rename(src, dst, *a, **kw)
 
@@ -81,21 +111,7 @@ def patched_save(p, manifest):
     if KILLPOINT == "before-manifest-save":
         kill()
     result = real_save(p, manifest)
-    if KILLPOINT == "during-cleanup":
-        kill()
-    return result
-
-
-def patched_write_autostart(p):
-    result = real_write_autostart(p)
-    if KILLPOINT == "after-autostart-write":
-        kill()
-    return result
-
-
-def patched_safe_rmfile(path, parent):
-    result = real_safe_rmfile(path, parent)
-    if KILLPOINT == "after-autostart-unlink" and os.path.basename(str(path)) == mod.AUTOSTART_NAME:
+    if KILLPOINT == "after-manifest-persist":
         kill()
     return result
 
@@ -103,7 +119,5 @@ def patched_safe_rmfile(path, parent):
 os.rename = patched_rename
 os.replace = patched_replace
 mod.save_manifest = patched_save
-mod.write_autostart = patched_write_autostart
-mod.safe_rmfile = patched_safe_rmfile
 
 sys.exit(mod.main(ARGV))
