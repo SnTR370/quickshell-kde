@@ -49,7 +49,18 @@ TRASH_DIR = ".trash"
 CURRENT_NAME = "current"
 LAUNCHER_NAME = "quickshell-kde"
 AUTOSTART_NAME = "quickshell-kde.desktop"
+# Ownership tag embedded in generated files. Kept stable across installer
+# releases on purpose: bumping it would make v0.1 launchers look "foreign"
+# to a v0.2 uninstall. Feature/version identity lives in INSTALLER_RELEASE.
 INSTALLER_TAG = "arena-installer-v1"
+INSTALLER_RELEASE = "0.2"
+
+# Documented runtime floor (docs/INSTALLATION.md, README "Get started").
+QUICKSHELL_MIN_VERSION = "0.3.2"
+QT6_MIN_VERSION = "6.6"
+BRIDGE_PLUGIN_SO = "libkwineventbridgeplugin.so"
+BRIDGE_LIBRARY_SO = "libkwineventbridge.so"
+BRIDGE_REL_DIR = os.path.join("services", "kwin", "bridge")
 
 # Directories/files never copied from a source checkout (VCS and
 # developer-session noise; none of them are needed at runtime).
@@ -169,6 +180,7 @@ def new_manifest() -> dict:
         "schema": SCHEMA_VERSION,
         "app": APP_NAME,
         "installer": INSTALLER_TAG,
+        "installer_release": INSTALLER_RELEASE,
         "current": None,
         "previous": None,
         "releases": {},
@@ -227,16 +239,24 @@ def save_manifest(paths: Paths, manifest: dict) -> None:
 class InstallerLock:
     """Exclusive, advisory whole-installation lock (flock)."""
 
-    def __init__(self, paths: Paths):
+    def __init__(self, paths: Paths, create: bool = True):
         self.paths = paths
         self.fd = None
+        self.create = create
 
     def __enter__(self) -> "InstallerLock":
-        try:
-            os.makedirs(self.paths.data_root, exist_ok=True)
-        except OSError as exc:
+        if self.create:
+            try:
+                os.makedirs(self.paths.data_root, exist_ok=True)
+            except OSError as exc:
+                raise InstallerError(
+                    f"cannot create installation root {self.paths.data_root}: {exc}"
+                )
+        elif not os.path.isdir(self.paths.data_root):
+            # Read-only commands must not create state just to take a lock.
             raise InstallerError(
-                f"cannot create installation root {self.paths.data_root}: {exc}"
+                f"no installation found at {self.paths.data_root}; "
+                "run 'install' first."
             )
         try:
             self.fd = os.open(self.paths.lock, os.O_CREAT | os.O_RDWR, 0o600)
@@ -305,6 +325,85 @@ def detect_version(source_dir: str, explicit: "str | None") -> str:
         except (OSError, subprocess.SubprocessError):
             pass
     return time.strftime("v%Y%m%d-%H%M%S")
+
+
+def parse_version_tuple(value: str) -> "tuple":
+    """Extract the first dotted numeric run (``0.3.2``) from a version
+    string. Returns ``()`` when no version is found."""
+    if not value:
+        return ()
+    match = re.search(r"(\d+(?:\.\d+){0,3})", value)
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def version_at_least(found: "tuple", minimum: "tuple") -> bool:
+    if not found or not minimum:
+        return False
+    width = max(len(found), len(minimum))
+    padded_found = found + (0,) * (width - len(found))
+    padded_min = minimum + (0,) * (width - len(minimum))
+    return padded_found >= padded_min
+
+
+def read_release_metadata(source_dir: str) -> dict:
+    """Best-effort structured release metadata from ``release.json``.
+
+    Returns ``{}`` when the file is absent/invalid (version detection then
+    falls back to git describe / timestamp)."""
+    release_json = os.path.join(source_dir, "release.json")
+    if not (os.path.isfile(release_json) and not os.path.islink(release_json)):
+        return {}
+    try:
+        with open(release_json, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def check_compatibility(metadata: dict, source_dir: str) -> dict:
+    """Validate release metadata against this installer.
+
+    Returns ``{"blockers": [...], "warnings": [...]}``. Blockers are known
+    incompatibilities that must be explicitly accepted with
+    ``--allow-incompatible`` (or are fatal, via ``InstallerError``); warnings
+    are unverified/unknown conditions. Optional fields are validated only
+    when present, so existing release files keep working unchanged.
+    """
+    result = {"blockers": [], "warnings": []}
+    required_schema = metadata.get("min_installer_schema")
+    if isinstance(required_schema, int) and required_schema > SCHEMA_VERSION:
+        raise InstallerError(
+            f"release at {source_dir} requires installer schema "
+            f"{required_schema}, but this installer implements schema "
+            f"{SCHEMA_VERSION}. Upgrade the arena installer first."
+        )
+    platforms = metadata.get("platforms")
+    if isinstance(platforms, list) and platforms:
+        lowered = {str(p).lower() for p in platforms}
+        if not ({"linux", "any"} & lowered):
+            raise InstallerError(
+                f"release at {source_dir} targets platforms {platforms!r}, "
+                "which does not include Linux."
+            )
+    quickshell_min = metadata.get("quickshell_min")
+    if isinstance(quickshell_min, str) and quickshell_min:
+        found = detect_tool_version("quickshell", ["--version"])
+        if not found:
+            result["warnings"].append(
+                f"release needs Quickshell {quickshell_min}+ but the "
+                "installed Quickshell version could not be determined"
+            )
+        elif not version_at_least(
+            parse_version_tuple(found), parse_version_tuple(quickshell_min)
+        ):
+            result["blockers"].append(
+                f"release needs Quickshell {quickshell_min}+ but this system "
+                f"has {found}"
+            )
+    return result
 
 
 def scan_source(source_dir: str) -> list:
@@ -430,6 +529,181 @@ def find_shell_root(source_dir: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Optional native KWin event bridge
+# ---------------------------------------------------------------------------
+
+
+def bridge_source_dir(shell_root: str) -> "str | None":
+    candidate = os.path.join(shell_root, BRIDGE_REL_DIR)
+    if os.path.isfile(os.path.join(candidate, "CMakeLists.txt")):
+        return candidate
+    return None
+
+
+def bridge_artifacts_in_dir(directory: str) -> "list":
+    """Return the two bridge `.so` paths when *both* exist in directory."""
+    plugin = os.path.join(directory, BRIDGE_PLUGIN_SO)
+    library = os.path.join(directory, BRIDGE_LIBRARY_SO)
+    if os.path.isfile(plugin) and os.path.isfile(library):
+        return [plugin, library]
+    return []
+
+
+def bridge_artifact_problem(directory: str) -> "str | None":
+    """Return a human-readable problem with a bridge artifact set, or None.
+
+    This is a *static* check: both files present, regular, non-empty and
+    carrying the ELF magic. It deliberately does not claim ABI compatibility
+    — that depends on the running Quickshell's Qt build and is verified by
+    the documented offscreen load check, not by this installer.
+    """
+    present = []
+    for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+        path = os.path.join(directory, name)
+        if os.path.lexists(path):
+            present.append(name)
+    if not present:
+        return None  # no prebuilt set; optional/absent
+    if len(present) != 2:
+        missing = [n for n in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO) if n not in present]
+        return (
+            f"incomplete native bridge artifact set in {directory}: present "
+            f"{present}, missing {missing}. Both .so files are mandatory "
+            "together (RUNPATH=$ORIGIN). Build both or remove the partial set."
+        )
+    for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+        path = os.path.join(directory, name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            return f"{path} is not a regular file; refusing to ship it."
+        try:
+            size = os.path.getsize(path)
+            with open(path, "rb") as fh:
+                magic = fh.read(4)
+        except OSError as exc:
+            return f"cannot read {path}: {exc}"
+        if size == 0:
+            return f"{path} is empty; refusing to ship it."
+        if magic != b"\x7fELF":
+            return (
+                f"{path} is not an ELF shared object (bad magic). Refusing to "
+                "ship a non-loadable bridge artifact."
+            )
+    return None
+
+
+def build_tool_status(env: "dict | None" = None) -> dict:
+    """Whether the bridge toolchain is usable, with per-tool detail."""
+    env = env if env is not None else dict(os.environ)
+    compiler = shutil.which("g++", path=env.get("PATH")) or shutil.which(
+        "c++", path=env.get("PATH")
+    ) or shutil.which("clang++", path=env.get("PATH"))
+    qt_version = detect_tool_version("qmake6", ["-query", "QT_VERSION"], env)
+    if not qt_version:
+        qt_version = detect_tool_version(
+            "qtpaths6", ["--qt-query", "QT_VERSION"], env
+        )
+    return {
+        "cmake": shutil.which("cmake", path=env.get("PATH")),
+        "compiler": compiler,
+        "qt_version": qt_version,
+    }
+
+
+def build_bridge(bridge_dir: str, workdir: str, env: "dict | None" = None) -> list:
+    """Build the optional native bridge into *workdir*.
+
+    Returns ``[(built_artifact_path, rel_path_inside_release), ...]`` for the
+    two mandatory artifacts. The artifacts are built out-of-tree; the caller
+    copies them into the staged release so the source checkout is untouched.
+    Raises ``InstallerError`` with the tail of the build log on failure.
+    """
+    env = env if env is not None else dict(os.environ)
+    status = build_tool_status(env)
+    missing = []
+    if not status["cmake"]:
+        missing.append("cmake")
+    if not status["compiler"]:
+        missing.append("a C++ compiler (g++/c++)")
+    if missing:
+        raise InstallerError(
+            "cannot build the native KWin bridge: missing "
+            + ", ".join(missing)
+            + ". Install cmake and a C++17 compiler, or install without "
+            "--build-bridge to use the snapshot fallback."
+        )
+    build_dir = os.path.join(workdir, "bridge-build")
+    os.makedirs(build_dir, exist_ok=True)
+    jobs = str(max(1, os.cpu_count() or 1))
+    configure = [
+        status["cmake"],
+        "-S",
+        bridge_dir,
+        "-B",
+        build_dir,
+        "-DCMAKE_BUILD_TYPE=Release",
+    ]
+    compile_cmd = [status["cmake"], "--build", build_dir, "--parallel", jobs]
+
+    def _run(cmd):
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=900,
+                env=env,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise InstallerError(f"bridge build failed to start: {exc}")
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-12:]
+            raise InstallerError(
+                "native KWin bridge build failed (exit "
+                f"{proc.returncode}). Last output:\n  " + "\n  ".join(tail)
+            )
+
+    _run(configure)
+    _run(compile_cmd)
+
+    found = {}
+    for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+        direct = os.path.join(build_dir, name)
+        if os.path.isfile(direct):
+            found[name] = direct
+            continue
+        match = None
+        for root, _dirs, names in os.walk(build_dir):
+            if name in names:
+                match = os.path.join(root, name)
+                break
+        if match:
+            found[name] = match
+    absent = [n for n in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO) if n not in found]
+    if absent:
+        raise InstallerError(
+            "bridge build completed but did not produce "
+            + ", ".join(absent)
+            + "; the release would ship an unusable partial artifact set."
+        )
+    for name, path in found.items():
+        try:
+            with open(path, "rb") as fh:
+                magic = fh.read(4)
+            size = os.path.getsize(path)
+        except OSError as exc:
+            raise InstallerError(f"cannot read built artifact {path}: {exc}")
+        if size == 0 or magic != b"\x7fELF":
+            raise InstallerError(
+                f"built artifact {path} is not a valid ELF shared object; "
+                "the build did not produce a loadable bridge."
+            )
+    return [
+        (found[BRIDGE_PLUGIN_SO], os.path.join(BRIDGE_REL_DIR, BRIDGE_PLUGIN_SO)),
+        (found[BRIDGE_LIBRARY_SO], os.path.join(BRIDGE_REL_DIR, BRIDGE_LIBRARY_SO)),
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Release marker / integrity
 # ---------------------------------------------------------------------------
 
@@ -442,6 +716,7 @@ def write_release_marker(release_dir: str, version: str) -> None:
         "version": version,
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "installer": INSTALLER_TAG,
+        "installer_release": INSTALLER_RELEASE,
     }
     with open(marker, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2)
@@ -651,9 +926,16 @@ def clean_stale_staging(paths: Paths) -> list:
     return removed
 
 
-def stage_release(paths: Paths, files: list, version: str) -> str:
+def stage_release(
+    paths: Paths, files: list, version: str, extra_artifacts: "list | None" = None
+) -> str:
     """Copy the scanned source into a fresh staging directory and verify
-    the copy before anything is activated."""
+    the copy before anything is activated.
+
+    *extra_artifacts* are ``(built_path, rel_path)`` pairs produced by the
+    optional bridge build; they are copied alongside the scanned source.
+    """
+    extra_artifacts = extra_artifacts or []
     staging = os.path.join(
         paths.releases_dir, f"{STAGING_PREFIX}{uuid.uuid4().hex[:12]}"
     )
@@ -663,12 +945,17 @@ def stage_release(paths: Paths, files: list, version: str) -> str:
             dest = os.path.join(staging, rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copy2(src, dest)
+        for src, rel in extra_artifacts:
+            dest = os.path.join(staging, rel)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(src, dest)
         write_release_marker(staging, version)
         staged = scan_source(staging)
-        if len(staged) != len(files) + 1:  # +1: the marker we just wrote
+        expected = len(files) + len(extra_artifacts) + 1  # +1: the marker
+        if len(staged) != expected:
             raise InstallerError(
                 "staged tree failed verification: "
-                f"expected {len(files) + 1} files, found {len(staged)}."
+                f"expected {expected} files, found {len(staged)}."
             )
         if not os.path.isfile(os.path.join(staging, "shell.qml")):
             raise InstallerError("staged tree is missing shell.qml.")
@@ -679,10 +966,14 @@ def stage_release(paths: Paths, files: list, version: str) -> str:
     return staging
 
 
-def activate(paths: Paths, manifest: dict, staging: str, version: str) -> None:
+def activate(paths: Paths, manifest: dict, staging: str, version: str) -> "str | None":
     """Atomically activate a staged release. The symlink swap at the end
     is the commit point; anything failing before it rolls the new
-    release back and leaves the previous release untouched."""
+    release back and leaves the previous release untouched.
+
+    Returns the trash path holding a replaced same-version tree (or None).
+    The caller must delete it only *after* the manifest is persisted, so a
+    manifest-write failure can restore the previous same-version content."""
     target = paths.release_path(version)
     trash_target = None
     moved_old = False
@@ -734,8 +1025,28 @@ def activate(paths: Paths, manifest: dict, staging: str, version: str) -> None:
         "files": len(files_count(target)),
     }
     manifest["owned"][target] = {"kind": "release-dir", "version": version}
-    if trash_target:
-        shutil.rmtree(trash_target, ignore_errors=True)
+    return trash_target
+
+
+def _restore_current(paths: Paths, version: "str | None") -> None:
+    """Best-effort restore of the ``current`` symlink to a committed
+    version (or removal when there was no previous installation)."""
+    if version is None:
+        try:
+            if os.path.islink(paths.current):
+                os.unlink(paths.current)
+        except OSError:
+            pass
+        return
+    tmp_link = f"{paths.current}.tmp-{uuid.uuid4().hex[:8]}"
+    try:
+        os.symlink(os.path.join("releases", version), tmp_link)
+        os.replace(tmp_link, paths.current)
+    except OSError:
+        try:
+            os.unlink(tmp_link)
+        except OSError:
+            pass
 
 
 def files_count(release_dir: str) -> list:
@@ -778,15 +1089,84 @@ def cmd_install(args, paths: Paths) -> int:
         version = detect_version(shell_root, args.version)
         files = scan_source(shell_root)
 
+        metadata = read_release_metadata(shell_root)
+        compatibility = check_compatibility(metadata, shell_root)
+        for warning in compatibility["warnings"]:
+            print(f"warning: {warning}")
+        blockers = compatibility["blockers"]
+        if blockers and not args.allow_incompatible:
+            raise InstallerError(
+                "release is incompatible with this system: "
+                + "; ".join(blockers)
+                + ". Re-run with --allow-incompatible only if you accept the "
+                "risk (the previous release stays active until you do)."
+            )
+        if blockers:
+            for blocker in blockers:
+                print(f"warning: accepted incompatibility: {blocker}")
+
+        # Optional native KWin bridge. `--build-bridge` builds it
+        # out-of-tree and ships both artifacts; a source checkout that
+        # already contains both .so files ships them through normal
+        # scanning without this flag.
+        bridge_dir = bridge_source_dir(shell_root)
+        if args.build_bridge and not bridge_dir:
+            raise InstallerError(
+                f"--build-bridge was requested but {shell_root} has no "
+                f"{BRIDGE_REL_DIR}/CMakeLists.txt; this is not a source "
+                "checkout of quickshell-kde."
+            )
+        bridge_prebuilt_dir = os.path.join(shell_root, BRIDGE_REL_DIR)
+        bridge_prebuilt = bool(bridge_dir) and bool(
+            bridge_artifacts_in_dir(bridge_prebuilt_dir)
+        )
+        if bridge_dir and not args.build_bridge:
+            problem = bridge_artifact_problem(bridge_prebuilt_dir)
+            if problem:
+                raise InstallerError(problem)
+        if args.build_bridge:
+            status = build_tool_status()
+            if not status["cmake"] or not status["compiler"]:
+                raise InstallerError(
+                    "cannot build the native KWin bridge: missing "
+                    + ", ".join(
+                        label
+                        for label, ok in (
+                            ("cmake", status["cmake"]),
+                            ("a C++17 compiler", status["compiler"]),
+                        )
+                        if not ok
+                    )
+                    + ". Install the build components or drop --build-bridge "
+                    "to use the snapshot fallback."
+                )
+
         if args.command == "update" and not os.path.exists(paths.manifest):
             raise InstallerError(
                 "update requires an existing installation; "
                 "use 'install' first."
             )
 
+        missing = missing_required_tools()
+        if missing:
+            print(
+                "warning: required runtime tools are missing: "
+                + ", ".join(missing)
+            )
+            print(
+                "         the shell may not start; run 'doctor' for "
+                "actionable install hints."
+            )
+
         print(f"source:      {shell_root}")
         print(f"files:       {len(files)}")
         print(f"version:     {version}")
+        if args.build_bridge:
+            print(f"bridge:      will build from {bridge_dir}")
+        elif bridge_prebuilt:
+            print("bridge:      prebuilt .so present in source; shipping as-is")
+        else:
+            print("bridge:      not built (snapshot fallback; use --build-bridge)")
         print(f"target:      {paths.release_path(version)}")
         print(
             f"autostart:   "
@@ -798,36 +1178,85 @@ def cmd_install(args, paths: Paths) -> int:
             return EXIT_OK
 
         # Phase 2: the transaction, serialized by the installer lock.
-        with InstallerLock(paths):
-            ensure_dirs(paths)
-            manifest = (
-                load_manifest(paths) if os.path.exists(paths.manifest)
-                else new_manifest()
-            )
-            for path in clean_stale_staging(paths):
-                print(f"cleaned interrupted-install leftover: {path}")
+        build_workdir = None
+        try:
+            with InstallerLock(paths):
+                ensure_dirs(paths)
+                manifest = (
+                    load_manifest(paths) if os.path.exists(paths.manifest)
+                    else new_manifest()
+                )
+                for path in clean_stale_staging(paths):
+                    print(f"cleaned interrupted-install leftover: {path}")
 
-            staging = stage_release(paths, files, version)
-            try:
-                # Launcher and autostart are written before the commit
-                # point so a failure here leaves nothing activated.
-                write_launcher(paths)
+                extra_artifacts = []
+                staged_files = files
+                if args.build_bridge:
+                    build_workdir = tempfile.mkdtemp(prefix="qskde-bridge-build-")
+                    print("building native KWin bridge (out-of-tree)…")
+                    extra_artifacts = build_bridge(
+                        bridge_dir, build_workdir
+                    )
+                    replaced = {rel for _src, rel in extra_artifacts}
+                    # Never ship both a stale and a freshly built copy.
+                    staged_files = [
+                        (src, rel) for src, rel in files if rel not in replaced
+                    ]
+
+                staging = stage_release(
+                    paths, staged_files, version, extra_artifacts
+                )
+                old_current = manifest.get("current")
+                target = paths.release_path(version)
+                target_was_owned = target in manifest["owned"]
+                launcher_was_owned = paths.launcher in manifest["owned"]
+                autostart_was_owned = paths.autostart in manifest["owned"]
+                trash_target = None
+                try:
+                    # Launcher and autostart are written before the commit
+                    # point so a failure here leaves nothing activated.
+                    write_launcher(paths)
+                    if args.enable_autostart:
+                        write_autostart(paths)
+                    trash_target = activate(
+                        paths, manifest, staging, version
+                    )
+                except Exception:
+                    shutil.rmtree(staging, ignore_errors=True)
+                    # Roll back files this run created that were not owned
+                    # before (first-install failure must leave no trace).
+                    if not launcher_was_owned:
+                        remove_if_ours(paths.launcher)
+                    if not autostart_was_owned:
+                        remove_if_ours(paths.autostart)
+                    raise
+                manifest["owned"][paths.launcher] = {"kind": "launcher"}
                 if args.enable_autostart:
-                    write_autostart(paths)
-                activate(paths, manifest, staging, version)
-            except Exception:
-                shutil.rmtree(staging, ignore_errors=True)
-                # Roll back files this run created that were not owned
-                # before (first-install failure must leave no trace).
-                if paths.launcher not in manifest["owned"]:
-                    remove_if_ours(paths.launcher)
-                if paths.autostart not in manifest["owned"]:
-                    remove_if_ours(paths.autostart)
-                raise
-            manifest["owned"][paths.launcher] = {"kind": "launcher"}
-            if args.enable_autostart:
-                manifest["owned"][paths.autostart] = {"kind": "autostart"}
-            save_manifest(paths, manifest)
+                    manifest["owned"][paths.autostart] = {"kind": "autostart"}
+                    manifest["autostart"] = True
+                try:
+                    save_manifest(paths, manifest)
+                except Exception:
+                    # The symlink already points at the new release but the
+                    # manifest still records the old state. Restore the
+                    # previous pointer and undo the new tree so disk state
+                    # matches the last committed manifest again.
+                    _restore_current(paths, old_current)
+                    if target_was_owned and trash_target:
+                        shutil.rmtree(target, ignore_errors=True)
+                        os.rename(trash_target, target)
+                    elif not target_was_owned:
+                        shutil.rmtree(target, ignore_errors=True)
+                    if not launcher_was_owned:
+                        remove_if_ours(paths.launcher)
+                    if not autostart_was_owned:
+                        remove_if_ours(paths.autostart)
+                    raise
+                if trash_target:
+                    shutil.rmtree(trash_target, ignore_errors=True)
+        finally:
+            if build_workdir:
+                shutil.rmtree(build_workdir, ignore_errors=True)
     finally:
         if cleanup_dir:
             shutil.rmtree(cleanup_dir, ignore_errors=True)
@@ -844,7 +1273,7 @@ def cmd_install(args, paths: Paths) -> int:
 
 
 def cmd_rollback(args, paths: Paths) -> int:
-    with InstallerLock(paths):
+    with InstallerLock(paths, create=False):
         manifest = load_manifest(paths)
         current = manifest.get("current")
         previous = manifest.get("previous")
@@ -876,7 +1305,7 @@ def cmd_rollback(args, paths: Paths) -> int:
 
 
 def cmd_uninstall(args, paths: Paths) -> int:
-    with InstallerLock(paths):
+    with InstallerLock(paths, create=False):
         manifest = load_manifest(paths)
         print("removing installer-owned paths:")
         for path, meta in sorted(manifest["owned"].items()):
@@ -990,6 +1419,322 @@ def cmd_list(args, paths: Paths) -> int:
     return EXIT_OK
 
 
+def cmd_repair(args, paths: Paths) -> int:
+    """Repair recoverable partial state without reinstalling a release.
+
+    Conservative by design: it regenerates installer-owned pointers/files
+    and cleans interrupted-run leftovers. It never touches a foreign file,
+    never deletes a release, and never edits user configuration.
+    """
+    if not os.path.exists(paths.manifest):
+        raise InstallerError(
+            "no installation manifest; nothing to repair. Run 'install' first."
+        )
+    with InstallerLock(paths, create=False):
+        manifest = load_manifest(paths)
+        plan = []  # (action, detail)
+        for leftover in clean_stale_staging_plan(paths):
+            plan.append(("clean-leftover", leftover))
+
+        current = manifest.get("current")
+        if current:
+            target = paths.release_path(current)
+            want = os.path.join("releases", current)
+            exists = os.path.isdir(target)
+            if not exists:
+                # An interrupted same-version replacement moves the old tree
+                # into .trash before the new one is renamed in. Recover it.
+                trashed = find_trashed_release(paths, current)
+                if trashed:
+                    plan.append(("restore-trash", (trashed, target)))
+                    exists = True
+                else:
+                    plan.append(
+                        (
+                            "unrepairable",
+                            f"current release {current!r} is missing on disk; "
+                            "reinstall that version",
+                        )
+                    )
+            if exists:
+                if os.path.lexists(paths.current) and not os.path.islink(paths.current):
+                    plan.append(
+                        (
+                            "unrepairable",
+                            f"{paths.current} exists and is not a symlink; "
+                            "move it aside manually",
+                        )
+                    )
+                elif not (
+                    os.path.islink(paths.current)
+                    and os.readlink(paths.current) == want
+                ):
+                    plan.append(("relink", f"{paths.current} -> {want}"))
+
+        launcher_ok = (
+            os.path.isfile(paths.launcher)
+            and not os.path.islink(paths.launcher)
+            and INSTALLER_TAG in read_head(paths.launcher)
+            and os.access(paths.launcher, os.X_OK)
+        )
+        if not launcher_ok:
+            if os.path.exists(paths.launcher) and INSTALLER_TAG not in read_head(
+                paths.launcher
+            ):
+                plan.append(
+                    (
+                        "unrepairable",
+                        f"{paths.launcher} is a foreign file; not overwriting it",
+                    )
+                )
+            else:
+                plan.append(("rewrite-launcher", paths.launcher))
+
+        if manifest.get("autostart") and not os.path.isfile(paths.autostart):
+            plan.append(("rewrite-autostart", paths.autostart))
+
+        fixable = [p for p in plan if p[0] != "unrepairable"]
+        if not plan:
+            print("repair: installation is already consistent; nothing to do.")
+            return EXIT_OK
+        print("repair plan:")
+        for action, detail in plan:
+            print(f"  {action:18} {detail}")
+        if args.dry_run:
+            print("[dry-run] no changes were made.")
+            return EXIT_OK
+
+        failures = []
+        for action, detail in plan:
+            try:
+                if action == "clean-leftover":
+                    if os.path.isdir(detail) and not os.path.islink(detail):
+                        shutil.rmtree(detail, ignore_errors=True)
+                    elif os.path.islink(detail):
+                        os.unlink(detail)
+                    if os.path.lexists(detail):
+                        failures.append(
+                            f"could not fully remove leftover {detail}"
+                        )
+                elif action == "restore-trash":
+                    trashed, target = detail
+                    os.rename(trashed, target)
+                elif action == "relink":
+                    version = manifest["current"]
+                    tmp_link = f"{paths.current}.tmp-{uuid.uuid4().hex[:8]}"
+                    os.symlink(os.path.join("releases", version), tmp_link)
+                    os.replace(tmp_link, paths.current)
+                elif action == "rewrite-launcher":
+                    write_launcher(paths)
+                    manifest["owned"][paths.launcher] = {"kind": "launcher"}
+                elif action == "rewrite-autostart":
+                    write_autostart(paths)
+                    manifest["owned"][paths.autostart] = {"kind": "autostart"}
+                elif action == "unrepairable":
+                    failures.append(detail)
+            except (OSError, InstallerError) as exc:
+                failures.append(f"{action} failed: {exc}")
+        if fixable:
+            save_manifest(paths, manifest)
+        if failures:
+            print("repair completed with unresolved issues:")
+            for failure in failures:
+                print(f"  - {failure}")
+            return EXIT_ERROR
+    print(f"repair: applied {len(fixable)} fix(es).")
+    return EXIT_OK
+
+
+def find_trashed_release(paths: Paths, version: str) -> "str | None":
+    """Find a valid, marker-checked same-version tree parked in .trash by an
+    interrupted reinstall. Returns its path or None. Never follows symlinks."""
+    if not os.path.isdir(paths.trash_dir):
+        return None
+    prefix = version + "-"
+    for name in sorted(os.listdir(paths.trash_dir)):
+        if not name.startswith(prefix):
+            continue
+        candidate = os.path.join(paths.trash_dir, name)
+        if os.path.islink(candidate) or not os.path.isdir(candidate):
+            continue
+        try:
+            read_release_marker(candidate, version)
+        except InstallerError:
+            continue
+        return candidate
+    return None
+
+
+def clean_stale_staging_plan(paths: Paths) -> list:
+    """List (without removing) leftover staging dirs and tmp symlinks."""
+    leftovers = []
+    if os.path.isdir(paths.releases_dir):
+        for name in os.listdir(paths.releases_dir):
+            if name.startswith(STAGING_PREFIX):
+                leftovers.append(os.path.join(paths.releases_dir, name))
+    if os.path.isdir(paths.data_root):
+        for name in os.listdir(paths.data_root):
+            if name.startswith(CURRENT_NAME + ".tmp-"):
+                leftovers.append(os.path.join(paths.data_root, name))
+    return leftovers
+
+
+def cmd_deactivate(args, paths: Paths) -> int:
+    """Disable automatic startup and hand the session back to Plasma.
+
+    This never signals or kills a running shell: stopping a live process is
+    the user's decision. It removes only the installer-owned autostart entry
+    and leaves releases, the launcher and user configuration in place, so
+    `activate` can restore the previous behavior.
+    """
+    with InstallerLock(paths, create=False):
+        manifest = load_manifest(paths)
+        autostart_ours = (
+            os.path.isfile(paths.autostart)
+            and not os.path.islink(paths.autostart)
+            and INSTALLER_TAG in read_head(paths.autostart)
+        )
+        # Preserve the recorded preference across repeated deactivate calls,
+        # otherwise a second deactivate would forget that autostart was once
+        # on and activate would no longer restore it.
+        preferred = (
+            bool(manifest.get("autostart_preferred"))
+            or bool(manifest.get("autostart"))
+            or autostart_ours
+        )
+        print("deactivate plan:")
+        if autostart_ours:
+            print(f"  {'remove autostart':18} {paths.autostart}")
+        else:
+            print("  (autostart was not enabled)")
+        print(f"  {'keep releases':18} {paths.releases_dir}")
+        print(f"  {'keep launcher':18} {paths.launcher}")
+        if os.path.isdir(paths.user_config_dir):
+            print(f"  {'keep config':18} {paths.user_config_dir}")
+        if args.dry_run:
+            print("[dry-run] no changes were made.")
+            return EXIT_OK
+
+        if autostart_ours:
+            try:
+                safe_rmfile(paths.autostart, paths.autostart_dir)
+            except InstallerError as exc:
+                print(f"warning: {exc}")
+                return EXIT_ERROR
+            manifest["owned"].pop(paths.autostart, None)
+        manifest["autostart_preferred"] = preferred
+        manifest["autostart"] = False
+        manifest["deactivated"] = True
+        save_manifest(paths, manifest)
+
+    print("deactivated: autostart is off; the shell will not start at login.")
+    print(
+        "if a shell instance is running, stop that instance yourself, e.g. "
+        f"'{paths.launcher} kill'. Logging out or restarting returns you to "
+        "your normal Plasma desktop."
+    )
+    return EXIT_OK
+
+
+def cmd_activate(args, paths: Paths) -> int:
+    """Re-enable the shell after `deactivate` (reversible activation).
+
+    Restores the autostart entry only if it was enabled before deactivation
+    or if ``--enable-autostart`` is passed; otherwise the shell stays a
+    manual launch.
+    """
+    with InstallerLock(paths, create=False):
+        manifest = load_manifest(paths)
+        want_autostart = bool(args.enable_autostart) or bool(
+            manifest.get("autostart_preferred")
+        )
+        print("activate plan:")
+        print(f"  {'clear deactivated':18} yes")
+        if want_autostart:
+            print(f"  {'restore autostart':18} {paths.autostart}")
+        else:
+            print("  (autostart stays disabled; launch manually)")
+        if args.dry_run:
+            print("[dry-run] no changes were made.")
+            return EXIT_OK
+
+        manifest["deactivated"] = False
+        if want_autostart:
+            write_autostart(paths)
+            manifest["owned"][paths.autostart] = {"kind": "autostart"}
+            manifest["autostart"] = True
+        save_manifest(paths, manifest)
+    print(f"activated: launch with '{paths.launcher}'.")
+    return EXIT_OK
+
+
+def cmd_prune(args, paths: Paths) -> int:
+    """Remove old, non-active releases, keeping the newest N.
+
+    ``current`` and ``previous`` are never removed. Explicit-only: there is
+    no automatic pruning during install/update.
+    """
+    if args.keep is None or args.keep < 0:
+        raise InstallerError("prune requires --keep N with N >= 0.")
+    with InstallerLock(paths, create=False):
+        manifest = load_manifest(paths)
+        problems, _warnings = _consistency_problems(paths, manifest)
+        if problems:
+            raise InstallerError(
+                "refusing to prune: installation state is inconsistent "
+                "(" + "; ".join(problems) + "). Run 'repair' or reinstall first."
+            )
+        current = manifest.get("current")
+        previous = manifest.get("previous")
+        protected = {current, previous}
+        # Protect whatever the live symlink actually points at, even if it
+        # disagrees with the manifest's current field.
+        if os.path.islink(paths.current):
+            link = os.readlink(paths.current)
+            prefix = "releases" + os.sep
+            if link.startswith(prefix):
+                protected.add(link[len(prefix):])
+        candidates = [
+            version
+            for version in manifest.get("releases", {})
+            if version not in protected
+        ]
+        candidates.sort(
+            key=lambda v: manifest["releases"][v].get("activated", ""),
+            reverse=True,
+        )
+        doomed = candidates[args.keep:]
+        if not doomed:
+            print(
+                f"prune: nothing to remove "
+                f"({len(candidates)} removable release(s), keep={args.keep})."
+            )
+            return EXIT_OK
+        print(f"prune: keeping current={current!r}, previous={previous!r}, "
+              f"and the {args.keep} newest removable release(s).")
+        for version in doomed:
+            print(f"  remove {version}")
+        if args.dry_run:
+            print("[dry-run] no changes were made.")
+            return EXIT_OK
+        failures = []
+        for version in doomed:
+            directory = paths.release_path(version)
+            try:
+                safe_rmtree(directory, paths.releases_dir, version)
+            except InstallerError as exc:
+                failures.append(str(exc))
+                print(f"warning: {exc}")
+                continue
+            manifest["releases"].pop(version, None)
+            manifest["owned"].pop(directory, None)
+        save_manifest(paths, manifest)
+        if failures:
+            return EXIT_ERROR
+    print(f"prune: removed {len(doomed)} release(s).")
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------------------
 # Doctor
 # ---------------------------------------------------------------------------
@@ -1011,6 +1756,42 @@ RECOMMENDED_TOOLS = [
     ("upower", "battery percentage and AC state", "upower"),
     ("fc-list", "font family checks (Noto Sans / Hack)", "fontconfig"),
 ]
+
+
+def detect_tool_version(
+    name: str, version_args: "list", env: "dict | None" = None
+) -> str:
+    """Run ``name version_args`` and return the first version-looking token.
+
+    Returns ``""`` when the tool is absent or does not report a version.
+    Never raises: diagnostics must not crash on a broken tool.
+    """
+    env = env if env is not None else dict(os.environ)
+    executable = shutil.which(name, path=env.get("PATH"))
+    if not executable:
+        return ""
+    try:
+        proc = subprocess.run(
+            [executable, *version_args],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    output = f"{proc.stdout}\n{proc.stderr}"
+    match = re.search(r"\d+(?:\.\d+){1,3}", output)
+    return match.group(0) if match else ""
+
+
+def missing_required_tools(env: "dict | None" = None) -> list:
+    env = env if env is not None else dict(os.environ)
+    return [
+        name
+        for name, _role, _package in REQUIRED_TOOLS
+        if not shutil.which(name, path=env.get("PATH"))
+    ]
 
 
 def _consistency_problems(paths: Paths, manifest: dict) -> "tuple[list, list]":
@@ -1055,12 +1836,36 @@ def cmd_doctor(args, paths: Paths) -> int:
     print("\nRequired runtime tools:")
     for name, role, package in REQUIRED_TOOLS:
         found = shutil.which(name)
-        if found:
-            print(f"  [ok]      {name:16} {found}")
-        else:
+        if not found:
             print(f"  [MISSING] {name:16} {role}")
             print(f"            install: {package} (Arch names; adapt for your distro)")
             problems.append(name)
+            continue
+        detail = found
+        if name == "quickshell":
+            reported = detect_tool_version("quickshell", ["--version"])
+            if reported:
+                if version_at_least(
+                    parse_version_tuple(reported),
+                    parse_version_tuple(QUICKSHELL_MIN_VERSION),
+                ):
+                    detail = f"{found} (version {reported} >= {QUICKSHELL_MIN_VERSION})"
+                else:
+                    detail = (
+                        f"{found} (version {reported} < required "
+                        f"{QUICKSHELL_MIN_VERSION})"
+                    )
+                    print(f"  [TOO OLD] {name:16} {detail}")
+                    print(
+                        f"            install: Quickshell "
+                        f"{QUICKSHELL_MIN_VERSION}+ (upstream release / "
+                        "AUR quickshell-git)"
+                    )
+                    problems.append(f"{name}-version")
+                    continue
+            else:
+                detail = f"{found} (version not reported)"
+        print(f"  [ok]      {name:16} {detail}")
 
     print("\nRecommended tools:")
     for name, role, package in RECOMMENDED_TOOLS:
@@ -1070,6 +1875,36 @@ def cmd_doctor(args, paths: Paths) -> int:
         else:
             print(f"  [absent]  {name:16} {role} (install: {package})")
             warnings.append(name)
+
+    # Optional native bridge: build components and current artifact state.
+    print("\nOptional native KWin event bridge:")
+    build = build_tool_status()
+    qt_ok = bool(build["qt_version"]) and version_at_least(
+        parse_version_tuple(build["qt_version"]),
+        parse_version_tuple(QT6_MIN_VERSION),
+    )
+    tool_lines = (
+        ("cmake", build["cmake"], "cmake >= 3.21"),
+        ("C++17 compiler", build["compiler"], "g++ / clang++"),
+        (
+            f"Qt6 {QT6_MIN_VERSION}+ (Qml, DBus)",
+            build["qt_version"] if qt_ok else None,
+            "qt6-base-dev + qt6-declarative-dev (Debian) / qt6-base + "
+            "qt6-declarative (Arch)",
+        ),
+    )
+    build_ready = True
+    for label, value, hint in tool_lines:
+        if value:
+            print(f"  [ok]      {label:24} {value}")
+        else:
+            build_ready = False
+            print(f"  [absent]  {label:24} build hint: {hint}")
+    if not build_ready:
+        print(
+            "            (only needed for --build-bridge; the snapshot "
+            "fallback works without it)"
+        )
 
     if shutil.which("fc-list"):
         try:
@@ -1100,12 +1935,25 @@ def cmd_doctor(args, paths: Paths) -> int:
                 except InstallerError as exc:
                     print(f"  [BROKEN]  current release: {exc}")
                     problems.append("current-release")
-                bridge = os.path.join(
-                    current_dir, "services", "kwin", "bridge", "libkwineventbridgeplugin.so"
-                )
-                if os.path.isdir(os.path.dirname(bridge)):
-                    label = "ok" if os.path.isfile(bridge) else "absent (optional, fallback used)"
-                    print(f"  [{label}] compiled KWin event bridge")
+                bridge_root = os.path.join(current_dir, BRIDGE_REL_DIR)
+                if os.path.isdir(bridge_root):
+                    plugin = os.path.join(bridge_root, BRIDGE_PLUGIN_SO)
+                    library = os.path.join(bridge_root, BRIDGE_LIBRARY_SO)
+                    if os.path.isfile(plugin) and os.path.isfile(library):
+                        print("  [ok]      compiled KWin event bridge (both .so present)")
+                    elif os.path.isfile(plugin) or os.path.isfile(library):
+                        # A lone artifact never loads: RUNPATH=$ORIGIN needs
+                        # the sibling library. Flag it, but it is optional.
+                        print(
+                            "  [note]    partial KWin event bridge artifact "
+                            "(one .so missing); fallback used"
+                        )
+                        warnings.append("bridge-partial")
+                    else:
+                        print(
+                            "  [note]    compiled KWin event bridge absent "
+                            "(optional; snapshot fallback used)"
+                        )
             else:
                 print("  [note]    no release activated yet")
             consistency_problems, consistency_warnings = _consistency_problems(
@@ -1205,6 +2053,23 @@ def build_parser() -> argparse.ArgumentParser:
             help="create ~/.config/autostart/quickshell-kde.desktop (off by default)",
         )
         p.add_argument(
+            "--build-bridge",
+            action="store_true",
+            help=(
+                "build the optional native KWin event bridge from "
+                "services/kwin/bridge and ship both .so artifacts "
+                "(requires cmake, a C++17 compiler and Qt6 dev headers)"
+            ),
+        )
+        p.add_argument(
+            "--allow-incompatible",
+            action="store_true",
+            help=(
+                "proceed despite a declared runtime incompatibility "
+                "(e.g. an older Quickshell than the release requires)"
+            ),
+        )
+        p.add_argument(
             "--dry-run", action="store_true", help="print the plan, change nothing"
         )
         p.set_defaults(func=cmd_install)
@@ -1218,6 +2083,43 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("uninstall", help="remove everything the installer owns")
     p.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
     p.set_defaults(func=cmd_uninstall)
+
+    p = sub.add_parser(
+        "repair",
+        help="repair interrupted/partial state (pointer, launcher, leftovers)",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
+    p.set_defaults(func=cmd_repair)
+
+    p = sub.add_parser(
+        "deactivate",
+        help="disable autostart and leave the session to Plasma (keeps releases)",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
+    p.set_defaults(func=cmd_deactivate)
+
+    p = sub.add_parser(
+        "activate", help="re-enable the shell after deactivate (reversible)"
+    )
+    p.add_argument(
+        "--enable-autostart",
+        action="store_true",
+        help="force the autostart entry on even if it was not enabled before",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
+    p.set_defaults(func=cmd_activate)
+
+    p = sub.add_parser(
+        "prune", help="remove old non-active releases (explicit retention)"
+    )
+    p.add_argument(
+        "--keep",
+        type=int,
+        default=None,
+        help="number of newest removable releases to keep (current/previous always kept)",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
+    p.set_defaults(func=cmd_prune)
 
     p = sub.add_parser("list", help="list installed releases")
     p.set_defaults(func=cmd_list)

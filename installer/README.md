@@ -13,13 +13,33 @@ commands:
   update     install a release over an existing installation
   rollback   switch 'current' back to the previous release
   uninstall  remove everything the installer owns
+  repair     repair interrupted/partial state (pointer, launcher, leftovers)
+  deactivate disable autostart and hand the session back to Plasma
+  activate   reverse a deactivate (restores the recorded autostart choice)
+  prune      remove old non-active releases (explicit retention)
   list       list installed releases
   doctor     check runtime dependencies and installation health
 ```
 
 Every mutating command accepts `--dry-run` (print the plan, change
-nothing). `install`/`update` accept `--version ID` and
-`--enable-autostart` (autostart is **off** by default).
+nothing). `install`/`update` accept `--version ID`,
+`--enable-autostart` (autostart is **off** by default), `--build-bridge`
+(build the optional native KWin bridge) and `--allow-incompatible`
+(proceed despite a declared runtime incompatibility). `prune` requires
+`--keep N`.
+
+For the common path there is a root-refusing bootstrap at the repository
+root:
+
+```sh
+./install.sh                 # install this checkout for the current user
+./install.sh --dry-run       # show the plan only
+./install.sh --build-bridge  # include the optional native bridge
+./install.sh doctor          # forward any installer command
+```
+
+It refuses to run as root, requires Python 3.9+, and delegates every
+action to `arena_installer.py`.
 
 ## Install layout
 
@@ -56,11 +76,96 @@ Uninstall preserves it and tells you where it is.
    `current` symlink is swapped atomically. **This symlink swap is the
    commit point.** Any failure before it rolls the new release back out
    and leaves the previously working release active.
-5. The manifest is updated atomically (`tmp + rename` + `fsync`).
+5. The manifest is updated atomically (`tmp + rename` + `fsync`). If that
+   final write fails, the installer restores the previous `current`
+   pointer and removes (or restores from `.trash`) the just-activated
+   tree, so disk state matches the last committed manifest again.
 
 An interrupted install therefore leaves either the old release active
 (clean failure) or, at worst, ignorable leftovers (`releases/.staging-*`,
 `current.tmp-*`), which the next `install` removes and `doctor` reports.
+`repair` can also restore a same-version tree that a crash parked in
+`.trash`.
+
+## Dependency diagnostics
+
+`doctor` is version-aware where a version is documented:
+
+- Required runtime tools are presence-checked; **quickshell** is also
+  version-checked against the documented floor (`0.3.2`). An older
+  Quickshell is a failure, not a note.
+- Recommended tools are reported but never fail the check.
+- Optional native-bridge **build components** (CMake, a C++17 compiler,
+  Qt6 `Qml`/`DBus` dev headers, Qt ≥ 6.6) are reported separately; they
+  are only needed for `--build-bridge`.
+- The current release's bridge artifact state is reported as absent,
+  partial (one `.so` missing) or complete.
+
+`install`/`update` print a warning (without blocking) when required
+runtime tools are missing, and refuse a release whose `release.json`
+declares `min_installer_schema` newer than this installer or a
+non-Linux `platforms` list.
+
+## Compatibility metadata (optional)
+
+`release.json` may add any of these fields; absent fields are ignored:
+
+```json
+{
+  "version": "a.b-0.02v",
+  "min_installer_schema": 1,
+  "platforms": ["linux"],
+  "quickshell_min": "0.3.2"
+}
+```
+
+A declared `quickshell_min` above the detected version is a **blocker**
+unless `--allow-incompatible` is passed (then it is printed as an
+explicitly accepted risk). An undeterminable Quickshell version is a
+warning, not a blocker. Hard incompatibilities (installer schema,
+non-Linux) are always refused; the previous release stays active.
+
+## Native KWin event bridge (optional)
+
+The event bridge is two `.so` files built from `services/kwin/bridge/`
+that must ship together (`RUNPATH=$ORIGIN`). The installer supports three
+states:
+
+- **No bridge in the source**: install normally; the shell uses the
+  snapshot fallback.
+- **Both artifacts prebuilt in the source**: they are scanned and shipped
+  like any other file. A *partial* pair (only one `.so`) or a non-ELF file
+  is refused rather than silently shipping a broken bridge.
+- **`--build-bridge`**: builds out-of-tree with CMake and copies both
+  artifacts into the staged release before activation. Missing build
+  components or a build that does not produce both files fails the
+  transaction before the commit point; the previous release stays active.
+
+The check is static (both files present, non-empty, ELF magic). It does
+**not** prove ABI compatibility with the running Quickshell's Qt build;
+use the documented offscreen load check in `services/kwin/bridge/README.md`
+for that.
+
+## Activation and returning to Plasma
+
+- `deactivate` removes the installer-owned autostart entry (if any),
+  records that choice, and leaves every release, the launcher and your
+  configuration in place. It never signals a running shell — stop the
+  instance you started yourself, then log out/restart to return to your
+  normal Plasma desktop.
+- `activate` reverses it: it restores autostart only if it was enabled
+  before (or `--enable-autostart` is passed) and never overwrites a
+  foreign autostart file. Repeated deactivate/activate cycles preserve
+  the recorded preference.
+- Autostart remains **off** unless you opt in.
+
+## Retention
+
+Releases are never pruned automatically. `prune --keep N` removes old
+releases beyond the newest N **removable** ones, and always protects the
+manifest's `current`, `previous`, and whatever the live `current` symlink
+points at. It refuses to run when installation state is inconsistent and
+verifies each deleted tree's boundary and release marker.
 
 ## Version selection
 
@@ -105,22 +210,29 @@ package provides it (Arch package names; adapt for your distribution).
   installation root colliding with `HOME`/`XDG_DATA_HOME` are refused.
 - **Concurrency**: an flock on `.lock` serializes installs; a second
   concurrent installer exits with an error instead of racing.
-- **Compiled KWin bridge is optional**: if the source contains the
-  built `libkwineventbridgeplugin.so` and its required sibling
-  `libkwineventbridge.so` (`RUNPATH=$ORIGIN`), both are shipped along;
-  without them the shell keeps its documented snapshot-based fallback
-  (and event-driven activation polling / Intellihide stay inactive).
-  `doctor` currently checks only for `libkwineventbridgeplugin.so` and
-  does not verify the sibling backing library or protocol-2 version.
+- **Compiled KWin bridge is optional**: both `libkwineventbridgeplugin.so`
+  and its sibling `libkwineventbridge.so` (`RUNPATH=$ORIGIN`) must be
+  present together. The installer refuses a partial or non-ELF set,
+  ships a prebuilt pair as-is, or builds both with `--build-bridge`.
+  Without a valid pair the shell keeps its documented snapshot-based
+  fallback. `doctor` reports absent/partial/complete; it does not claim
+  Qt ABI compatibility (see the offscreen load check).
 - **Autostart off by default**: nothing is added to
   `~/.config/autostart` unless `--enable-autostart` is passed.
+- **No lock side effects**: commands other than `install`/`update` use a
+  non-creating lock, so a `--dry-run` or a failed read-only command never
+  creates installation state.
 
 ## Recovery
 
 | Symptom | Recovery |
 | :--- | :--- |
 | install was interrupted (SIGKILL/power loss) | run `install` again — stale `.staging-*`/`current.tmp-*` leftovers are cleaned first; `doctor` lists them |
-| `current` is dangling after a crash | `doctor` reports it; run `install` (same or new version) or `rollback` |
+| `current` is dangling after a crash | run `repair` (restores the manifest's committed release and relinks); `doctor` explains what is wrong |
+| launcher missing/broken after a crash | `repair` regenerates it (and refuses to overwrite a foreign file) |
+| same-version reinstall interrupted (tree in `.trash`) | `repair` restores the parked tree from `.trash` |
+| want the session back without uninstalling | `deactivate` (autostart off); `activate` reverses it |
+| old releases piling up | `prune --keep N` (explicit; current/previous always kept) |
 | release dir exists but not in manifest | `doctor` flags it as an orphan; `uninstall` will **not** delete it; installing the same version takes it over |
 | wrong release active | `rollback` (ping-pongs `current`/`previous`), or `install --version <id>` any listed version |
 | locked out by `.lock` | only if another installer is truly running; do not remove a lock file while another installer may hold it |
@@ -154,7 +266,15 @@ Manual repair of last resort: `manifest.json` is plain JSON — the
 - Advisory flock only protects against other *arena installer*
   processes, not against manual edits to the managed tree.
 - The crash window between the symlink swap and the manifest save (one
-  rename) is not journaled; `doctor` detects the inconsistency and
-  re-install or `rollback` repairs it.
+  rename) is not journaled. A *manifest write failure* is rolled back in
+  process; a hard power loss in that window leaves the previous manifest
+  authoritative, so `doctor` flags the mismatch and `repair`/reinstall
+  restores the committed release rather than guessing.
+- `--build-bridge` proves only that both ELF files were produced. ABI
+  compatibility with the running Quickshell's Qt build is not verified by
+  the installer; a mismatched plugin fails to load and the shell falls
+  back to snapshots.
+- `prune` deletes only marker-validated directories inside `releases/`,
+  but it is still a destructive, explicit action with no undo.
 - `--enable-autostart` writes one `.desktop` file; it does not
   integrate with systemd user units or Plasma's session restore.

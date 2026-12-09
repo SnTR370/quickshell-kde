@@ -30,6 +30,10 @@ INSTALLER = os.path.join(REPO_ROOT, "installer", "arena_installer.py")
 
 TIMEOUT = 90
 
+BRIDGE_PLUGIN_SO = "libkwineventbridgeplugin.so"
+BRIDGE_LIBRARY_SO = "libkwineventbridge.so"
+BRIDGE_REL_DIR = os.path.join("services", "kwin", "bridge")
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -56,8 +60,13 @@ class InstallerHarness(unittest.TestCase):
             "quickshell", "qdbus6", "kdotool", "gio", "python3",
             "dbus-monitor", "wpctl", "loginctl", "fc-list",
             "kcmshell6", "systemsettings", "upower",
+            "cmake", "g++", "qmake6",
         ):
             self.make_stub(tool)
+        # The default quickshell stub reports the documented minimum so
+        # version-aware diagnostics have something to compare.
+        self.make_stub("quickshell", stdout="Quickshell 0.3.2 (test stub)")
+        self.make_stub("qmake6", stdout="6.9.0")
 
     def tearDown(self):
         shutil.rmtree(self._tmp_parent, ignore_errors=True)
@@ -113,11 +122,40 @@ class InstallerHarness(unittest.TestCase):
                 fh.write(rel)
         return src
 
-    def make_stub(self, name):
+    def make_stub(self, name, stdout="", body="exit 0\n"):
         path = os.path.join(self.bin_dir, name)
         with open(path, "w") as fh:
-            fh.write("#!/bin/sh\nexit 0\n")
+            fh.write("#!/bin/sh\n")
+            if stdout:
+                fh.write(f'echo "{stdout}"\n')
+            fh.write(body)
         os.chmod(path, 0o755)
+        return path
+
+    def make_cmake_stub(self, artifacts=(BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO), rc=0):
+        """A fake cmake that materialises the named artifacts in the -B dir.
+
+        The bridge installer invokes cmake twice: a configure with `-B DIR`
+        and a `--build DIR` invocation. We parse `-B` and write the files
+        there so the installer's artifact verification can run for real.
+        """
+        names = " ".join(artifacts)
+        body = (
+            'build_dir=""\n'
+            'prev=""\n'
+            'for arg in "$@"; do\n'
+            '  if [ "$prev" = "-B" ]; then build_dir="$arg"; fi\n'
+            '  prev="$arg"\n'
+            "done\n"
+            'if [ -n "$build_dir" ]; then\n'
+            '  mkdir -p "$build_dir"\n'
+            f'  for name in {names}; do\n'
+            "    printf '\\177ELF' > \"$build_dir/$name\"\n"
+            "  done\n"
+            "fi\n"
+            f"exit {rc}\n"
+        )
+        return self.make_stub("cmake", body=body)
 
     # -- assertions --------------------------------------------------------
 
@@ -772,6 +810,587 @@ class TestSpacesEverywhere(InstallerHarness):
             ["sh", "-n", self.launcher_path], capture_output=True, text=True
         )
         self.assertEqual(check.returncode, 0, check.stderr)
+
+
+class TestDependencyDiagnostics(InstallerHarness):
+    def test_doctor_rejects_old_quickshell(self):
+        self.make_stub("quickshell", stdout="Quickshell 0.2.9 (old)")
+        self.install(version="v1")
+        proc = self.run_installer("doctor")
+        self.assertEqual(proc.returncode, 3, proc.stdout)
+        self.assertIn("TOO OLD", proc.stdout)
+        self.assertIn("0.3.2", proc.stdout)
+
+    def test_doctor_accepts_minimum_quickshell(self):
+        self.make_stub("quickshell", stdout="Quickshell 0.3.2 (exact)")
+        self.install(version="v1")
+        proc = self.run_installer("doctor")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(">= 0.3.2", proc.stdout)
+
+    def test_doctor_reports_build_components(self):
+        self.install(version="v1")
+        proc = self.run_installer("doctor")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("Optional native KWin event bridge", proc.stdout)
+        self.assertIn("cmake", proc.stdout)
+        self.assertIn("C++17 compiler", proc.stdout)
+
+    def test_doctor_flags_partial_bridge(self):
+        self.install(version="v1")
+        bridge = os.path.join(self.release("v1"), BRIDGE_REL_DIR)
+        os.makedirs(bridge)
+        with open(os.path.join(bridge, BRIDGE_PLUGIN_SO), "wb") as fh:
+            fh.write(b"\x7fELF")
+        proc = self.run_installer("doctor")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("partial", proc.stdout)
+
+    def test_doctor_flags_complete_bridge(self):
+        self.install(version="v1")
+        bridge = os.path.join(self.release("v1"), BRIDGE_REL_DIR)
+        os.makedirs(bridge)
+        for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+            with open(os.path.join(bridge, name), "wb") as fh:
+                fh.write(b"\x7fELF")
+        proc = self.run_installer("doctor")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("both .so present", proc.stdout)
+
+
+class TestBridgeBuild(InstallerHarness):
+    def bridge_source(self):
+        return self.make_source(
+            "bridge",
+            extra_files=[os.path.join(BRIDGE_REL_DIR, "CMakeLists.txt")],
+        )
+
+    def put_prebuilt(self, source, names=(BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO)):
+        bridge = os.path.join(source, BRIDGE_REL_DIR)
+        os.makedirs(bridge, exist_ok=True)
+        for name in names:
+            with open(os.path.join(bridge, name), "wb") as fh:
+                fh.write(b"\x7fELF" + b"stub")
+
+    def test_build_bridge_ships_both_artifacts(self):
+        self.make_cmake_stub()
+        src = self.bridge_source()
+        proc = self.run_installer(
+            "install", src, "--version", "v1", "--build-bridge"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        bridge = os.path.join(self.release("v1"), BRIDGE_REL_DIR)
+        for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+            self.assertTrue(
+                os.path.isfile(os.path.join(bridge, name)),
+                f"{name} not shipped into the release",
+            )
+
+    def test_build_bridge_without_cmake_fails_cleanly(self):
+        os.unlink(os.path.join(self.bin_dir, "cmake"))
+        src = self.bridge_source()
+        proc = self.run_installer(
+            "install", src, "--version", "v1", "--build-bridge"
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("cmake", proc.stderr)
+        self.assertFalse(os.path.exists(self.data_root))
+
+    def test_build_bridge_partial_output_fails(self):
+        self.make_cmake_stub(artifacts=(BRIDGE_PLUGIN_SO,))
+        src = self.bridge_source()
+        proc = self.run_installer(
+            "install", src, "--version", "v1", "--build-bridge"
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn(BRIDGE_LIBRARY_SO, proc.stderr)
+        self.assertFalse(os.path.exists(self.release("v1")))
+
+    def test_failed_build_keeps_previous_release(self):
+        self.install(version="v1")
+        self.make_cmake_stub(artifacts=(BRIDGE_PLUGIN_SO,))
+        src = self.bridge_source()
+        proc = self.run_installer(
+            "update", src, "--version", "v2", "--build-bridge"
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertInstalled("v1")
+        self.assertFalse(os.path.exists(self.release("v2")))
+
+    def test_build_bridge_dry_run_changes_nothing(self):
+        self.make_cmake_stub()
+        src = self.bridge_source()
+        proc = self.run_installer(
+            "install", src, "--version", "v1", "--build-bridge", "--dry-run"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("will build", proc.stdout)
+        self.assertFalse(os.path.exists(self.data_root))
+
+    def test_prebuilt_bridge_is_shipped_without_flag(self):
+        src = self.bridge_source()
+        self.put_prebuilt(src)
+        proc = self.run_installer("install", src, "--version", "v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        dest = os.path.join(self.release("v1"), BRIDGE_REL_DIR)
+        for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+            self.assertTrue(os.path.isfile(os.path.join(dest, name)))
+
+    def test_partial_prebuilt_bridge_is_refused(self):
+        src = self.bridge_source()
+        self.put_prebuilt(src, names=(BRIDGE_PLUGIN_SO,))
+        proc = self.run_installer("install", src, "--version", "v1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("incomplete", proc.stderr)
+        self.assertFalse(os.path.exists(self.data_root))
+
+    def test_non_elf_prebuilt_bridge_is_refused(self):
+        src = self.bridge_source()
+        bridge = os.path.join(src, BRIDGE_REL_DIR)
+        os.makedirs(bridge, exist_ok=True)
+        for name in (BRIDGE_PLUGIN_SO, BRIDGE_LIBRARY_SO):
+            with open(os.path.join(bridge, name), "w") as fh:
+                fh.write("not an elf")
+        proc = self.run_installer("install", src, "--version", "v1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("ELF", proc.stderr)
+
+
+class TestCompatibilityGate(InstallerHarness):
+    def write_release_json(self, source, payload):
+        with open(os.path.join(source, "release.json"), "w") as fh:
+            json.dump(payload, fh)
+
+    def test_newer_installer_schema_refused(self):
+        self.write_release_json(
+            self.source, {"version": "v1", "min_installer_schema": 99}
+        )
+        proc = self.run_installer("install", self.source, "--version", "v1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("installer schema", proc.stderr)
+        self.assertFalse(os.path.exists(self.data_root))
+
+    def test_non_linux_platform_refused(self):
+        self.write_release_json(
+            self.source, {"version": "v1", "platforms": ["windows", "darwin"]}
+        )
+        proc = self.run_installer("install", self.source, "--version", "v1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Linux", proc.stderr)
+
+    def test_too_old_quickshell_blocks_unless_accepted(self):
+        self.make_stub("quickshell", stdout="Quickshell 0.3.0")
+        self.write_release_json(
+            self.source, {"version": "v1", "quickshell_min": "9.0.0"}
+        )
+        proc = self.run_installer("install", self.source, "--version", "v1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("incompatible", proc.stderr)
+
+        proc = self.run_installer(
+            "install", self.source, "--version", "v1", "--allow-incompatible"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("accepted incompatibility", proc.stdout)
+
+    def test_unknown_quickshell_version_is_a_warning(self):
+        self.make_stub("quickshell", body="exit 0\n")
+        self.write_release_json(
+            self.source, {"version": "v1", "quickshell_min": "9.0.0"}
+        )
+        proc = self.run_installer("install", self.source, "--version", "v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("could not be determined", proc.stdout)
+
+
+class TestRepair(InstallerHarness):
+    def test_repair_restores_missing_current_symlink(self):
+        self.install(version="v1")
+        os.unlink(os.path.join(self.data_root, "current"))
+        self.assertEqual(self.run_installer("doctor").returncode, 3)
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertInstalled("v1")
+        self.assertEqual(self.run_installer("doctor").returncode, 0)
+
+    def test_repair_restores_missing_launcher(self):
+        self.install(version="v1")
+        os.unlink(self.launcher_path)
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(os.path.isfile(self.launcher_path))
+        self.assertTrue(os.access(self.launcher_path, os.X_OK))
+
+    def test_repair_recovers_interrupted_same_version_replacement(self):
+        self.install(version="v1")
+        # Simulate: old tree moved to .trash, process died before rename.
+        trash = os.path.join(self.data_root, ".trash")
+        os.makedirs(trash, exist_ok=True)
+        os.rename(self.release("v1"), os.path.join(trash, "v1-deadbeef"))
+        self.assertFalse(os.path.isdir(self.release("v1")))
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertInstalled("v1")
+        self.assertEqual(self.run_installer("doctor").returncode, 0)
+
+    def test_repair_uses_manifest_not_orphan_as_source_of_truth(self):
+        """Symlink points at a complete valid orphan while the manifest still
+        records v1: repair must restore v1, not silently adopt the orphan."""
+        self.install(version="v1")
+        orphan = self.release("v2")
+        shutil.copytree(self.release("v1"), orphan)
+        with open(os.path.join(orphan, ".quickshell-kde-release")) as fh:
+            marker = json.load(fh)
+        marker["version"] = "v2"
+        with open(os.path.join(orphan, ".quickshell-kde-release"), "w") as fh:
+            json.dump(marker, fh)
+        current = os.path.join(self.data_root, "current")
+        os.unlink(current)
+        os.symlink("releases/v2", current)
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.current_target(), "releases/v1")
+        self.assertTrue(os.path.isdir(orphan), "orphan must not be deleted")
+
+    def test_repair_cleans_stale_leftovers(self):
+        self.install(version="v1")
+        staging = os.path.join(self.releases_dir, ".staging-dead")
+        os.makedirs(staging)
+        tmp_link = os.path.join(self.data_root, "current.tmp-dead")
+        os.symlink("releases/v9", tmp_link)
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.lexists(staging))
+        self.assertFalse(os.path.lexists(tmp_link))
+
+    def test_repair_dry_run_changes_nothing(self):
+        self.install(version="v1")
+        os.unlink(os.path.join(self.data_root, "current"))
+        proc = self.run_installer("repair", "--dry-run")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("dry-run", proc.stdout)
+        self.assertFalse(os.path.islink(os.path.join(self.data_root, "current")))
+
+    def test_repair_refuses_foreign_launcher(self):
+        self.install(version="v1")
+        with open(self.launcher_path, "w") as fh:
+            fh.write("#!/bin/sh\n# not ours\n")
+        proc = self.run_installer("repair")
+        self.assertNotEqual(proc.returncode, 0)
+        with open(self.launcher_path) as fh:
+            self.assertEqual(fh.read(), "#!/bin/sh\n# not ours\n")
+
+    def test_repair_without_install_fails_without_creating_state(self):
+        proc = self.run_installer("repair")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(os.path.exists(self.data_root))
+
+
+class TestActivationReversal(InstallerHarness):
+    def autostart_path(self):
+        return os.path.join(
+            self.config_home, "autostart", "quickshell-kde.desktop"
+        )
+
+    def test_deactivate_then_activate_restores_autostart(self):
+        self.install(extra=("--enable-autostart",))
+        self.assertTrue(os.path.isfile(self.autostart_path()))
+        proc = self.run_installer("deactivate")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.exists(self.autostart_path()))
+        self.assertInstalled("v1")
+
+        proc = self.run_installer("activate")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(os.path.isfile(self.autostart_path()))
+
+    def test_repeated_deactivate_preserves_preference(self):
+        self.install(extra=("--enable-autostart",))
+        for _ in range(3):
+            self.assertEqual(self.run_installer("deactivate").returncode, 0)
+        self.assertTrue(self.manifest().get("autostart_preferred"))
+        proc = self.run_installer("activate")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(os.path.isfile(self.autostart_path()))
+
+    def test_deactivate_without_autostart_keeps_install(self):
+        self.install(version="v1")
+        proc = self.run_installer("deactivate")
+        self.assertEqual(proc.returncode, 0)
+        self.assertInstalled("v1")
+
+    def test_activate_enable_autostart_flag(self):
+        self.install(version="v1")
+        proc = self.run_installer("activate", "--enable-autostart")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(os.path.isfile(self.autostart_path()))
+
+    def test_activate_never_overwrites_foreign_autostart(self):
+        self.install(version="v1")
+        autostart_dir = os.path.join(self.config_home, "autostart")
+        os.makedirs(autostart_dir)
+        foreign = os.path.join(autostart_dir, "quickshell-kde.desktop")
+        with open(foreign, "w") as fh:
+            fh.write("[Desktop Entry]\nName=foreign\n")
+        proc = self.run_installer("activate", "--enable-autostart")
+        self.assertNotEqual(proc.returncode, 0)
+        with open(foreign) as fh:
+            self.assertIn("foreign", fh.read())
+
+    def test_deactivate_dry_run_changes_nothing(self):
+        self.install(extra=("--enable-autostart",))
+        proc = self.run_installer("deactivate", "--dry-run")
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue(os.path.isfile(self.autostart_path()))
+
+
+class TestPrune(InstallerHarness):
+    def test_prune_keeps_protected_and_newest(self):
+        self.install(version="v1")
+        for version in ("v2", "v3"):
+            src = self.make_source(version)
+            proc = self.run_installer("update", src, "--version", version)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        proc = self.run_installer("prune", "--keep", "0")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.exists(self.release("v1")))
+        self.assertTrue(os.path.isdir(self.release("v2")))
+        self.assertTrue(os.path.isdir(self.release("v3")))
+        self.assertInstalled("v3")
+
+    def test_prune_never_removes_current_or_previous(self):
+        self.install(version="v1")
+        src = self.make_source("v2")
+        self.run_installer("update", src, "--version", "v2")
+        proc = self.run_installer("prune", "--keep", "0")
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue(os.path.isdir(self.release("v1")))
+        self.assertTrue(os.path.isdir(self.release("v2")))
+
+    def test_prune_protects_live_symlink_target(self):
+        """Even if the manifest's current field is stale, the release the
+        symlink actually points at must not be pruned."""
+        self.install(version="v1")
+        src = self.make_source("v2")
+        self.run_installer("update", src, "--version", "v2")
+        src3 = self.make_source("v3")
+        self.run_installer("update", src3, "--version", "v3")
+        # Point the live symlink at v1 while manifest stays current=v3.
+        current = os.path.join(self.data_root, "current")
+        os.unlink(current)
+        os.symlink("releases/v1", current)
+        proc = self.run_installer("prune", "--keep", "0")
+        # Inconsistent (symlink != manifest) => refuse, deleting nothing.
+        self.assertNotEqual(proc.returncode, 0)
+        for version in ("v1", "v2", "v3"):
+            self.assertTrue(os.path.isdir(self.release(version)))
+
+    def test_prune_refuses_inconsistent_state(self):
+        self.install(version="v1")
+        src = self.make_source("v2")
+        self.run_installer("update", src, "--version", "v2")
+        shutil.rmtree(self.release("v1"))  # manifest still lists it
+        proc = self.run_installer("prune", "--keep", "0")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("inconsistent", proc.stderr)
+        self.assertTrue(os.path.isdir(self.release("v2")))
+
+    def test_prune_dry_run_changes_nothing(self):
+        self.install(version="v1")
+        src = self.make_source("v2")
+        self.run_installer("update", src, "--version", "v2")
+        proc = self.run_installer("prune", "--keep", "0", "--dry-run")
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue(os.path.isdir(self.release("v1")))
+
+    def test_prune_requires_keep(self):
+        self.install(version="v1")
+        proc = self.run_installer("prune")
+        self.assertNotEqual(proc.returncode, 0)
+
+
+class TestTransactionConsistency(InstallerHarness):
+    """Failure injection: the manifest write is the last commit step. A
+    failure there must not leave the symlink pointing at uncommitted state."""
+
+    def load_module(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "arena_installer_under_test", INSTALLER
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def make_args(self, command, source, version):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            command=command,
+            source=source,
+            version=version,
+            enable_autostart=False,
+            build_bridge=False,
+            allow_incompatible=False,
+            dry_run=False,
+        )
+
+    def test_manifest_write_failure_rolls_back_first_install(self):
+        from unittest import mock
+
+        module = self.load_module()
+        paths = module.Paths(self.env())
+        args = self.make_args("install", self.source, "v1")
+        with mock.patch.object(
+            module, "save_manifest", side_effect=module.InstallerError("injected")
+        ):
+            with self.assertRaises(module.InstallerError):
+                module.cmd_install(args, paths)
+        self.assertFalse(os.path.lexists(os.path.join(self.data_root, "current")))
+        self.assertFalse(os.path.exists(self.release("v1")))
+        self.assertFalse(os.path.exists(self.launcher_path))
+        self.assertFalse(os.path.exists(os.path.join(self.data_root, "manifest.json")))
+
+    def test_manifest_write_failure_keeps_previous_release_active(self):
+        from unittest import mock
+
+        self.install(version="v1")
+        module = self.load_module()
+        paths = module.Paths(self.env())
+        src2 = self.make_source("v2 content")
+        args = self.make_args("update", src2, "v2")
+        with mock.patch.object(
+            module, "save_manifest", side_effect=module.InstallerError("injected")
+        ):
+            with self.assertRaises(module.InstallerError):
+                module.cmd_install(args, paths)
+        self.assertInstalled("v1")
+        self.assertEqual(self.manifest()["current"], "v1")
+        self.assertFalse(os.path.exists(self.release("v2")))
+
+    def test_manifest_write_failure_preserves_same_version_content(self):
+        from unittest import mock
+
+        self.install(source=self.make_source("first"), version="v1")
+        module = self.load_module()
+        paths = module.Paths(self.env())
+        src2 = self.make_source("replacement")
+        args = self.make_args("install", src2, "v1")
+        with mock.patch.object(
+            module, "save_manifest", side_effect=module.InstallerError("injected")
+        ):
+            with self.assertRaises(module.InstallerError):
+                module.cmd_install(args, paths)
+        self.assertInstalled("v1", marker="first")
+
+
+class TestNoStateOnAbsentInstall(InstallerHarness):
+    def test_readonly_commands_do_not_create_data_root(self):
+        for command in ("rollback", "uninstall", "repair", "deactivate", "prune"):
+            extra = ("--keep", "0") if command == "prune" else ()
+            proc = self.run_installer(command, *extra)
+            self.assertNotEqual(proc.returncode, 0, command)
+            self.assertFalse(
+                os.path.exists(self.data_root),
+                f"{command} created installation state",
+            )
+
+
+class TestDailyDriverLifecycle(InstallerHarness):
+    """End-to-end install -> upgrade -> rollback -> deactivate/activate ->
+    repair -> uninstall in an isolated HOME with spaces everywhere."""
+
+    def test_full_lifecycle(self):
+        self.install(source=self.make_source("one"), version="v1")
+        self.assertInstalled("v1", marker="one")
+
+        src2 = self.make_source("two")
+        proc = self.run_installer("update", src2, "--version", "v2")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertInstalled("v2", marker="two")
+
+        proc = self.run_installer("rollback")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertInstalled("v1", marker="one")
+
+        proc = self.run_installer("rollback")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertInstalled("v2", marker="two")
+
+        proc = self.run_installer("deactivate")
+        self.assertEqual(proc.returncode, 0)
+        self.assertInstalled("v2")
+        proc = self.run_installer("activate")
+        self.assertEqual(proc.returncode, 0)
+
+        os.makedirs(self.user_config_dir, exist_ok=True)
+        with open(os.path.join(self.user_config_dir, "dock_config.json"), "w") as fh:
+            fh.write('{"keep": true}')
+
+        os.unlink(os.path.join(self.data_root, "current"))
+        proc = self.run_installer("repair")
+        self.assertEqual(proc.returncode, 0)
+        self.assertInstalled("v2")
+
+        proc = self.run_installer("uninstall")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.exists(self.releases_dir))
+        self.assertFalse(os.path.exists(self.launcher_path))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.user_config_dir, "dock_config.json"))
+        )
+
+
+class TestBootstrapScript(InstallerHarness):
+    BOOTSTRAP = os.path.join(REPO_ROOT, "install.sh")
+
+    def bootstrap_env(self, uid):
+        id_stub = os.path.join(self.bin_dir, "id")
+        with open(id_stub, "w") as fh:
+            fh.write(f'#!/bin/sh\nif [ "$1" = "-u" ]; then echo "{uid}"; fi\n')
+        os.chmod(id_stub, 0o755)
+        path = os.pathsep.join(
+            [
+                self.bin_dir,
+                os.path.dirname(sys.executable),
+                "/usr/bin",
+                "/bin",
+            ]
+        )
+        env = self.env(path=path)
+        env["ARENA_SKIP_DOCTOR"] = "1"
+        # The harness PATH contains a python3 stub; point the bootstrap at
+        # the real interpreter explicitly.
+        env["PYTHON"] = sys.executable
+        return env
+
+    def run_bootstrap(self, *args, uid=1000):
+        return subprocess.run(
+            ["sh", self.BOOTSTRAP, *args],
+            env=self.bootstrap_env(uid),
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+        )
+
+    def test_bootstrap_is_valid_sh(self):
+        proc = subprocess.run(
+            ["sh", "-n", self.BOOTSTRAP], capture_output=True, text=True
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_bootstrap_refuses_root(self):
+        proc = self.run_bootstrap(uid=0)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("root", proc.stderr)
+        self.assertFalse(os.path.exists(self.data_root))
+
+    def test_bootstrap_installs_as_user(self):
+        proc = self.run_bootstrap()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(os.path.isfile(self.launcher_path))
+        self.assertTrue(os.path.isdir(os.path.join(self.data_root, "releases")))
 
 
 if __name__ == "__main__":

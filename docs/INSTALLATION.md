@@ -6,7 +6,7 @@ The target platform for `a.b-0.02v` is Linux with KDE Plasma 6 / KWin Wayland. A
 
 ## Requirements
 
-The following is a consolidated reference from the release-tag dependency table and Arena Installer documentation. The listed versions describe the documented requirements, not a fresh compatibility matrix. The installer checks executable availability, not every service or version requirement.
+The following is a consolidated reference from the release-tag dependency table and Arena Installer documentation. The listed versions describe the documented requirements, not a fresh compatibility matrix. `doctor` checks executable availability and validates the documented **Quickshell** version floor (`0.3.2+`); it reports the optional bridge build components (CMake, C++17, Qt6 ≥ 6.6 dev headers) separately. It does not probe every service, nor does it claim KWin or GPU compatibility.
 
 | Component | Arch package / tool | Purpose |
 | --- | --- | --- |
@@ -55,6 +55,26 @@ python3 installer/arena_installer.py install . --version a.b-0.02v
 python3 installer/arena_installer.py doctor
 ```
 
+The root-refusing bootstrap wraps the common path (it never uses sudo and
+refuses to run as root):
+
+```sh
+./install.sh --dry-run
+./install.sh
+./install.sh doctor
+```
+
+To build and ship the optional native bridge in one transactional step
+instead of building it into the checkout first:
+
+```sh
+./install.sh --build-bridge
+```
+
+`--build-bridge` requires CMake ≥ 3.21, a C++17 compiler and matching Qt6
+`Qml`/`DBus` development headers; if they are missing the install fails
+before activation and the previous release stays usable.
+
 Launch the installed shell in the disposable session using `~/.local/bin/quickshell-kde`. Running the shell accesses real session APIs, including window, workspace and device controls. Do not mistake per-user installation for runtime isolation. Do not use blanket process termination commands against all Quickshell instances. Stop only the instance you started before switching versions or uninstalling.
 
 ## Ownership, rollback and removal
@@ -62,7 +82,8 @@ Launch the installed shell in the disposable session using `~/.local/bin/quicksh
 - Releases and the current activation link are managed under `$XDG_DATA_HOME/quickshell-kde` (default `~/.local/share/quickshell-kde`).
 - The generated launcher is `~/.local/bin/quickshell-kde`. Autostart is off by default; enabling it is an explicit installer option.
 - User settings are separate; the installer is designed to preserve them. Back up your important configuration before experimentation.
-- `list`, `doctor`, `update`, `rollback` and `uninstall` are provided by Arena. Review the exact commands and limitations in the [installer manual](../installer/README.md).
+- `list`, `doctor`, `update`, `rollback`, `repair`, `deactivate`, `activate`, `prune` and `uninstall` are provided by Arena. `repair` fixes recoverable partial state (dangling pointer, missing launcher, interrupted leftovers); `deactivate` disables autostart and leaves the session to Plasma without deleting anything; `prune --keep N` removes old non-active releases explicitly. Review the exact commands and limitations in the [installer manual](../installer/README.md).
+- A release may declare `release.json` compatibility metadata (`quickshell_min`, `platforms`, `min_installer_schema`). A declared Quickshell floor above the detected version blocks activation unless `--allow-incompatible` is passed; the previous release stays active.
 - The activation pointer is atomic, but activation and manifest persistence are not a single journaled transaction. Do not treat this as guaranteed power-loss recovery. Use `doctor` to investigate an interrupted installation.
 
 Preview removal before committing to it:
