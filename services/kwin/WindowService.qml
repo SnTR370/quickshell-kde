@@ -950,6 +950,10 @@ Singleton {
             root.windowStates = {};
             root.windowOutputs = {};
             root.windowStateRevision += 1;
+            // The snapshot layer is invalidated too (AB-003 K3): until a fresh
+            // generation's snapshot arrives, the bridge is not authoritative
+            // and every fallback poll must be live again.
+            root.bridgeSnapshotSeen = false;
             // A desync (generation/sequence/overflow/KWin owner loss) means
             // the event stream is broken until the reload delivers a fresh
             // snapshot: unprove every event-derived capability now so the
@@ -963,11 +967,56 @@ Singleton {
         }
     }
 
-    // The bridge is authoritative for windowStates/windowOutputs while it is
-    // started and connected to the KWin owner. Anything else (bridge off,
-    // plugin failed to load, KWin gone) falls back to snapshot sync.
-    readonly property bool bridgeActive: bridgeLoader.item !== null
+    // ---- Layered bridge readiness (AB-003 K3) ----
+    // Four different things used to be collapsed into one flag. They are
+    // separate properties now, because only the last one may suppress polls:
+    //   1. bridgeTransportActive — the plugin element exists, registered its
+    //      private bus endpoint and sees an org.kde.KWin owner. Transport
+    //      health says NOTHING about whether the KWin script loaded or whether
+    //      any record ever arrived (K5's silent-successful-load state lives
+    //      exactly here).
+    //   2. bridgeScriptLoaded — the plugin's own report that KWin accepted
+    //      loadScript+run for the current generation.
+    //   3. bridgeSnapshotSeen — a validated current-generation snapshot
+    //      actually arrived end-to-end (arrival-proven, same doctrine as the
+    //      event capabilities below).
+    //   4. bridgeActiveEvents / bridgeOutputEvents — per-capability arrival
+    //      proofs for the standalone "active"/"output" record types.
+    readonly property bool bridgeTransportActive: bridgeLoader.item !== null
         && bridgeLoader.item.active && bridgeLoader.item.connected
+
+    // Diagnostic layer: `=== true` so a plugin built before this property
+    // existed (undefined) reads "not reported" instead of throwing, and so a
+    // stream that demonstrably delivers records is never gated on a plugin
+    // that cannot report. Snapshot ARRIVAL, not this claim, is the gate.
+    readonly property bool bridgeScriptLoaded: bridgeLoader.item !== null
+        && bridgeLoader.item.scriptLoaded === true
+
+    // Arrival-proven snapshot for the current transport session. Set only from
+    // a snapshot record that the plugin validated (sender + generation +
+    // sequence) and that BridgeRecords actually applied; cleared on desync,
+    // transport loss and teardown.
+    property bool bridgeSnapshotSeen: false
+
+    // The bridge is authoritative for windowStates/windowOutputs ONLY while the
+    // transport is up AND a current-generation snapshot has arrived. Anything
+    // else (bridge off, plugin failed to load, KWin gone, script load failing,
+    // script loaded but silently delivering nothing) keeps the snapshot-based
+    // fallback polls running.
+    readonly property bool bridgeActive: root.bridgeTransportActive
+        && root.bridgeSnapshotSeen
+
+    // Transport loss (Loader item gone, start() failure, KWin owner lost) also
+    // invalidates the snapshot layer, so a transport return has to re-prove
+    // arrival before any poll is suppressed again. This handler is bound to the
+    // transport layer rather than to bridgeActive on purpose: clearing
+    // bridgeSnapshotSeen flips bridgeActive, so keying off bridgeActive here
+    // would make the invalidation path depend on the flag it is clearing.
+    onBridgeTransportActiveChanged: {
+        if (!root.bridgeTransportActive) {
+            root.bridgeSnapshotSeen = false;
+        }
+    }
 
     // Proven native event capabilities. Suppression follows ARRIVAL, not the
     // snapshot's claim: the flag turns true only when a genuine "active"/
@@ -1000,6 +1049,10 @@ Singleton {
         }
     }
 
+    // Never gated on bridgeActive/bridgeSnapshotSeen: the batch that PROVES
+    // readiness has to be applied before the flag it sets exists (AB-003 K3 —
+    // gating record application on the readiness it produces would deadlock the
+    // snapshot layer). Records are validated in the plugin, not here.
     function handleBridgeBatch(jsonArray) {
         let payloads;
         try {
@@ -1035,6 +1088,10 @@ Singleton {
         // snapshot means a new generation (previous proofs are stale), and
         // only records that actually passed the plugin turn the flags on.
         if (res.hasSnapshot) {
+            // Layer 3 grant: this batch carried a snapshot that survived the
+            // plugin's sender/generation/sequence validation AND BridgeRecords
+            // validation, so the current generation is live and authoritative.
+            root.bridgeSnapshotSeen = true;
             root.bridgeActiveEvents = false;
             root.bridgeOutputEvents = false;
         }
