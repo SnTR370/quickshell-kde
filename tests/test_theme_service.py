@@ -482,7 +482,7 @@ class TestThemeShellPathResolution(unittest.TestCase):
             real_v1 = os.path.join(tmpdir, "install root v1 with spaces")
             real_v2 = os.path.join(tmpdir, "install root v2 with spaces")
             symlink_parent = os.path.join(tmpdir, "config dir with spaces")
-            active_link = os.path.join(symlink_parent, "quickshell kde active")
+            active_link = os.path.join(symlink_parent, "active shell root")
 
             os.makedirs(os.path.join(real_v1, "themes"))
             os.makedirs(os.path.join(real_v1, "config"))
