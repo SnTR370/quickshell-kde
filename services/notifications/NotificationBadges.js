@@ -67,6 +67,7 @@ function normalizeProgress(hints) {
 // expireTimeout, progress, desktopEntry).
 function makeBadgeItem(n, nowMs) {
     var hints = (n && n.hints && typeof n.hints === "object") ? n.hints : null;
+    var et = Number((n && n.expireTimeout) || 0);
     return {
         id: n ? Number(n.id) : 0,
         raw: n ? n : null,
@@ -78,7 +79,7 @@ function makeBadgeItem(n, nowMs) {
         urgency: Number((n && n.urgency) || 0),
         actions: (n && n.actions) ? n.actions : [],
         transient: !!(n && n.transient),
-        expireTimeout: Number((n && n.expireTimeout) || 0),
+        expireTimeout: et > 0 ? et * 1000 : et,
         progress: normalizeProgress(hints),
         timestamp: Number(nowMs) || 0
     };

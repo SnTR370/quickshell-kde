@@ -246,8 +246,8 @@ class TestBadgeHelpersPure(unittest.TestCase):
         r = run_node({"op": "expired", "now": 5000, "items": [
             {"n": notif(1, expire=-1), "now": 0},
             {"n": notif(2, expire=0), "now": 0},
-            {"n": notif(3, expire=2000), "now": 2500},
-            {"n": notif(4, expire=6000), "now": 0},
+            {"n": notif(3, expire=2), "now": 2500},
+            {"n": notif(4, expire=6), "now": 0},
         ]})
         self.assertEqual(r["expired"], [3])
 
