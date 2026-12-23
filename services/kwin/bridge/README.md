@@ -36,6 +36,52 @@ string is absent from the binary) and skip with a rebuild hint.
 `tests/test_kwin_bridge_reliability.py` proves the old-plugin contract by
 executing the template without substitution.
 
+## Reliability layers and retry behavior (AB-003, 2026-12-23)
+
+Readiness is **layered**; only the last layer may suppress fallback polling
+(see `docs/development/AB003_KWIN_BRIDGE_RELIABILITY_REPORT.md`):
+
+| Layer | Source | Meaning |
+|---|---|---|
+| `active` | plugin | bus endpoint registered (transport initialized) |
+| `connected` | plugin | `org.kde.KWin` currently has an owner |
+| `scriptLoaded` | plugin | KWin accepted `loadScript` + `run` for the **current generation** |
+| `snapshotSeen` | plugin | a sender/generation/sequence-validated `snapshot` record actually arrived |
+| `bridgeActive` | `WindowService.qml` | transport up **and** `WindowService` itself observed a snapshot → bridge is authoritative |
+
+- `WindowService` gates on **its own arrival observation**, not on the plugin's
+  claim, so a stale-but-working protocol-1 binary is never demoted.
+  `scriptLoaded` is read `=== true` (undefined on an old binary = "not
+  reported", never a hard gate). The plugin exposes no combined `ready` flag:
+  the composition lives in the consumer and cannot drift.
+- **Bounded D-Bus (K1):** every `org.kde.KWin` call is a `QDBusMessage`
+  `bus.call(..., QDBus::Block, timeout)` — `QDBusInterface` is not used, because
+  its constructor performs an implicit synchronous `Introspect` that
+  `setTimeout()` cannot bound. The unload/load/run sequence additionally runs
+  under a total `kLoadBudgetMs` budget, so a hung KWin cannot freeze the GUI
+  thread for the sum of the individual timeouts. The GUI thread is still
+  blocked for up to that budget; there is no asynchronous load lifecycle.
+- **Reload backoff (K2):** 200 ms doubling to a 5000 ms cap. It is reset **only**
+  when `record()` accepts a validated record (healthy traffic), never when a
+  load is merely accepted — otherwise a persistent post-load desync would retry
+  at the minimum delay forever.
+- **Arrival deadline (K5):** after an accepted load the plugin arms one
+  single-shot `kSnapshotArrivalMs` deadline. A validated current-generation
+  snapshot cancels it; if it expires, the plugin emits
+  `desynchronized("no-snapshot")` and queues one reload. Stale callbacks,
+  wrong generations and unrelated records cannot satisfy it, and reloads can
+  neither overlap nor stack retry timers.
+- **Script signal lifetime (K4):** the resident script disconnects and prunes a
+  window's signal handlers on `windowRemoved` and epoch-guards each registration,
+  so JS bookkeeping is bounded by live windows and a re-introduced window
+  identity cannot emit duplicate `update` records. This is JS-side hygiene, not
+  a native `Window` leak (KWin owns those QObjects).
+
+**Rebuild required** for the backoff fix, the arrival deadline and the two new
+properties. With a pre-AB-003 binary the shell still behaves correctly: the
+gate is arrival-based, so nothing regresses — you just keep the old retry and
+blocking behavior.
+
 ## What is committed vs. built
 
 | File | Committed | Notes |

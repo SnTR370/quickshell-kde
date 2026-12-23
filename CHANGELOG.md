@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — KWin bridge reliability (AB-003)
+
+Fixes in the optional KWin event bridge; no protocol change, no behavior change without the bridge, and all fallback polling preserved. Requires a plugin rebuild for the C++ items (see `services/kwin/bridge/README.md`).
+
+- **Bounded synchronous D-Bus (K1):** replaced every `QDBusInterface` call to `org.kde.KWin` with `QDBusMessage` calls that carry an explicit timeout, removing the implicit synchronous `Introspect` in the interface constructor that `setTimeout()` could not bound, and put the unload/load/run sequence under a total `kLoadBudgetMs` budget so a hung KWin cannot block the GUI thread for the sum of the per-call timeouts (`kwinbridge.cpp`). The GUI thread is still blocked for up to that budget; no async lifecycle was introduced.
+- **Reload backoff (K2):** removed the backoff reset in `KWinEventBridge::reloadNow()`. Only an accepted, validated record (healthy traffic in `record()`) restores the minimum delay, so repeated unsuccessful reload cycles now walk 200 → 5000 ms instead of being pinned at 200 ms. Also stopped `m_scriptLoaded` from surviving a cycle whose script write or load failed.
+- **Arrival-proven readiness (K3):** split bridge readiness into `active` / `connected` / `scriptLoaded` / `snapshotSeen` (plugin) plus `bridgeTransportActive` / `bridgeScriptLoaded` / `bridgeSnapshotSeen` / `bridgeActive` (`WindowService.qml`). The bridge is treated as authoritative only after a valid current-generation snapshot has actually arrived; a loaded-but-silent or load-failing script no longer suppresses the `kdotool` snapshot and window-scan fallbacks. Readiness is invalidated on desync, KWin owner change, reconnect and teardown.
+- **Signal lifetime (K4):** the resident KWin script now disconnects and prunes per-window signal handlers on `windowRemoved` and epoch-guards each registration, bounding JS-side bookkeeping to live windows and preventing duplicate `update` records if a window identity is reintroduced. JS bookkeeping hygiene, not a native `Window` leak.
+- **Silent successful load (K5):** a KWin-accepted load now arms a single-shot `kSnapshotArrivalMs` arrival deadline; an expired deadline emits `desynchronized("no-snapshot")` and queues one reload, and a validated current-generation snapshot cancels it.
+- **Tests:** `tests/test_kwin_bridge_reliability.py` +31 tests (22 → 53) covering failed script load, successful load with no snapshot, wrong-generation records, stale snapshot after reconnect, rapid owner changes, healthy-traffic recovery, bounded backoff and retry-timer cancellation, and window add/remove/re-add handler lifetime. Runtime-only behavior remains unverified (see `docs/development/AB003_KWIN_BRIDGE_RELIABILITY_REPORT.md`).
+
 ## a.b-0.02v — 2026-12-07
 
 Second Unified Development Pre-Release (Alpha/Beta) — Wave 1 (UI Stabilization & Safe-by-Default Testing) and Wave 2 (KWin Event-Driven Optimization).
