@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-AB-003 Task 1: Native KDE power confirmation safety tests.
+AB-003 Task 1 & Remediation Task 3: Native KDE power confirmation safety tests.
 
-SAFE: executes pure SessionActions.js dispatch/outcome logic under Node vm,
-checks static contracts across all three UI entry points (PowerPopup,
-SessionRow, LauncherWindow) and SessionService, and runs qmllint.
+SAFE: executes pure SessionActions.js dispatch, request-ownership, and outcome
+logic under Node vm, checks static contracts across all three UI entry points
+(PowerPopup, SessionRow, LauncherWindow) and SessionService, and runs qmllint.
 
 Zero real D-Bus calls, zero host service activation, zero power/session
 actions are ever executed.
@@ -65,7 +65,6 @@ if (input.op === 'commands') {
     } else if (input.runnerMode === 'throw') {
         opts.runConfirmation = (cmd, act) => { calls.push({ kind: 'confirm', cmd, act }); throw new Error('spawn ENOENT qdbus6'); };
     }
-    // runnerMode === 'missing' intentionally omits runConfirmation
     opts.runLock = () => calls.push({ kind: 'lock' });
     opts.runSettings = () => calls.push({ kind: 'settings' });
     opts.runSuspend = () => calls.push({ kind: 'suspend' });
@@ -87,6 +86,21 @@ if (input.op === 'commands') {
     if (out.outcome.feedback) {
         out.notifyCmd = ctx.buildFailureNotificationCommand(out.outcome.feedback);
     }
+} else if (input.op === 'lifecycle') {
+    const state = ctx.createPromptState();
+    const steps = [];
+    for (const ev of input.events) {
+        if (ev.type === 'begin') {
+            const reqId = ctx.beginPromptRequest(state, ev.action);
+            steps.push({ ev, reqId, state: JSON.parse(JSON.stringify(state)) });
+        } else if (ev.type === 'settle') {
+            const res = ctx.settlePromptRequest(state, ev.requestId, ev.event);
+            const notifyCmd = res.feedback ? ctx.buildFailureNotificationCommand(res.feedback) : null;
+            steps.push({ ev, res, notifyCmd, state: JSON.parse(JSON.stringify(state)) });
+        }
+    }
+    out.steps = steps;
+    out.finalState = state;
 }
 
 console.log(JSON.stringify(out));
@@ -114,7 +128,7 @@ def read_text(path):
 
 
 class TestSessionActionsBehavior(unittest.TestCase):
-    """Pure JS behavioral tests for native KDE LogoutPrompt dispatch."""
+    """Pure JS behavioral tests for native KDE LogoutPrompt dispatch and request ownership."""
 
     def test_confirmation_commands_use_exact_kde_logout_prompt_methods(self):
         res = run_node({"op": "commands"})
@@ -148,6 +162,7 @@ class TestSessionActionsBehavior(unittest.TestCase):
         res = run_node({"op": "dispatch", "action": "logout", "runnerMode": "ok"})
         self.assertTrue(res["result"]["ok"])
         self.assertEqual(res["result"]["status"], "dispatched")
+        self.assertEqual(res["result"]["outcome"], "dispatched")
         self.assertTrue(res["result"]["executed"])
         self.assertEqual(len(res["calls"]), 1)
         self.assertEqual(
@@ -181,55 +196,126 @@ class TestSessionActionsBehavior(unittest.TestCase):
             for mode in ("missing", "return_false", "throw"):
                 res = run_node({"op": "dispatch", "action": action, "runnerMode": mode})
                 self.assertFalse(res["result"]["ok"], f"{action}/{mode} must fail closed")
+                self.assertEqual(res["result"]["outcome"], "failed")
                 self.assertFalse(res["result"]["executed"], f"{action}/{mode} must not mark executed")
                 self.assertEqual(len(res["feedbacks"]), 1, f"{action}/{mode} must emit user feedback")
                 fb = res["feedbacks"][0]
                 self.assertEqual(fb["action"], action)
+                self.assertEqual(fb["outcome"], "failed")
                 self.assertIn("unavailable", fb["summary"].lower())
-                self.assertIn("cancelled for safety", fb["body"].lower())
+                self.assertIn("no fallback", fb["body"].lower())
                 self.assertNotIn("org.kde.Shutdown", json.dumps(res["calls"]))
                 self.assertEqual(res["notifyCmd"][0], "notify-send")
 
-    def test_failed_confirmation_process_outcome_fails_closed(self):
-        # Non-zero exit code (e.g. D-Bus ServiceUnknown)
-        res = run_node({
-            "op": "outcome",
-            "action": "shutdown",
-            "exitCode": 2,
-            "exitStatus": 0,
-            "stderrText": "Service 'org.kde.LogoutPrompt' does not exist.\n",
-        })
-        self.assertFalse(res["outcome"]["ok"])
-        self.assertFalse(res["outcome"]["fallbackExecuted"])
-        fb = res["outcome"]["feedback"]
-        self.assertEqual(fb["summary"], "Shut Down confirmation unavailable")
-        self.assertIn("org.kde.LogoutPrompt", fb["body"])
-        self.assertIn("no immediate power action was executed", fb["body"])
-        self.assertEqual(res["notifyCmd"][0], "notify-send")
-
-        # FailedToStart (-1) / abnormal exit
-        res_start = run_node({
-            "op": "outcome",
-            "action": "reboot",
-            "exitCode": -1,
-            "exitStatus": 1,
-            "stderrText": "Failed to launch qdbus6",
-        })
-        self.assertFalse(res_start["outcome"]["ok"])
-        self.assertFalse(res_start["outcome"]["fallbackExecuted"])
-        self.assertIn("Failed to launch qdbus6", res_start["outcome"]["feedback"]["body"])
-
-        # Success (exitCode 0, normal exitStatus 0)
-        res_ok = run_node({
+    def test_distinct_outcomes_acknowledged_failed_and_timeout_unknown(self):
+        # 1. Exit 0 -> D-Bus method acknowledged (NOT user confirmation)
+        res_ack = run_node({
             "op": "outcome",
             "action": "logout",
             "exitCode": 0,
             "exitStatus": 0,
             "stderrText": "",
         })
-        self.assertTrue(res_ok["outcome"]["ok"])
-        self.assertIsNone(res_ok["outcome"]["feedback"])
-        self.assertFalse(res_ok["outcome"]["fallbackExecuted"])
+        self.assertTrue(res_ack["outcome"]["ok"])
+        self.assertEqual(res_ack["outcome"]["outcome"], "acknowledged")
+        self.assertIsNone(res_ack["outcome"]["feedback"])
+        self.assertFalse(res_ack["outcome"]["fallbackExecuted"])
+        self.assertFalse(res_ack["outcome"]["retried"])
+
+        # 2. Non-zero exit -> definite failure, no fallback
+        res_fail = run_node({
+            "op": "outcome",
+            "action": "shutdown",
+            "exitCode": 2,
+            "exitStatus": 0,
+            "stderrText": "Service 'org.kde.LogoutPrompt' does not exist.\n",
+        })
+        self.assertFalse(res_fail["outcome"]["ok"])
+        self.assertEqual(res_fail["outcome"]["outcome"], "failed")
+        self.assertFalse(res_fail["outcome"]["fallbackExecuted"])
+        self.assertFalse(res_fail["outcome"]["retried"])
+        fb = res_fail["outcome"]["feedback"]
+        self.assertEqual(fb["outcome"], "failed")
+        self.assertEqual(fb["summary"], "Shut Down confirmation unavailable")
+        self.assertIn("org.kde.LogoutPrompt", fb["body"])
+        self.assertIn("no fallback shutdown or reboot was executed", fb["body"])
+        self.assertEqual(res_fail["notifyCmd"][:6], ["notify-send", "-u", "critical", "-a", "QuickShell KDE", "-i"])
+        self.assertEqual(res_fail["notifyCmd"][6], "dialog-error")
+
+        # 3. Watchdog timeout -> outcome unknown (truthful feedback, does NOT claim KDE cancelled)
+        res_timeout = run_node({
+            "op": "lifecycle",
+            "events": [
+                {"type": "begin", "action": "shutdown"},
+                {"type": "settle", "requestId": 1, "event": {"kind": "timeout", "stderrText": ""}},
+            ],
+        })
+        step_begin = res_timeout["steps"][0]
+        step_timeout = res_timeout["steps"][1]
+        self.assertEqual(step_begin["state"]["lastOutcome"], "dispatched")
+        self.assertTrue(step_timeout["res"]["settled"])
+        self.assertFalse(step_timeout["res"]["ok"])
+        self.assertEqual(step_timeout["res"]["outcome"], "timeout-unknown")
+        self.assertFalse(step_timeout["res"]["fallbackExecuted"])
+        self.assertFalse(step_timeout["res"]["retried"])
+        tfb = step_timeout["res"]["feedback"]
+        self.assertEqual(tfb["outcome"], "timeout-unknown")
+        self.assertIn("timed out", tfb["summary"].lower())
+        self.assertIn("unknown", tfb["summary"].lower())
+        self.assertIn("unknown", tfb["body"].lower())
+        self.assertIn("may still", tfb["body"].lower())
+        self.assertIn("not retrying automatically", tfb["body"].lower())
+        self.assertNotIn("cancelled", tfb["body"].lower())
+        self.assertEqual(step_timeout["notifyCmd"][:7], [
+            "notify-send", "-u", "normal", "-a", "QuickShell KDE", "-i", "dialog-warning",
+        ])
+
+    def test_stale_watchdog_exit_and_deferred_callbacks_cannot_settle_newer_request(self):
+        # Request #1 starts, times out, then Request #2 starts.
+        # Late onExited and late deferred FailedToStart callbacks from #1 MUST be ignored,
+        # leaving Request #2 in flight until #2 itself settles cleanly as acknowledged.
+        res = run_node({
+            "op": "lifecycle",
+            "events": [
+                {"type": "begin", "action": "shutdown"},
+                {"type": "settle", "requestId": 1, "event": {"kind": "timeout", "stderrText": ""}},
+                # Request #2 starts after #1 timed out
+                {"type": "begin", "action": "reboot"},
+                # Stale onExited from Request #1 arrives while #2 is active -> ignored
+                {"type": "settle", "requestId": 1, "event": {"kind": "exited", "exitCode": 1, "exitStatus": 0, "stderrText": "killed"}},
+                # Stale deferred Qt.callLater failed-to-start from Request #1 -> ignored
+                {"type": "settle", "requestId": 1, "event": {"kind": "failed-to-start", "stderrText": "stale"}},
+                # Stale duplicate watchdog from Request #1 -> ignored
+                {"type": "settle", "requestId": 1, "event": {"kind": "timeout", "stderrText": "stale"}},
+                # Authoritative completion for Request #2 -> settles cleanly as acknowledged
+                {"type": "settle", "requestId": 2, "event": {"kind": "exited", "exitCode": 0, "exitStatus": 0, "stderrText": ""}},
+                # Stale late callback after #2 already settled -> ignored
+                {"type": "settle", "requestId": 2, "event": {"kind": "failed-to-start", "stderrText": "late"}},
+            ],
+        })
+
+        self.assertTrue(res["steps"][1]["res"]["settled"])
+        self.assertEqual(res["steps"][1]["res"]["outcome"], "timeout-unknown")
+        self.assertEqual(res["steps"][2]["reqId"], 2)
+
+        # Steps 3, 4, 5 (all stale requestId=1) must be ignored while #2 remains inFlight
+        for idx in (3, 4, 5):
+            self.assertFalse(res["steps"][idx]["res"]["settled"], f"stale step {idx} settled newer request")
+            self.assertTrue(res["steps"][idx]["res"]["stale"])
+            self.assertTrue(res["steps"][idx]["state"]["inFlight"])
+            self.assertEqual(res["steps"][idx]["state"]["activeRequestId"], 2)
+            self.assertEqual(res["steps"][idx]["state"]["activeAction"], "reboot")
+
+        # Step 6 settles #2 as acknowledged
+        self.assertTrue(res["steps"][6]["res"]["settled"])
+        self.assertEqual(res["steps"][6]["res"]["outcome"], "acknowledged")
+        self.assertEqual(res["steps"][6]["res"]["action"], "reboot")
+
+        # Step 7 (late callback for #2 after settlement) is ignored
+        self.assertFalse(res["steps"][7]["res"]["settled"])
+        self.assertTrue(res["steps"][7]["res"]["stale"])
+        self.assertEqual(res["finalState"]["lastOutcome"], "acknowledged")
+        self.assertFalse(res["finalState"]["inFlight"])
 
     def test_in_flight_prompt_blocks_overlapping_dispatch(self):
         res = run_node({
@@ -245,7 +331,6 @@ class TestSessionActionsBehavior(unittest.TestCase):
 
     def test_test_mode_and_dry_run_isolation_block_all_actions(self):
         for action in ("logout", "reboot", "shutdown", "lock", "settings", "suspend", "hibernate"):
-            # QUICKSHELL_TEST_MODE=1
             res_env = run_node({
                 "op": "dispatch",
                 "action": action,
@@ -258,7 +343,6 @@ class TestSessionActionsBehavior(unittest.TestCase):
             self.assertEqual(res_env["calls"], [], f"{action} executed runner under QUICKSHELL_TEST_MODE=1")
             self.assertEqual(res_env["feedbacks"], [])
 
-            # dryRun=true
             res_dry = run_node({
                 "op": "dispatch",
                 "action": action,
@@ -340,7 +424,18 @@ class TestPowerEntryPointsAndContracts(unittest.TestCase):
     def test_session_service_contracts_and_registration(self):
         src = read_text(SESSION_SERVICE_QML)
         self.assertIn("SessionActions.dispatchAction", src)
-        self.assertIn("SessionActions.handleConfirmationOutcome", src)
+        self.assertIn("SessionActions.beginPromptRequest", src)
+        self.assertIn("SessionActions.settlePromptRequest", src)
+        # Distinct truthful outcome signals (never falsely claims user confirmation on exit 0)
+        self.assertIn("signal actionDispatched(string action, bool dryRun)", src)
+        self.assertIn("signal promptAcknowledged(string action)", src)
+        self.assertIn("signal actionFailed(string action, string summary, string detail)", src)
+        self.assertIn("signal promptTimedOut(string action, string summary, string detail)", src)
+        self.assertNotIn("actionConfirmed", src)
+        # Request-id ownership across watchdog, onExited, and deferred Qt.callLater
+        self.assertIn("property int activeRequestId: 0", src)
+        self.assertIn("property int requestId: 0", src)
+        self.assertIn("if (promptProc.activeRequestId !== reqId) return;", src)
         self.assertIn("Process {", src)
         self.assertIn("promptTimeoutTimer", src)
         self.assertIn("onStarted:", src)
