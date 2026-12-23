@@ -2,16 +2,18 @@
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusReply>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QTimer>
+#include <QVariantList>
 
 #include <sys/stat.h>
 
@@ -21,7 +23,20 @@ constexpr const char *kKWinService = "org.kde.KWin";
 constexpr const char *kScriptingPath = "/Scripting";
 constexpr const char *kScriptingIface = "org.kde.kwin.Scripting";
 constexpr const char *kScriptIface = "org.kde.kwin.Script";
+// Per-call ceiling for every KWin D-Bus call (AB-003 K1). These calls run on
+// the GUI thread, so they are also bounded as a SEQUENCE by kLoadBudgetMs:
+// three sequential calls at 2 s each would still freeze the shell for 6 s.
 constexpr int kDbusTimeoutMs = 2000;
+// Ceiling for the whole unload -> loadScript -> run sequence, and for stop()'s
+// single unload call the same per-call ceiling applies.
+constexpr int kLoadBudgetMs = 4000;
+// K5: how long a successfully loaded script gets to deliver its first valid
+// current-generation snapshot before the stream is declared unusable.
+constexpr int kSnapshotArrivalMs = 3000;
+// Reload backoff: doubles per scheduled attempt, resets ONLY on accepted
+// records (healthy traffic), never on a bare successful load (AB-003 K2).
+constexpr int kReloadBackoffMinMs = 200;
+constexpr int kReloadBackoffMaxMs = 5000;
 constexpr int kMaxPayloadBytes = 2 * 1024 * 1024;
 constexpr int kMaxPendingRecords = 4096;
 
@@ -33,6 +48,30 @@ constexpr int kMaxPendingRecords = 4096;
 // old plugin therefore never receives (and never rejects, consuming a
 // sequence number) a record type it does not know.
 constexpr int kPluginProtocol = 2;
+
+// Synchronous, introspection-free D-Bus call (AB-003 K1).
+//
+// QDBusInterface's constructor resolves the remote interface with an implicit
+// synchronous Introspect, and that call is NOT covered by setTimeout() (which
+// only applies to subsequent method calls). QDBusMessage::createMethodCall()
+// performs no introspection at all, so the returned message's round trip is
+// the only blocking work and it is bounded by timeoutMs.
+//
+// Honest bound: this makes each call provably bounded and the load SEQUENCE
+// bounded by kLoadBudgetMs; it does not make the total smaller than the
+// largest single in-flight call already started, and the GUI thread is still
+// blocked for that duration. A non-blocking lifecycle would need
+// asyncCall + QDBusPendingCallWatcher chaining, which is a broader change
+// (see docs/development/AB003_KWIN_BRIDGE_RELIABILITY_REPORT.md).
+QDBusMessage boundedKWinCall(const QDBusConnection &bus, const QString &path,
+                             const QString &interface, const QString &method,
+                             const QVariantList &args, int timeoutMs)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kKWinService), path, interface, method);
+    call.setArguments(args);
+    return bus.call(call, QDBus::Block, timeoutMs);
+}
 
 QString hashHex(const QString &source)
 {
@@ -52,6 +91,14 @@ KWinEventBridge::KWinEventBridge(QObject *parent)
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
     connect(m_reloadTimer, &QTimer::timeout, this, &KWinEventBridge::reloadNow);
+
+    // One-shot arrival deadline for the snapshot of the current generation
+    // (AB-003 K5). Single-shot and cancelled on arrival/reset, so reload
+    // cycles can never accumulate retry timers.
+    m_snapshotTimer = new QTimer(this);
+    m_snapshotTimer->setSingleShot(true);
+    connect(m_snapshotTimer, &QTimer::timeout, this,
+            &KWinEventBridge::handleSnapshotDeadline);
 
     m_ownerWatcher = new QDBusServiceWatcher(
         kKWinService, QDBusConnection::sessionBus(),
@@ -142,16 +189,16 @@ void KWinEventBridge::stop()
         return;
 
     m_reloadTimer->stop();
+    m_snapshotTimer->stop();
     m_reloadQueued = false;
-    resetStreamState();
+    resetStreamState(); // also invalidates snapshot readiness
 
     if (m_scriptLoaded && m_connected) {
-        QDBusInterface scripting(kKWinService, kScriptingPath, kScriptingIface,
-                                 QDBusConnection::sessionBus());
-        scripting.setTimeout(kDbusTimeoutMs);
-        scripting.call(QStringLiteral("unloadScript"), m_pluginName);
+        boundedKWinCall(QDBusConnection::sessionBus(),
+                        QLatin1String(kScriptingPath), QLatin1String(kScriptingIface),
+                        QStringLiteral("unloadScript"), {m_pluginName}, kDbusTimeoutMs);
     }
-    m_scriptLoaded = false;
+    setScriptLoaded(false);
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.unregisterObject(QLatin1String(kObjectPath));
@@ -211,7 +258,21 @@ QString KWinEventBridge::record(const QString &payload)
     }
 
     m_lastSeq = seq;
-    m_reloadBackoffMs = 200; // healthy traffic resets reload backoff
+    // The ONLY reload-backoff reset: an accepted, validated record is healthy
+    // traffic. A load that merely got accepted by KWin is not (AB-003 K2 —
+    // resetting there pinned the backoff at the minimum during persistent
+    // post-load desync and re-ran the synchronous D-Bus work every cycle).
+    m_reloadBackoffMs = kReloadBackoffMinMs;
+    if (type == QLatin1String("snapshot")) {
+        // Arrival-proven readiness: sender, generation and sequence were all
+        // validated above, so this snapshot belongs to the current stream and
+        // cancels the arrival deadline for this generation (AB-003 K5).
+        m_snapshotTimer->stop();
+        if (!m_snapshotSeen) {
+            m_snapshotSeen = true;
+            emit snapshotSeenChanged();
+        }
+    }
     m_pending.append(payload);
     if (m_pending.size() > kMaxPendingRecords) {
         emit desynchronized(QStringLiteral("overflow"));
@@ -232,15 +293,21 @@ void KWinEventBridge::handleKWinOwnerChanged(const QString &service, const QStri
     if (newOwner.isEmpty()) {
         // KWin went away: the stream and every derived window state are invalid.
         m_kwinOwner.clear();
-        m_scriptLoaded = false;
+        setScriptLoaded(false);
         setConnected(false);
         if (m_active) {
+            // resetStreamState() invalidates snapshot readiness and its
+            // deadline: nothing from the dead KWin instance may keep the
+            // bridge looking authoritative.
             resetStreamState();
             emit desynchronized(QStringLiteral("kwin-owner-lost"));
         }
         return;
     }
 
+    // A new owner is a different KWin instance: the previous generation's
+    // readiness (including an already-arrived snapshot) is stale. scheduleReload()
+    // resets the stream state before anything is re-proven.
     m_kwinOwner = newOwner;
     setConnected(true);
     if (m_active)
@@ -262,7 +329,10 @@ void KWinEventBridge::reloadNow()
     if (!m_active)
         return;
 
+    // New generation: nothing is loaded or proven any more, and the previous
+    // generation's arrival deadline must not fire for this one.
     resetStreamState();
+    setScriptLoaded(false);
     // A fresh generation restarts the stream: the new script instance
     // numbers its records from 1 again, so the previous generation's last
     // accepted sequence must not survive (otherwise the new snapshot is
@@ -275,15 +345,32 @@ void KWinEventBridge::reloadNow()
         scheduleReload();
         return;
     }
-    if (!m_connected) {
-        m_scriptLoaded = false;
+    if (!m_connected)
         return; // deferred: the owner watcher reloads when KWin appears
-    }
     if (!loadScriptIntoKWin()) {
         scheduleReload();
         return;
     }
-    m_reloadBackoffMs = 200;
+    // K5: the load was accepted, which is NOT the same as the script
+    // delivering records — the script's own callDBus() cannot report delivery
+    // failures. Arm ONE bounded deadline for this generation; it is cancelled
+    // by the first validated snapshot and stopped by any stream reset, so a
+    // silent successful load retries instead of sitting trusted-but-empty.
+    m_snapshotTimer->start(kSnapshotArrivalMs);
+}
+
+void KWinEventBridge::handleSnapshotDeadline()
+{
+    // Stale callback guard: only the still-current, still-unproven stream of a
+    // running bridge may act on its own deadline.
+    if (!m_active || m_snapshotSeen)
+        return;
+    emit desynchronized(QStringLiteral("no-snapshot"));
+    // scheduleReload() resets the stream (stopping this timer) and ignores
+    // re-entry while a reload is already queued, so deadlines can never
+    // overlap or stack retry timers. Backoff is NOT reset here, so repeated
+    // silent loads back off exponentially.
+    scheduleReload();
 }
 
 bool KWinEventBridge::ensureScriptFile()
@@ -308,31 +395,53 @@ bool KWinEventBridge::ensureScriptFile()
 
 bool KWinEventBridge::loadScriptIntoKWin()
 {
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    QDBusInterface scripting(kKWinService, kScriptingPath, kScriptingIface, bus);
-    scripting.setTimeout(kDbusTimeoutMs);
-    if (!scripting.isValid())
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
         return false;
+
+    // Three sequential calls: each is individually bounded by kDbusTimeoutMs,
+    // and the sequence as a whole is bounded by kLoadBudgetMs so a hung KWin
+    // cannot freeze the GUI thread for their combined duration (AB-003 K1).
+    QElapsedTimer clock;
+    clock.start();
+    const auto budgetLeft = [&clock]() { return kLoadBudgetMs - int(clock.elapsed()); };
+    const auto callCeiling = [&budgetLeft]() { return qMin(kDbusTimeoutMs, budgetLeft()); };
 
     // Remove any previous instance under our stable pluginName (orphan cleanup
     // after a shell crash, or our own previous generation before a reload).
-    scripting.call(QStringLiteral("unloadScript"), m_pluginName);
+    // Best effort: an error reply here is ignored exactly as before.
+    if (budgetLeft() <= 0)
+        return false;
+    boundedKWinCall(bus, QLatin1String(kScriptingPath), QLatin1String(kScriptingIface),
+                    QStringLiteral("unloadScript"), {m_pluginName}, callCeiling());
 
-    const QDBusReply<int> id =
-        scripting.call(QStringLiteral("loadScript"), m_scriptPath, m_pluginName);
-    if (!id.isValid() || id.value() < 0)
+    if (budgetLeft() <= 0)
+        return false;
+    const QDBusMessage loaded =
+        boundedKWinCall(bus, QLatin1String(kScriptingPath), QLatin1String(kScriptingIface),
+                        QStringLiteral("loadScript"), {m_scriptPath, m_pluginName},
+                        callCeiling());
+    // Error replies (unknown service/interface, invalid path, timeout) and
+    // malformed replies both fail here, replacing the old QDBusReply checks.
+    if (loaded.type() != QDBusMessage::ReplyMessage || loaded.arguments().isEmpty())
+        return false;
+    bool idOk = false;
+    const int scriptId = loaded.arguments().constFirst().toInt(&idOk);
+    if (!idOk || scriptId < 0)
         return false;
 
-    QDBusInterface scriptObject(
-        kKWinService, QLatin1String(kScriptingPath) + QStringLiteral("/Script")
-                          + QString::number(id.value()),
-        kScriptIface, bus);
-    scriptObject.setTimeout(kDbusTimeoutMs);
-    const QDBusReply<void> ran = scriptObject.call(QStringLiteral("run"));
-    if (!ran.isValid())
+    if (budgetLeft() <= 0)
+        return false;
+    const QString scriptObjectPath =
+        QString(QLatin1String(kScriptingPath)) + QStringLiteral("/Script")
+        + QString::number(scriptId);
+    const QDBusMessage ran = boundedKWinCall(bus, scriptObjectPath,
+                                             QLatin1String(kScriptIface),
+                                             QStringLiteral("run"), {}, callCeiling());
+    if (ran.type() != QDBusMessage::ReplyMessage)
         return false;
 
-    m_scriptLoaded = true;
+    setScriptLoaded(true);
     return true;
 }
 
@@ -342,14 +451,33 @@ void KWinEventBridge::scheduleReload()
     if (m_reloadQueued)
         return;
     m_reloadQueued = true;
+    // Arm with the current delay, then double for the NEXT failure. Because
+    // only accepted records reset it, repeated unsuccessful reload cycles walk
+    // 200 -> 400 -> 800 ... and settle at kReloadBackoffMaxMs.
     m_reloadTimer->start(m_reloadBackoffMs);
-    m_reloadBackoffMs = qMin(m_reloadBackoffMs * 2, 5000);
+    m_reloadBackoffMs = qMin(m_reloadBackoffMs * 2, kReloadBackoffMaxMs);
 }
 
 void KWinEventBridge::resetStreamState()
 {
     m_pending.clear();
     m_flushTimer->stop();
+    // Snapshot readiness belongs to a stream, not to the bridge: reload,
+    // desync, KWin owner change and teardown all invalidate it, along with
+    // the arrival deadline armed for that stream.
+    m_snapshotTimer->stop();
+    if (m_snapshotSeen) {
+        m_snapshotSeen = false;
+        emit snapshotSeenChanged();
+    }
+}
+
+void KWinEventBridge::setScriptLoaded(bool loaded)
+{
+    if (m_scriptLoaded == loaded)
+        return;
+    m_scriptLoaded = loaded;
+    emit scriptLoadedChanged();
 }
 
 void KWinEventBridge::setConnected(bool connected)
