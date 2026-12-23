@@ -33,6 +33,17 @@
  * If the receiver disappears (Quickshell crash), the first failed delivery
  * disconnects every handler so the script goes quiet until the bridge
  * unloads it and loads a fresh generation.
+ *
+ * Per-window signal lifetime (AB-003 K4): window-scoped connections are
+ * bookkept per window id (windowConns) and are disconnected + pruned on
+ * windowRemoved, so the JS-side bookkeeping is bounded by the number of LIVE
+ * windows instead of by every window ever opened. KWin owns the Window QObjects
+ * and Qt drops connections from a destroyed sender, so this is JS bookkeeping
+ * hygiene, NOT a native leak fix. Each registration additionally carries an
+ * epoch (windowEpochs): a handler whose registration was superseded or removed
+ * is inert forever, which keeps the record stream duplicate-free even on a
+ * script engine where signal.disconnect() is unavailable and even if KWin
+ * re-emits windowAdded for the same Window object.
  */
 (function () {
     "use strict";
@@ -45,14 +56,29 @@
 
     var seq = 0;
     var dead = false;
-    var tracked = {};      // internalId -> window
-    var connections = [];  // [signal, handler]
+    var tracked = {};       // internalId -> window
+    var connections = [];   // workspace-level [signal, handler] (never grows)
+    var windowConns = {};   // internalId -> [[signal, handler], ...] live only
+    var windowEpochs = {};  // internalId -> registration epoch of the live watch
+    var epoch = 0;
 
-    function connectSignal(signal, handler) {
+    // sink defaults to the workspace-level list; window-scoped connections go
+    // to a per-window list so they can be disconnected and freed on removal.
+    function connectSignal(signal, handler, sink) {
         if (!signal || typeof signal.connect !== "function") return false;
         signal.connect(handler);
-        connections.push([signal, handler]);
+        (sink || connections).push([signal, handler]);
         return true;
+    }
+
+    function disconnectSignal(sig, handler) {
+        try {
+            if (sig && typeof sig.disconnect === "function") sig.disconnect(handler);
+        } catch (e) {
+            // Unsupported on this engine: the epoch guard below already makes
+            // the stale handler inert, so removal semantics do not depend on
+            // disconnect() being available.
+        }
     }
 
     function send(record) {
@@ -150,16 +176,47 @@
             uuid = String(w.internalId);
         } catch (e) { return false; }
         if (!uuid || tracked[uuid]) return false;
+        var myEpoch = ++epoch;
         tracked[uuid] = w;
-        connectSignal(w.frameGeometryChanged, function () { sendUpdate(w); });
-        connectSignal(w.minimizedChanged, function () { sendUpdate(w); });
-        connectSignal(w.desktopsChanged, function () { sendUpdate(w); });
-        connectSignal(w.outputChanged, function () { sendUpdate(w); });
-        connectSignal(w.fullScreenChanged, function () { sendUpdate(w); });
-        connectSignal(w.maximizedChanged, function () { sendUpdate(w); });
-        connectSignal(w.keepAboveChanged, function () { sendUpdate(w); });
-        connectSignal(w.interactiveMoveResizeStepped, function () { sendUpdate(w); });
+        windowEpochs[uuid] = myEpoch;
+        var sink = [];
+        windowConns[uuid] = sink;
+        // One handler object for all eight signals of this registration, and it
+        // only emits while its OWN registration is the live one for this id.
+        // That is the duplicate-proof guarantee: if this window identity is
+        // removed and later reintroduced (same or different Window object),
+        // a superseded registration's handler can never emit again, so each
+        // signal produces exactly one "update" record regardless of whether
+        // disconnect() is supported or takes effect.
+        function emitUpdate() {
+            if (windowEpochs[uuid] !== myEpoch) return; // superseded/removed
+            sendUpdate(w);
+        }
+        connectSignal(w.frameGeometryChanged, emitUpdate, sink);
+        connectSignal(w.minimizedChanged, emitUpdate, sink);
+        connectSignal(w.desktopsChanged, emitUpdate, sink);
+        connectSignal(w.outputChanged, emitUpdate, sink);
+        connectSignal(w.fullScreenChanged, emitUpdate, sink);
+        connectSignal(w.maximizedChanged, emitUpdate, sink);
+        connectSignal(w.keepAboveChanged, emitUpdate, sink);
+        connectSignal(w.interactiveMoveResizeStepped, emitUpdate, sink);
         return true;
+    }
+
+    // Release every JS reference this watch holds for a window: disconnect the
+    // handlers, drop the connection list and retire the epoch. Called on
+    // windowRemoved; nothing here touches the Window object itself (KWin owns
+    // and destroys it).
+    function unwatchWindow(uuid) {
+        delete tracked[uuid];
+        delete windowEpochs[uuid];
+        var conns = windowConns[uuid];
+        if (!conns) return;
+        delete windowConns[uuid];
+        for (var i = 0; i < conns.length; i++) {
+            disconnectSignal(conns[i][0], conns[i][1]);
+        }
+        conns.length = 0;
     }
 
     connectSignal(workspace.windowAdded, function (w) {
@@ -172,7 +229,7 @@
         var uuid = null;
         try { uuid = String(w.internalId); } catch (e) {}
         if (!uuid || !tracked[uuid]) return;
-        delete tracked[uuid];
+        unwatchWindow(uuid);
         send({ type: "remove", uuid: uuid });
     });
 
