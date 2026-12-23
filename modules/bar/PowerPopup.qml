@@ -10,7 +10,15 @@ AnchoredPopup {
     implicitWidth: 190
     implicitHeight: powerCol.implicitHeight + 16
 
+    property bool dryRun: false
     signal actionTriggered()
+    signal sessionActionRequested(string action)
+
+    function triggerSessionAction(action) {
+        root.sessionActionRequested(action);
+        root.actionTriggered();
+        return SessionService.dispatch(action, root.dryRun);
+    }
 
     ColumnLayout {
         id: powerCol
@@ -66,10 +74,7 @@ AnchoredPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    root.actionTriggered();
-                    KWinService.lockSession();
-                }
+                onClicked: root.triggerSessionAction("lock")
             }
         }
 
@@ -92,7 +97,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Log Out"
+                    text: "Log Out..."
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -104,10 +109,7 @@ AnchoredPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    root.actionTriggered();
-                    Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"]);
-                }
+                onClicked: root.triggerSessionAction("logout")
             }
         }
 
@@ -142,10 +144,7 @@ AnchoredPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    root.actionTriggered();
-                    Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"]);
-                }
+                onClicked: root.triggerSessionAction("reboot")
             }
         }
 
@@ -181,10 +180,29 @@ AnchoredPopup {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    root.actionTriggered();
-                    Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"]);
-                }
+                onClicked: root.triggerSessionAction("shutdown")
+            }
+        }
+
+        // Fail-closed confirmation error banner (shown only after a failed prompt)
+        Rectangle {
+            Layout.fillWidth: true
+            visible: SessionService.lastError.length > 0
+            implicitHeight: errorText.implicitHeight + 10
+            radius: Theme.radiusSmall
+            color: Theme.alpha(Theme.error, 0.14)
+            border.color: Theme.alpha(Theme.error, 0.45)
+            border.width: 1
+
+            Text {
+                id: errorText
+                anchors.fill: parent
+                anchors.margins: 5
+                text: SessionService.lastErrorSummary + "\n" + SessionService.lastError
+                color: Theme.error
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeCaption
+                wrapMode: Text.Wrap
             }
         }
     }

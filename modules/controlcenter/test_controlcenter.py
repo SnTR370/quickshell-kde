@@ -133,9 +133,13 @@ class TestControlCenterModule(unittest.TestCase):
             with open(filepath, "r", encoding="utf-8") as f:
                 code = f.read()
 
-            # Should not create ad-hoc background processes or listeners
+            # Should not create ad-hoc background processes or listeners,
+            # nor bypass KDE LogoutPrompt with direct org.kde.Shutdown calls
             self.assertNotIn("org.freedesktop.Notifications", code)
             self.assertNotIn("dbus-monitor", code)
+            self.assertNotIn("org.kde.Shutdown", code)
+            self.assertNotIn("logoutAndReboot", code)
+            self.assertNotIn("logoutAndShutdown", code)
 
     def test_08_badge_color_api_and_scroll_support(self):
         """Static check: Verify Badge uses badgeColor property and ControlCenter includes ScrollView."""
@@ -230,10 +234,10 @@ Scope {
             const naturalHeight = ccStandalone.naturalHeight;
 
             // 5. Verify SessionRow dry-run actions fire signals without executing destructive commands
-            sessionRow.dispatchSessionAction("lock", []);
-            sessionRow.dispatchSessionAction("logout", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"]);
-            sessionRow.dispatchSessionAction("reboot", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"]);
-            sessionRow.dispatchSessionAction("shutdown", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"]);
+            sessionRow.dispatchSessionAction("lock");
+            sessionRow.dispatchSessionAction("logout");
+            sessionRow.dispatchSessionAction("reboot");
+            sessionRow.dispatchSessionAction("shutdown");
 
             console.log("CC_RUNTIME_RESULT:" + JSON.stringify({
                 startsClosed: startsClosed,

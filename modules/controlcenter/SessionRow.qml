@@ -12,19 +12,10 @@ RowLayout {
     signal actionTriggered()
     signal sessionActionRequested(string action)
 
-    function dispatchSessionAction(action, cmd) {
+    function dispatchSessionAction(action) {
         root.sessionActionRequested(action);
         root.actionTriggered();
-        if (root.dryRun || Quickshell.env("QUICKSHELL_TEST_MODE") === "1") {
-            return;
-        }
-        if (action === "lock") {
-            KWinService.lockSession();
-        } else if (action === "settings") {
-            KWinService.toggleKdeSettings("");
-        } else if (cmd && cmd.length > 0) {
-            Quickshell.execDetached(cmd);
-        }
+        return SessionService.dispatch(action, root.dryRun);
     }
 
     spacing: 8
@@ -37,7 +28,7 @@ RowLayout {
         iconSize: 18
         iconColor: Theme.foreground
         tooltip: "KDE System Settings"
-        onClicked: root.dispatchSessionAction("settings", [])
+        onClicked: root.dispatchSessionAction("settings")
     }
 
     Item {
@@ -51,7 +42,7 @@ RowLayout {
         iconSize: 18
         iconColor: Theme.foreground
         tooltip: "Lock Screen"
-        onClicked: root.dispatchSessionAction("lock", [])
+        onClicked: root.dispatchSessionAction("lock")
     }
 
     IconButton {
@@ -61,7 +52,7 @@ RowLayout {
         iconSize: 18
         iconColor: Theme.foreground
         tooltip: "Log Out"
-        onClicked: root.dispatchSessionAction("logout", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"])
+        onClicked: root.dispatchSessionAction("logout")
     }
 
     IconButton {
@@ -71,7 +62,7 @@ RowLayout {
         iconSize: 18
         iconColor: Theme.warning
         tooltip: "Restart"
-        onClicked: root.dispatchSessionAction("reboot", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"])
+        onClicked: root.dispatchSessionAction("reboot")
     }
 
     IconButton {
@@ -81,6 +72,6 @@ RowLayout {
         iconSize: 18
         iconColor: Theme.error
         tooltip: "Shut Down"
-        onClicked: root.dispatchSessionAction("shutdown", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"])
+        onClicked: root.dispatchSessionAction("shutdown")
     }
 }
