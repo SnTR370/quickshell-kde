@@ -21,8 +21,13 @@ Singleton {
         { id: "tokyo-night", name: "Tokyo Night" }
     ]
 
+    // Separated lifecycle states:
+    // - requestedThemeId: latest validated theme id requested (in flight or desired)
+    // - appliedThemeId:   last theme that loaded, passed token validation, and applied
+    // - persistedThemeId: last theme id known to be persisted in theme_config.json
     property string requestedThemeId: ""
     property string appliedThemeId: ""
+    property string persistedThemeId: ""
     property string lastThemeError: ""
     property bool themeLoadInFlight: false
     property var _loaderState: ThemeLoader.createState()
@@ -42,6 +47,7 @@ Singleton {
     function _syncLoaderProperties() {
         root.requestedThemeId = root._loaderState.desiredThemeId;
         root.appliedThemeId = root._loaderState.appliedThemeId;
+        root.persistedThemeId = root._loaderState.persistedThemeId;
         root.themeLoadInFlight = root._loaderState.inFlight !== null;
         root.lastThemeError = root._loaderState.lastError
             ? (root._loaderState.lastError.themeId + " (" + root._loaderState.lastError.phase + "): " + root._loaderState.lastError.detail)
@@ -58,8 +64,14 @@ Singleton {
         }
     }
 
-    function _requestTheme(themeId, source) {
-        const res = ThemeLoader.requestTheme(root._loaderState, themeId, source, root._themeFilePath);
+    function _requestTheme(themeId, source, persist) {
+        const res = ThemeLoader.requestTheme(
+            root._loaderState,
+            themeId,
+            source,
+            root._themeFilePath,
+            { persist: !!persist }
+        );
         root._syncLoaderProperties();
         if (res.kind === "start") {
             root._startFileRead(res.request);
@@ -69,18 +81,32 @@ Singleton {
 
     function _handleReadCompletion(completedRequestId, outcome) {
         const res = ThemeLoader.completeRead(root._loaderState, completedRequestId, outcome, root._themeFilePath);
-        root._syncLoaderProperties();
 
         if (res.kind === "apply") {
-            Theme.applyTheme(res.themeData);
+            try {
+                Theme.applyTheme(res.themeData);
+            } catch (e) {
+                Log.error("ThemeService", "Failed to apply theme " + res.themeId + ": " + e);
+                root._syncLoaderProperties();
+                return;
+            }
+            root._syncLoaderProperties();
             Log.info("ThemeService", "Applied theme: " + res.themeId);
-        } else if (res.kind === "superseded") {
-            Log.debug("ThemeService", "Discarded superseded theme load: " + res.supersededThemeId);
-        } else if (res.kind === "error" || res.kind === "error-recover") {
-            Log.error(
-                "ThemeService",
-                "Failed to load theme " + res.error.themeId + " (" + res.error.phase + "): " + res.error.detail
-            );
+            // Persist ONLY after an explicit saveThemeSelection() load succeeds
+            // authoritatively and the validated theme has been applied.
+            if (res.shouldPersist) {
+                themeConfigStore.save({ "activeTheme": res.themeId });
+            }
+        } else {
+            root._syncLoaderProperties();
+            if (res.kind === "superseded") {
+                Log.debug("ThemeService", "Discarded superseded theme load: " + res.supersededThemeId);
+            } else if (res.kind === "error" || res.kind === "error-recover") {
+                Log.error(
+                    "ThemeService",
+                    "Failed to load theme " + res.error.themeId + " (" + res.error.phase + "): " + res.error.detail
+                );
+            }
         }
 
         if (res.nextRequest) {
@@ -99,7 +125,14 @@ Singleton {
                     Log.warn("ThemeService", "Rejected invalid theme id: " + parsed.activeTheme);
                     return;
                 }
-                root._requestTheme(parsed.activeTheme, "config");
+                ThemeLoader.recordPersistedTheme(root._loaderState, parsed.activeTheme);
+                root._requestTheme(parsed.activeTheme, "config", false);
+            }
+        }
+        onSavedValue: data => {
+            if (data && data.activeTheme && root.isValidThemeId(data.activeTheme)) {
+                ThemeLoader.recordPersistedTheme(root._loaderState, data.activeTheme);
+                root._syncLoaderProperties();
             }
         }
     }
@@ -112,12 +145,13 @@ Singleton {
         return ThemeLoader.isValidThemeId(themeId);
     }
 
+    // Apply a theme in memory without persisting it to theme_config.json.
     function selectTheme(themeId) {
         if (!isValidThemeId(themeId)) {
             Log.warn("ThemeService", "Rejected invalid theme id: " + themeId);
             return;
         }
-        root._requestTheme(themeId, "user");
+        root._requestTheme(themeId, "user", false);
     }
 
     // Single non-blocking async read-only FileView owned strictly by the
@@ -134,12 +168,16 @@ Singleton {
 
         onLoaded: {
             const reqId = themeFileView.activeRequestId;
+            if (reqId === 0) return;
+            themeFileView.activeRequestId = 0;
             const text = themeFileView.text();
             root._handleReadCompletion(reqId, { ok: true, text: text });
         }
 
         onLoadFailed: error => {
             const reqId = themeFileView.activeRequestId;
+            if (reqId === 0) return;
+            themeFileView.activeRequestId = 0;
             root._handleReadCompletion(reqId, {
                 ok: false,
                 errorCode: error,
@@ -148,17 +186,17 @@ Singleton {
         }
     }
 
+    // Load, validate, apply, and ONLY THEN persist the selected theme id.
     function saveThemeSelection(themeId) {
         if (!isValidThemeId(themeId)) {
             Log.warn("ThemeService", "Refused to save invalid theme id: " + themeId);
             return;
         }
         const cleanId = themeId.trim();
-        root._requestTheme(cleanId, "user");
-        themeConfigStore.save({ "activeTheme": cleanId });
+        root._requestTheme(cleanId, "user", true);
     }
 
     Component.onCompleted: {
-        root._requestTheme(ThemeLoader.DEFAULT_THEME_ID, "default");
+        root._requestTheme(ThemeLoader.DEFAULT_THEME_ID, "default", false);
     }
 }
