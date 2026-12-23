@@ -260,7 +260,7 @@ Singleton {
         }
 
         root.osdPulse();
-        Quickshell.execDetached(["qdbus6", "org.kde.ScreenBrightness", targetDisp.path, "org.kde.ScreenBrightness.SetBrightness", targetVal.toString(), "0"]);
+        Quickshell.execDetached(["qdbus6", "org.kde.ScreenBrightness", targetDisp.path, "org.kde.ScreenBrightness.Display.SetBrightness", targetVal.toString(), "0"]);
     }
 
     function setBrightness(ratio) {
