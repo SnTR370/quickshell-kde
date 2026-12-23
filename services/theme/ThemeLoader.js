@@ -1,19 +1,21 @@
 .pragma library
 
-// Pure ThemeService request-ownership, token-validation, persistence-gating,
-// and path-resolution engine (no QML/IO deps; deterministically unit-testable
-// under Node vm).
+// Pure ThemeService request-ownership, token-validation, apply-commit,
+// persistence-gating, and path-resolution engine (no QML/IO deps;
+// deterministically unit-testable under Node vm).
 //
 // Core invariants:
 // 1. One authoritative request identity (monotonic requestId / latestRequestId).
 // 2. Single-flight reader ownership (at most one active FileView read at a time)
 //    with coalesced pending supersession.
 // 3. Explicit stale/out-of-order completion rejection and superseded payload drop.
-// 4. Separate requested (desiredThemeId), validated/applied (appliedThemeId),
-//    and persisted (persistedThemeId) states: an explicit save request only
-//    persists after its authoritative load passes token validation and applies.
-// 5. Supplied theme tokens are validated against Theme.qml's actual QML types
-//    while preserving partial and user-defined themes.
+// 4. Separate requested (desiredThemeId), applied (appliedThemeId / hasAppliedTheme),
+//    and persisted (persistedThemeId) states: applied state updates ONLY after
+//    applyTheme() succeeds, and explicit save requests persist ONLY after apply.
+// 5. Color validation delegates to Qt 6's native Qt.color() (QColor::fromString)
+//    when injected by QML, with a minimal documented QColor::fromString hex
+//    (#RGB, #RRGGBB, #AARRGGBB, #RRRGGGBBB, #RRRRGGGGBBBB) + "transparent"
+//    compatibility fallback for non-Qt JS environments.
 // 6. Plain filesystem path resolution via Quickshell.shellPath (preserving spaces
 //    and symlinked installation roots without file:// URL percent-encoding bugs).
 
@@ -34,36 +36,9 @@ var FONT_TOKEN_KEYS = [
     "fontFamily", "fontFamilyMono"
 ];
 
-// Standard SVG 1.1 / CSS color keywords accepted by Qt QColor::fromString.
-var NAMED_COLORS = (function() {
-    var list = (
-        "transparent aliceblue antiquewhite aqua aquamarine azure beige bisque black " +
-        "blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate " +
-        "coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod " +
-        "darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange " +
-        "darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray " +
-        "darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey " +
-        "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold " +
-        "goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory " +
-        "khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral " +
-        "lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink " +
-        "lightsalmon lightseagreen lightskyblue lightslategray lightslategrey " +
-        "lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine " +
-        "mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue " +
-        "mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream " +
-        "mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered " +
-        "orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff " +
-        "peru pink plum powderblue purple rebeccapurple red rosybrown royalblue " +
-        "saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue " +
-        "slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise " +
-        "violet wheat white whitesmoke yellow yellowgreen"
-    ).split(" ");
-    var set = {};
-    for (var i = 0; i < list.length; i++) {
-        set[list[i]] = true;
-    }
-    return set;
-})();
+// Documented Qt 6 QColor::fromString hexadecimal formats only:
+// #RGB (3), #RRGGBB (6), #AARRGGBB (8), #RRRGGGBBB (9), #RRRRGGGGBBBB (12).
+var QCOLOR_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}|[0-9a-fA-F]{9}|[0-9a-fA-F]{12})$/;
 
 function isValidThemeId(themeId) {
     if (typeof themeId !== "string") return false;
@@ -73,32 +48,26 @@ function isValidThemeId(themeId) {
     return id.indexOf("..") === -1;
 }
 
-function isValidColorValue(value) {
+function isValidFallbackColorValue(value) {
     if (typeof value !== "string") return false;
     var s = value.trim();
     if (s.length === 0) return false;
-    if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) {
-        return true;
+    if (s.toLowerCase() === "transparent") return true;
+    return QCOLOR_HEX_RE.test(s);
+}
+
+function isValidColorValue(value, colorValidator) {
+    if (typeof value !== "string") return false;
+    var s = value.trim();
+    if (s.length === 0) return false;
+    if (typeof colorValidator === "function") {
+        try {
+            return colorValidator(s) === true;
+        } catch (e) {
+            return false;
+        }
     }
-    var lower = s.toLowerCase();
-    if (NAMED_COLORS[lower] === true) {
-        return true;
-    }
-    var rgbMatch = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(lower);
-    if (rgbMatch) {
-        return Number(rgbMatch[1]) <= 255
-            && Number(rgbMatch[2]) <= 255
-            && Number(rgbMatch[3]) <= 255;
-    }
-    var rgbaMatch = /^rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d+(?:\.\d+)?|\.\d+)\s*\)$/.exec(lower);
-    if (rgbaMatch) {
-        var alpha = Number(rgbaMatch[4]);
-        return Number(rgbaMatch[1]) <= 255
-            && Number(rgbaMatch[2]) <= 255
-            && Number(rgbaMatch[3]) <= 255
-            && isFinite(alpha) && alpha >= 0 && alpha <= 1;
-    }
-    return false;
+    return isValidFallbackColorValue(s);
 }
 
 function isValidRadiusValue(value) {
@@ -135,7 +104,7 @@ function resolveShellFilePath(relativePath, shellPathFn, fallbackUrl) {
     return urlToLocalPath(fallbackUrl);
 }
 
-function parseThemeJson(rawText, expectedThemeId) {
+function parseThemeJson(rawText, expectedThemeId, colorValidator) {
     if (typeof rawText !== "string" || rawText.trim().length === 0) {
         return { ok: false, phase: "parse", detail: "Empty theme file" };
     }
@@ -165,11 +134,11 @@ function parseThemeJson(rawText, expectedThemeId) {
 
     var validTokenCount = 0;
 
-    // Validate every supplied color token against Qt QColor string contracts.
+    // Validate every supplied color token via Qt native validator (or minimal fallback).
     for (var i = 0; i < COLOR_TOKEN_KEYS.length; i++) {
         var cKey = COLOR_TOKEN_KEYS[i];
         if (parsed[cKey] !== undefined) {
-            if (!isValidColorValue(parsed[cKey])) {
+            if (!isValidColorValue(parsed[cKey], colorValidator)) {
                 return { ok: false, phase: "validate", detail: "Invalid color value for token '" + cKey + "'" };
             }
             normalized[cKey] = parsed[cKey].trim();
@@ -334,7 +303,9 @@ function _maybeStartRecovery(state, failedThemeId, resolvePathFn) {
     return recoveryReq;
 }
 
-function completeRead(state, completedRequestId, outcome, resolvePathFn) {
+function completeRead(state, completedRequestId, outcome, resolvePathFn, options) {
+    var opts = options || {};
+
     // Reject out-of-order or stale completions that do not own the active slot.
     if (state.inFlight === null || state.inFlight.requestId !== completedRequestId) {
         return {
@@ -388,7 +359,7 @@ function completeRead(state, completedRequestId, outcome, resolvePathFn) {
     }
 
     // Authoritative completion: parse and validate theme JSON + supplied token types.
-    var parsed = parseThemeJson(outcome.text, completed.themeId);
+    var parsed = parseThemeJson(outcome.text, completed.themeId, opts.colorValidator);
     if (!parsed.ok) {
         state.lastError = {
             themeId: completed.themeId,
@@ -402,6 +373,46 @@ function completeRead(state, completedRequestId, outcome, resolvePathFn) {
             shouldPersist: false,
             error: state.lastError,
             nextRequest: recoveryOnParse
+        };
+    }
+
+    // Apply BEFORE updating appliedThemeId / hasAppliedTheme so a failing
+    // Theme.applyTheme() never leaves prematurely committed applied state
+    // and never triggers persistence.
+    if (typeof opts.applyTheme !== "function") {
+        state.lastError = {
+            themeId: completed.themeId,
+            phase: "apply",
+            detail: "No theme applier provided"
+        };
+        var recoveryOnMissingApplier = _maybeStartRecovery(state, completed.themeId, resolvePathFn);
+        return {
+            kind: recoveryOnMissingApplier ? "error-recover" : "error",
+            applied: false,
+            shouldPersist: false,
+            error: state.lastError,
+            nextRequest: recoveryOnMissingApplier
+        };
+    }
+
+    try {
+        var applyResult = opts.applyTheme(parsed.data);
+        if (applyResult === false) {
+            throw new Error("Theme applier returned false");
+        }
+    } catch (e) {
+        state.lastError = {
+            themeId: completed.themeId,
+            phase: "apply",
+            detail: String(e)
+        };
+        var recoveryOnApply = _maybeStartRecovery(state, completed.themeId, resolvePathFn);
+        return {
+            kind: recoveryOnApply ? "error-recover" : "error",
+            applied: false,
+            shouldPersist: false,
+            error: state.lastError,
+            nextRequest: recoveryOnApply
         };
     }
 

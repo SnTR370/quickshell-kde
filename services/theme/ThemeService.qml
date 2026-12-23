@@ -23,7 +23,7 @@ Singleton {
 
     // Separated lifecycle states:
     // - requestedThemeId: latest validated theme id requested (in flight or desired)
-    // - appliedThemeId:   last theme that loaded, passed token validation, and applied
+    // - appliedThemeId:   last theme that loaded, passed validation, and applied cleanly
     // - persistedThemeId: last theme id known to be persisted in theme_config.json
     property string requestedThemeId: ""
     property string appliedThemeId: ""
@@ -42,6 +42,20 @@ Singleton {
 
     function _themeFilePath(themeId) {
         return root._resolveShellPath("themes/" + themeId + ".json", "../../themes/" + themeId + ".json");
+    }
+
+    // Native Qt 6.2+ QColor::fromString validation via Qt.color(name).
+    // Throws a JS error on invalid color names/formats inside QtObject::color().
+    function _isValidQtColor(value) {
+        if (typeof value !== "string") return false;
+        const trimmed = value.trim();
+        if (trimmed.length === 0) return false;
+        try {
+            const parsed = Qt.color(trimmed);
+            return parsed !== null && parsed !== undefined;
+        } catch (e) {
+            return false;
+        }
     }
 
     function _syncLoaderProperties() {
@@ -80,33 +94,34 @@ Singleton {
     }
 
     function _handleReadCompletion(completedRequestId, outcome) {
-        const res = ThemeLoader.completeRead(root._loaderState, completedRequestId, outcome, root._themeFilePath);
+        const res = ThemeLoader.completeRead(
+            root._loaderState,
+            completedRequestId,
+            outcome,
+            root._themeFilePath,
+            {
+                colorValidator: root._isValidQtColor,
+                applyTheme: function(themeData) {
+                    Theme.applyTheme(themeData);
+                }
+            }
+        );
+        root._syncLoaderProperties();
 
         if (res.kind === "apply") {
-            try {
-                Theme.applyTheme(res.themeData);
-            } catch (e) {
-                Log.error("ThemeService", "Failed to apply theme " + res.themeId + ": " + e);
-                root._syncLoaderProperties();
-                return;
-            }
-            root._syncLoaderProperties();
             Log.info("ThemeService", "Applied theme: " + res.themeId);
             // Persist ONLY after an explicit saveThemeSelection() load succeeds
-            // authoritatively and the validated theme has been applied.
+            // authoritatively and Theme.applyTheme() completes without error.
             if (res.shouldPersist) {
                 themeConfigStore.save({ "activeTheme": res.themeId });
             }
-        } else {
-            root._syncLoaderProperties();
-            if (res.kind === "superseded") {
-                Log.debug("ThemeService", "Discarded superseded theme load: " + res.supersededThemeId);
-            } else if (res.kind === "error" || res.kind === "error-recover") {
-                Log.error(
-                    "ThemeService",
-                    "Failed to load theme " + res.error.themeId + " (" + res.error.phase + "): " + res.error.detail
-                );
-            }
+        } else if (res.kind === "superseded") {
+            Log.debug("ThemeService", "Discarded superseded theme load: " + res.supersededThemeId);
+        } else if (res.kind === "error" || res.kind === "error-recover") {
+            Log.error(
+                "ThemeService",
+                "Failed to load theme " + res.error.themeId + " (" + res.error.phase + "): " + res.error.detail
+            );
         }
 
         if (res.nextRequest) {

@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
 """
-ThemeService validation, startup consistency, persistence gating, token
-validation, and shellPath resolution tests.
+ThemeService validation, startup consistency, apply-commit atomicity,
+persistence gating, native Qt color validation, and shellPath resolution tests.
 
 Safe-by-default layers (executed by `python3 -m unittest discover -s tests`):
 1. Static contracts + qmllint on `services/theme/ThemeService.qml` (validation
-   gates, non-blocking FileView configuration, Quickshell.shellPath usage,
-   no legacy file:// string stripping, deferred persistence only after apply,
-   JsonStore preservation).
+   gates, non-blocking FileView configuration, native Qt.color() delegation,
+   Quickshell.shellPath usage, no legacy file:// string stripping, apply-before-
+   commit + deferred persistence, JsonStore preservation).
 2. Deterministic Node `vm` behavioral tests against `services/theme/ThemeLoader.js`:
    - Delayed default theme load followed by configured theme load
    - Rapid consecutive theme selections with pending supersession
    - Out-of-order and superseded completions (both success and failure)
-   - Token type validation matching Theme.qml contracts (colors, radii, fonts,
-     metadata) while preserving valid partial and user-defined themes
+   - Token validation matching documented Qt 6 QColor::fromString hex formats
+     (#RGB, #RRGGBB, #AARRGGBB, #RRRGGGBBB, #RRRRGGGGBBBB) + "transparent",
+     delegating to injected native Qt.color() validator when provided, and
+     rejecting unsupported #1234 and rgb()/rgba() syntax
+   - Applied-state consistency: appliedThemeId and hasAppliedTheme update ONLY
+     after applyTheme() succeeds; failed applyTheme() (throwing / false / missing)
+     never updates applied state, never persists, and triggers cold-start recovery
    - Deferred persistence gating: separate requested / applied / persisted
      states; persist ONLY after authoritative saveThemeSelection() load
-     succeeds; never persist failed reads, invalid data, superseded saves,
-     plain selectTheme(), or automatic startup fallback themes
+     succeeds and applies; never persist failed reads, invalid data, failed
+     applies, superseded saves, plain selectTheme(), or automatic startup fallback
    - Missing file and failed read handling (preserving active theme, cold-start
      recovery to breeze-dark, no recovery loop if default fails)
    - Startup ordering (config-before-default, user-before-late-config, same-theme coalesce)
@@ -27,8 +32,8 @@ Safe-by-default layers (executed by `python3 -m unittest discover -s tests`):
 
 Note on validation boundaries:
 - Layers 1-3 verify static contracts, pure JS state/validation logic under
-  synthetic request IDs, and real filesystem path resolution. They do NOT
-  execute Quickshell's C++ FileView runtime.
+  synthetic request IDs / mock appliers, and real filesystem path resolution.
+  They do NOT execute Quickshell's C++ FileView or Qt 6 QML Qt.color() runtime.
 
 Opt-in offscreen layer (`QS_KDE_OFFSCREEN_TESTS=1`):
 - `TestThemeServiceValidation.test_probe_validation_results` remains gated via
@@ -103,13 +108,30 @@ const out = {};
 
 const resolvePath = id => (input.shellDir ? (input.shellDir + '/themes/' + id + '.json') : ('/shell/themes/' + id + '.json'));
 
+function buildColorValidator(spec) {
+    if (!spec) return undefined;
+    if (spec.mode === 'allowList') {
+        const set = new Set(spec.allowed || []);
+        return s => set.has(s);
+    }
+    if (spec.mode === 'throwOnInvalid') {
+        const set = new Set(spec.allowed || []);
+        return s => {
+            if (!set.has(s)) throw new Error('Invalid color name: ' + s);
+            return true;
+        };
+    }
+    return undefined;
+}
+
 if (input.op === 'validateIds') {
     out.results = {};
     for (const [k, v] of Object.entries(input.cases)) {
         out.results[k] = ctx.isValidThemeId(v);
     }
 } else if (input.op === 'parse') {
-    out.parsed = ctx.parseThemeJson(input.raw, input.expectedId);
+    const validator = buildColorValidator(input.colorValidator);
+    out.parsed = ctx.parseThemeJson(input.raw, input.expectedId, validator);
 } else if (input.op === 'resolvePath') {
     const shellPathFn = input.hasShellPath
         ? (rel => input.shellDir + '/' + rel)
@@ -121,6 +143,7 @@ if (input.op === 'validateIds') {
     const applied = [];
     const persisted = [];
     const started = [];
+    const validator = buildColorValidator(input.colorValidator);
 
     for (const ev of input.events) {
         if (ev.type === 'recordPersisted') {
@@ -131,13 +154,18 @@ if (input.op === 'validateIds') {
             if (res.kind === 'start') started.push(res.request);
             steps.push({ ev, res, state: JSON.parse(JSON.stringify(state)) });
         } else if (ev.type === 'complete') {
-            const res = ctx.completeRead(state, ev.requestId, ev.outcome, resolvePath);
-            if (res.kind === 'apply') {
-                applied.push(res.themeData);
-                if (res.shouldPersist) {
-                    persisted.push(res.themeId);
-                    ctx.recordPersistedTheme(state, res.themeId);
-                }
+            const completeOpts = { colorValidator: validator };
+            if (ev.applyMode === 'throw') {
+                completeOpts.applyTheme = () => { throw new Error(ev.applyError || 'Theme.applyTheme failed'); };
+            } else if (ev.applyMode === 'returnFalse') {
+                completeOpts.applyTheme = () => false;
+            } else if (ev.applyMode !== 'missing') {
+                completeOpts.applyTheme = data => { applied.push(data); };
+            }
+            const res = ctx.completeRead(state, ev.requestId, ev.outcome, resolvePath, completeOpts);
+            if (res.kind === 'apply' && res.shouldPersist) {
+                persisted.push(res.themeId);
+                ctx.recordPersistedTheme(state, res.themeId);
             }
             if (res.nextRequest) started.push(res.nextRequest);
             steps.push({ ev, res, state: JSON.parse(JSON.stringify(state)) });
@@ -182,9 +210,12 @@ class TestThemeServiceValidation(unittest.TestCase):
         self.assertIn('if (!isValidThemeId(themeId)) {\n            Log.warn("ThemeService", "Rejected invalid theme id: " + themeId);', src)
         self.assertIn('if (!isValidThemeId(themeId)) {\n            Log.warn("ThemeService", "Refused to save invalid theme id: " + themeId);', src)
 
-    def test_fileview_non_blocking_deferred_persistence_and_shellpath_contracts(self):
+    def test_fileview_native_color_apply_atomicity_and_shellpath_contracts(self):
         with open(THEME_SERVICE_QML, encoding="utf-8") as f:
             src = f.read()
+        with open(THEME_LOADER_JS, encoding="utf-8") as f:
+            loader_src = f.read()
+
         # Non-blocking read-only FileView owned by ThemeLoader state machine
         self.assertIn("FileView {", src)
         self.assertIn("preload: true", src)
@@ -196,6 +227,18 @@ class TestThemeServiceValidation(unittest.TestCase):
         self.assertNotIn('["cat",', src)
         self.assertNotIn("Process {", src)
 
+        # Native Qt 6.2+ Qt.color() delegation; no large hardcoded named-color table or CSS rgb/rgba parser
+        self.assertIn("function _isValidQtColor(value)", src)
+        self.assertIn("Qt.color(trimmed)", src)
+        self.assertIn("colorValidator: root._isValidQtColor", src)
+        self.assertNotIn("NAMED_COLORS", loader_src)
+        self.assertNotIn("rgb(", loader_src)
+        self.assertNotIn("rgba(", loader_src)
+
+        # Apply happens inside ThemeLoader.completeRead before applied state updates
+        self.assertIn("applyTheme: function(themeData)", src)
+        self.assertIn("Theme.applyTheme(themeData);", src)
+
         # Native Quickshell.shellPath replaces fragile file:// string stripping
         self.assertIn("Quickshell.shellPath(rel)", src)
         self.assertNotIn('.toString().replace(/^file:\\/\\//, "")', src)
@@ -205,9 +248,8 @@ class TestThemeServiceValidation(unittest.TestCase):
         self.assertIn("property string appliedThemeId:", src)
         self.assertIn("property string persistedThemeId:", src)
         self.assertIn("if (res.shouldPersist)", src)
-        self.assertIn("Theme.applyTheme(res.themeData);", src)
-        self.assertIn("themeConfigStore.save({ \"activeTheme\": res.themeId });", src)
-        # Helper to slice brace-balanced QML function body accurately
+        self.assertIn('themeConfigStore.save({ "activeTheme": res.themeId });', src)
+
         def fn_body(sig):
             start = src.index(sig)
             open_idx = src.index("{", start)
@@ -221,12 +263,10 @@ class TestThemeServiceValidation(unittest.TestCase):
                         return src[open_idx + 1:idx]
             raise AssertionError(f"Unclosed function block for {sig}")
 
-        # saveThemeSelection() must NOT call themeConfigStore.save() directly before read/apply
         save_body = fn_body("function saveThemeSelection(themeId)")
         self.assertNotIn("themeConfigStore.save(", save_body)
         self.assertIn('root._requestTheme(cleanId, "user", true);', save_body)
 
-        # selectTheme() must request without persistence
         sel_body = fn_body("function selectTheme(themeId)")
         self.assertNotIn("themeConfigStore.save(", sel_body)
         self.assertIn('root._requestTheme(themeId, "user", false);', sel_body)
@@ -271,7 +311,7 @@ class TestThemeServiceValidation(unittest.TestCase):
 
 
 class TestThemeServiceConsistency(unittest.TestCase):
-    """Deterministic unit tests for ThemeLoader request ownership, validation, and persistence."""
+    """Deterministic unit tests for ThemeLoader request ownership, validation, apply atomicity, and persistence."""
 
     def test_theme_id_validation_preserves_user_defined_ids_and_blocks_traversal(self):
         res = run_node({
@@ -308,18 +348,20 @@ class TestThemeServiceConsistency(unittest.TestCase):
             self.assertTrue(res["ok"], f"Shipped theme {tid} failed validation: {res}")
             self.assertEqual(res["data"]["id"], tid)
 
-    def test_token_type_validation_rejects_malformed_values_and_preserves_partial_themes(self):
-        # Malformed supplied token values must fail validation before apply/persist
+    def test_token_type_validation_matches_qcolor_and_delegates_to_native_validator(self):
+        # 1. Malformed supplied token values & unsupported non-QColor syntax must fail
         invalid_cases = [
             ('{"background":true}', "boolean color"),
             ('{"background":123}', "numeric color"),
             ('{"background":null}', "null color"),
             ('{"background":""}', "empty color"),
             ('{"background":"not-a-color"}', "invalid color keyword"),
-            ('{"background":"#12345"}', "invalid hex length"),
+            ('{"background":"#1234"}', "unsupported 4-digit #RGBA hex"),
+            ('{"background":"#12345"}', "invalid 5-digit hex"),
+            ('{"background":"#1234567"}', "invalid 7-digit hex"),
             ('{"background":"#gggggg"}', "non-hex chars"),
-            ('{"background":"rgb(300, 0, 0)"}', "out-of-range rgb"),
-            ('{"background":"rgba(0, 0, 0, 1.5)"}', "out-of-range alpha"),
+            ('{"background":"rgb(61, 174, 233)"}', "unsupported CSS rgb() string"),
+            ('{"background":"rgba(63, 70, 76, 0.85)"}', "unsupported CSS rgba() string"),
             ('{"radiusSmall":"not-a-number"}', "string radius"),
             ('{"radiusMedium":true}', "boolean radius"),
             ('{"radiusLarge":-4}', "negative radius"),
@@ -338,20 +380,112 @@ class TestThemeServiceConsistency(unittest.TestCase):
             self.assertFalse(res["ok"], f"Expected rejection for {label}: {raw}")
             self.assertEqual(res["phase"], "validate", f"Unexpected phase for {label}: {res}")
 
-        # Valid partial and user-defined themes (no mandatory complete schema)
+        # 2. All 5 documented Qt 6 QColor::fromString hex formats + transparent + valid partials
         valid_cases = [
-            ('{"background":"#002b36"}', "single hex color"),
-            ('{"background":"#fff","primary":"#803daee9"}', "3-digit and 8-digit hex"),
-            ('{"background":"transparent","foreground":"white"}', "named Qt/SVG colors"),
-            ('{"primary":"rgb(61, 174, 233)","hover":"rgba(63, 70, 76, 0.85)"}', "rgb/rgba colors"),
+            ('{"background":"#fff"}', "3-digit #RGB"),
+            ('{"background":"#002b36"}', "6-digit #RRGGBB"),
+            ('{"primary":"#803daee9"}', "8-digit #AARRGGBB"),
+            ('{"background":"#111222333"}', "9-digit #RRRGGGBBB"),
+            ('{"background":"#111122223333"}', "12-digit #RRRRGGGGBBBB"),
+            ('{"background":"transparent"}', "transparent keyword"),
             ('{"radiusSmall":0,"radiusMedium":8.5}', "zero and fractional numeric radii"),
             ('{"fontFamily":"Inter, Noto Sans, sans-serif"}', "font token only"),
             ('{"background":"#101418","author":"user","customNote":"keep"}', "partial theme with extra metadata"),
         ]
         for raw, label in valid_cases:
             res = run_node({"op": "parse", "raw": raw, "expectedId": "my-partial"})["parsed"]
-            self.assertTrue(res["ok"], f"Valid partial theme rejected ({label}): {res}")
+            self.assertTrue(res["ok"], f"Valid QColor/partial theme rejected ({label}): {res}")
             self.assertEqual(res["data"]["id"], "my-partial")
+
+        # 3. Delegation to injected native Qt.color() validator (preserves custom Qt SVG named colors
+        #    without hardcoded table and catches validator exceptions)
+        res_named_ok = run_node({
+            "op": "parse",
+            "raw": '{"background":"steelblue","foreground":"white"}',
+            "expectedId": "qt-named-custom",
+            "colorValidator": {"mode": "throwOnInvalid", "allowed": ["steelblue", "white"]},
+        })["parsed"]
+        self.assertTrue(res_named_ok["ok"], f"Injected validator must allow Qt named colors: {res_named_ok}")
+        self.assertEqual(res_named_ok["data"]["background"], "steelblue")
+
+        res_named_bad = run_node({
+            "op": "parse",
+            "raw": '{"background":"not-a-qt-color"}',
+            "expectedId": "qt-named-bad",
+            "colorValidator": {"mode": "throwOnInvalid", "allowed": ["steelblue", "white"]},
+        })["parsed"]
+        self.assertFalse(res_named_bad["ok"])
+        self.assertEqual(res_named_bad["phase"], "validate")
+
+    def test_failed_apply_never_updates_applied_state_or_persists(self):
+        breeze_raw = load_theme_text("breeze-dark")
+        nord_raw = load_theme_text("nord")
+        tokyo_raw = load_theme_text("tokyo-night")
+
+        # 1. Apply throws after nord is already applied & persisted -> appliedThemeId and
+        #    persistedThemeId MUST remain "nord", never "tokyo-night".
+        res_after_valid = run_node({
+            "op": "scenario",
+            "events": [
+                {"type": "recordPersisted", "themeId": "nord"},
+                {"type": "request", "themeId": "nord", "source": "config", "persist": False},
+                {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": nord_raw}},
+                {"type": "request", "themeId": "tokyo-night", "source": "user", "persist": True},
+                {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": tokyo_raw}, "applyMode": "throw", "applyError": "QML binding failure"},
+            ],
+        })
+        step_fail = res_after_valid["steps"][4]
+        self.assertEqual(step_fail["res"]["kind"], "error")
+        self.assertFalse(step_fail["res"]["applied"])
+        self.assertFalse(step_fail["res"]["shouldPersist"])
+        self.assertEqual(step_fail["res"]["error"]["phase"], "apply")
+        self.assertIn("QML binding failure", step_fail["res"]["error"]["detail"])
+        self.assertEqual(res_after_valid["finalState"]["appliedThemeId"], "nord")
+        self.assertTrue(res_after_valid["finalState"]["hasAppliedTheme"])
+        self.assertEqual(res_after_valid["finalState"]["persistedThemeId"], "nord")
+        self.assertEqual(res_after_valid["persisted"], [])
+
+        # 2. Apply throws on cold start (saveThemeSelection before any theme applied):
+        #    appliedThemeId stays "", hasAppliedTheme stays False, never persists, and
+        #    recovers automatically to breeze-dark (also without persisting recovery).
+        res_cold = run_node({
+            "op": "scenario",
+            "events": [
+                {"type": "recordPersisted", "themeId": "breeze-dark"},
+                {"type": "request", "themeId": "tokyo-night", "source": "user", "persist": True},
+                {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": tokyo_raw}, "applyMode": "throw"},
+                {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": breeze_raw}},
+            ],
+        })
+        step_cold_fail = res_cold["steps"][2]
+        self.assertEqual(step_cold_fail["res"]["kind"], "error-recover")
+        self.assertFalse(step_cold_fail["res"]["applied"])
+        self.assertFalse(step_cold_fail["res"]["shouldPersist"])
+        self.assertEqual(step_cold_fail["state"]["appliedThemeId"], "")
+        self.assertFalse(step_cold_fail["state"]["hasAppliedTheme"])
+        self.assertEqual(step_cold_fail["res"]["nextRequest"]["themeId"], "breeze-dark")
+        self.assertEqual(step_cold_fail["res"]["nextRequest"]["source"], "recovery")
+        # After recovery succeeds: breeze-dark is applied, but NOT persisted
+        self.assertEqual(res_cold["finalState"]["appliedThemeId"], "breeze-dark")
+        self.assertTrue(res_cold["finalState"]["hasAppliedTheme"])
+        self.assertEqual(res_cold["persisted"], [])
+
+        # 3. Missing applier or applyTheme returning false must never mark applied or persist
+        for mode in ("missing", "returnFalse"):
+            res_mode = run_node({
+                "op": "scenario",
+                "events": [
+                    {"type": "request", "themeId": "breeze-dark", "source": "user", "persist": True},
+                    {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}, "applyMode": mode},
+                ],
+            })
+            self.assertEqual(res_mode["steps"][1]["res"]["kind"], "error", f"{mode} must fail")
+            self.assertEqual(res_mode["steps"][1]["res"]["error"]["phase"], "apply")
+            self.assertEqual(res_mode["finalState"]["appliedThemeId"], "")
+            self.assertFalse(res_mode["finalState"]["hasAppliedTheme"])
+            self.assertEqual(res_mode["persisted"], [])
+            # Default theme apply failure must not infinite-loop recovery
+            self.assertIsNone(res_mode["steps"][1]["res"]["nextRequest"])
 
     def test_persistence_gating_only_persists_authoritative_applied_save_requests(self):
         breeze_raw = load_theme_text("breeze-dark")
@@ -359,8 +493,8 @@ class TestThemeServiceConsistency(unittest.TestCase):
         tokyo_raw = load_theme_text("tokyo-night")
         cat_raw = load_theme_text("catppuccin-mocha")
 
-        # 1. Explicit saveThemeSelection() does NOT persist before read completes;
-        #    persists ONLY after authoritative load succeeds and validates.
+        # 1. Explicit saveThemeSelection() does NOT persist before read/apply completes;
+        #    persists ONLY after authoritative load succeeds, validates, and applies.
         res_save = run_node({
             "op": "scenario",
             "events": [
@@ -369,11 +503,9 @@ class TestThemeServiceConsistency(unittest.TestCase):
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": nord_raw}},
             ],
         })
-        # After request (before complete): requested=nord, applied="", persisted still breeze-dark
         self.assertEqual(res_save["steps"][1]["state"]["desiredThemeId"], "nord")
         self.assertEqual(res_save["steps"][1]["state"]["appliedThemeId"], "")
         self.assertEqual(res_save["steps"][1]["state"]["persistedThemeId"], "breeze-dark")
-        # After authoritative completion: applied=nord AND persisted=nord
         self.assertTrue(res_save["steps"][2]["res"]["shouldPersist"])
         self.assertEqual(res_save["persisted"], ["nord"])
         self.assertEqual(res_save["finalState"]["appliedThemeId"], "nord")
@@ -484,11 +616,8 @@ class TestThemeServiceConsistency(unittest.TestCase):
             "op": "scenario",
             "events": [
                 {"type": "request", "themeId": "breeze-dark", "source": "default"},
-                # Config arrives before delayed default read completes
                 {"type": "request", "themeId": "nord", "source": "config"},
-                # Delayed default read finally completes -> must be superseded & discarded
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}},
-                # Now queued configured theme completes -> must be applied
                 {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": nord_raw}},
             ],
         })
@@ -501,7 +630,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         self.assertEqual(res["steps"][3]["res"]["kind"], "apply")
         self.assertEqual(res["steps"][3]["res"]["themeId"], "nord")
 
-        # Default never flickered/applied; final identity is strictly nord
         self.assertEqual([t["id"] for t in res["applied"]], ["nord"])
         self.assertEqual(res["finalState"]["appliedThemeId"], "nord")
         self.assertEqual(res["finalState"]["desiredThemeId"], "nord")
@@ -519,7 +647,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
                 {"type": "request", "themeId": "catppuccin-mocha", "source": "user"},
                 {"type": "request", "themeId": "nord", "source": "user"},
                 {"type": "request", "themeId": "tokyo-night", "source": "user"},
-                # Request #1 finishes -> jumps straight to #4 (tokyo-night), skipping #2 and #3
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}},
                 {"type": "complete", "requestId": 4, "outcome": {"ok": True, "text": tokyo_raw}},
             ],
@@ -541,17 +668,11 @@ class TestThemeServiceConsistency(unittest.TestCase):
             "events": [
                 {"type": "request", "themeId": "breeze-dark", "source": "default"},
                 {"type": "request", "themeId": "nord", "source": "config"},
-                # Out-of-order completion for #2 before #1 finished -> must be ignored as stale
                 {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": nord_raw}},
-                # Bogus unknown request id -> ignored
                 {"type": "complete", "requestId": 99, "outcome": {"ok": True, "text": tokyo_raw}},
-                # Real #1 finishes -> superseded, starts #2
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}},
-                # Duplicate late delivery of #1 while #2 is in flight -> ignored
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}},
-                # Real #2 finishes -> applied
                 {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": nord_raw}},
-                # Late completion when idle -> ignored
                 {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": breeze_raw}},
             ],
         })
@@ -568,10 +689,10 @@ class TestThemeServiceConsistency(unittest.TestCase):
         nord_raw = load_theme_text("nord")
         breeze_raw = load_theme_text("breeze-dark")
 
-        # 1. Invalid JSON / tokens after a valid theme is applied must preserve nord
         for bad_payload in (
             "{not valid json", "", "   \n ", "[]", "null", "42",
             "{}", '{"unrelated": 1}', '{"background": true}', '{"radiusSmall": "not-a-number"}',
+            '{"background": "#1234"}', '{"background": "rgb(1,2,3)"}',
         ):
             res = run_node({
                 "op": "scenario",
@@ -587,7 +708,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
             self.assertEqual([t["id"] for t in res["applied"]], ["nord"])
             self.assertEqual(res["finalState"]["appliedThemeId"], "nord")
 
-        # 2. Cold start: delayed default superseded by invalid configured theme -> recovers to breeze-dark
         res_cold = run_node({
             "op": "scenario",
             "events": [
@@ -595,7 +715,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
                 {"type": "request", "themeId": "broken-config-theme", "source": "config"},
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": breeze_raw}},
                 {"type": "complete", "requestId": 2, "outcome": {"ok": True, "text": "{corrupt"}},
-                # Recovery request #3 (breeze-dark) now completes
                 {"type": "complete", "requestId": 3, "outcome": {"ok": True, "text": breeze_raw}},
             ],
         })
@@ -609,7 +728,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         nord_raw = load_theme_text("nord")
         breeze_raw = load_theme_text("breeze-dark")
 
-        # 1. Missing configured theme on cold start (after superseding default) recovers to breeze-dark
         res_missing = run_node({
             "op": "scenario",
             "events": [
@@ -625,7 +743,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         self.assertIn("FileNotFound", res_missing["steps"][3]["res"]["error"]["detail"])
         self.assertEqual(res_missing["finalState"]["appliedThemeId"], "breeze-dark")
 
-        # 2. Failed read (PermissionDenied) when nord is already active preserves nord
         res_perm = run_node({
             "op": "scenario",
             "events": [
@@ -639,7 +756,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         self.assertIsNone(res_perm["steps"][3]["res"]["nextRequest"])
         self.assertEqual(res_perm["finalState"]["appliedThemeId"], "nord")
 
-        # 3. Default theme itself failing does NOT infinite-loop recovery
         res_default_fail = run_node({
             "op": "scenario",
             "events": [
@@ -656,12 +772,10 @@ class TestThemeServiceConsistency(unittest.TestCase):
         breeze_raw = load_theme_text("breeze-dark")
         tokyo_raw = load_theme_text("tokyo-night")
 
-        # User-defined theme omitting `id` gets normalized to the requested theme id
         res_user = run_node({
             "op": "scenario",
             "events": [
                 {"type": "request", "themeId": "solar-custom_v1", "source": "config"},
-                # Late default after config must be ignored
                 {"type": "request", "themeId": "breeze-dark", "source": "default"},
                 {"type": "complete", "requestId": 1, "outcome": {"ok": True, "text": custom_json}},
             ],
@@ -670,7 +784,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         self.assertEqual(res_user["applied"][0]["id"], "solar-custom_v1")
         self.assertEqual(res_user["finalState"]["appliedThemeId"], "solar-custom_v1")
 
-        # Late startup config must never overwrite an explicit user selection
         res_prio = run_node({
             "op": "scenario",
             "events": [
@@ -685,7 +798,6 @@ class TestThemeServiceConsistency(unittest.TestCase):
         self.assertEqual(res_prio["steps"][2]["res"]["reason"], "superseded-by-user")
         self.assertEqual(res_prio["finalState"]["appliedThemeId"], "tokyo-night")
 
-        # Config matching in-flight default coalesces without redundant read
         res_coal = run_node({
             "op": "scenario",
             "events": [
@@ -727,13 +839,11 @@ class TestThemeShellPathResolution(unittest.TestCase):
 
             os.symlink(real_v1, active_link)
 
-            # Contrast legacy broken file:// strip vs Quickshell.shellPath resolution
             broken_legacy_url = "file://" + quote(os.path.join(active_link, "themes", "nord.json"))
             broken_legacy_path = broken_legacy_url.replace("file://", "", 1)
             self.assertIn("%20", broken_legacy_path)
             self.assertFalse(os.path.exists(broken_legacy_path), "Legacy URL-strip must be demonstrated broken on spaces")
 
-            # Quickshell.shellPath returns unencoded path anchored at symlinked shell root
             resolved_theme = run_node({
                 "op": "resolvePath",
                 "hasShellPath": True,
@@ -757,15 +867,12 @@ class TestThemeShellPathResolution(unittest.TestCase):
             with open(resolved_cfg, encoding="utf-8") as fh:
                 self.assertEqual(json.load(fh)["activeTheme"], "nord")
 
-            # Repointing the symlinked installation root (e.g. Arena activate swap)
-            # resolves transparently through the symlink to v2
             tmp_link = active_link + ".next"
             os.symlink(real_v2, tmp_link)
             os.replace(tmp_link, active_link)
             with open(resolved_theme, encoding="utf-8") as fh:
                 self.assertEqual(json.load(fh)["background"], "#222222")
 
-            # Fallback URL decoder (when shellPath is unavailable) also decodes spaces cleanly
             fallback_decoded = run_node({
                 "op": "resolvePath",
                 "hasShellPath": False,
