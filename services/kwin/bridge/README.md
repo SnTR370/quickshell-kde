@@ -46,7 +46,7 @@ Readiness is **layered**; only the last layer may suppress fallback polling
 | `active` | plugin | bus endpoint registered (transport initialized) |
 | `connected` | plugin | `org.kde.KWin` currently has an owner |
 | `scriptLoaded` | plugin | KWin accepted `loadScript` + `run` for the **current generation** |
-| `snapshotSeen` | plugin | a sender/generation/sequence-validated `snapshot` record actually arrived |
+| `snapshotSeen` | plugin | the shell's merge layer **applied** a snapshot payload of this generation (confirmed through `noteSnapshotApplied()`) |
 | `bridgeActive` | `WindowService.qml` | transport up **and** `WindowService` itself observed a snapshot → bridge is authoritative |
 
 - `WindowService` gates on **its own arrival observation**, not on the plugin's
@@ -54,23 +54,45 @@ Readiness is **layered**; only the last layer may suppress fallback polling
   `scriptLoaded` is read `=== true` (undefined on an old binary = "not
   reported", never a hard gate). The plugin exposes no combined `ready` flag:
   the composition lives in the consumer and cannot drift.
+- `noteSnapshotApplied()` is an **in-process QML call**, not a D-Bus member: it is
+  `Q_INVOKABLE` (not a slot, not `Q_SCRIPTABLE`), so `record()` stays the only
+  bus-exported method. The QML guards it with `typeof`, so a plugin binary that
+  predates it keeps working (its deadline stays envelope-driven, as before).
 - **Bounded D-Bus (K1):** every `org.kde.KWin` call is a `QDBusMessage`
   `bus.call(..., QDBus::Block, timeout)` — `QDBusInterface` is not used, because
   its constructor performs an implicit synchronous `Introspect` that
   `setTimeout()` cannot bound. The unload/load/run sequence additionally runs
   under a total `kLoadBudgetMs` budget, so a hung KWin cannot freeze the GUI
   thread for the sum of the individual timeouts. The GUI thread is still
-  blocked for up to that budget; there is no asynchronous load lifecycle.
+  blocked for up to that budget; there is no asynchronous load lifecycle. The
+  arithmetic lives in `dbusbudget.h` (`qsbridge::boundedCallTimeoutMs`, Qt-free
+  so the tests compile and execute it): each call computes one strictly
+  positive timeout, and a budget of zero or less aborts the sequence instead of
+  passing a non-positive timeout — Qt would read a negative value as "use the
+  default timeout" (25 s).
 - **Reload backoff (K2):** 200 ms doubling to a 5000 ms cap. It is reset **only**
   when `record()` accepts a validated record (healthy traffic), never when a
   load is merely accepted — otherwise a persistent post-load desync would retry
   at the minimum delay forever.
 - **Arrival deadline (K5):** after an accepted load the plugin arms one
-  single-shot `kSnapshotArrivalMs` deadline. A validated current-generation
-  snapshot cancels it; if it expires, the plugin emits
-  `desynchronized("no-snapshot")` and queues one reload. Stale callbacks,
-  wrong generations and unrelated records cannot satisfy it, and reloads can
-  neither overlap nor stack retry timers.
+  single-shot `kSnapshotArrivalMs` deadline. A snapshot the consumer **applied**
+  cancels it (not merely one whose envelope passed validation — the merge layer
+  can reject the payload, and a rejected snapshot must not disarm recovery); if
+  it expires, the plugin emits `desynchronized("no-snapshot")` and queues one
+  reload. Stale callbacks, wrong generations and unrelated records cannot
+  satisfy it, and reloads can neither overlap nor stack retry timers.
+- **KWin owner replacement (R1):** a direct owner swap (nonempty → nonempty,
+  with no intermediate empty owner) never changes `connected`, so the plugin
+  invalidates the stream itself and emits
+  `desynchronized("kwin-owner-replaced")` to force the shell to drop cached
+  authority and every event proof. Duplicate watcher signals for the owner we
+  are already bound to are ignored (no invalidation, no reload).
+- **Cleanup ownership (R4):** `m_scriptRegisteredInKWin` records that KWin may
+  hold a script under our stable plugin name — set as soon as `loadScript`
+  returns an id, so a load that then fails at `run()` is still unloaded by
+  `stop()`. It is cleared only by a confirmed unload or by the owning KWin
+  instance disappearing, and is independent of the readiness flags. Only our own
+  stable plugin name is ever passed to `unloadScript`.
 - **Script signal lifetime (K4):** the resident script disconnects and prunes a
   window's signal handlers on `windowRemoved` and epoch-guards each registration,
   so JS bookkeeping is bounded by live windows and a re-introduced window
