@@ -300,3 +300,35 @@ function membershipChanged(states, payloads) {
     }
     return false;
 }
+
+// Readiness transition for one applied batch (AB-003 remediation R2).
+//
+// Pure, so the exact rule WindowService.qml executes is testable under node
+// instead of being re-derived by reading QML source. `prev` is the consumer's
+// current proof state { snapshotSeen, activeEvents, outputEvents }; `res` is an
+// applyBatch() result. Rules:
+//   - snapshotSeen comes only from a snapshot the merge layer ACTUALLY applied
+//     (applyBatch reports hasSnapshot). A snapshot whose payload is rejected
+//     (malformed windows array, or one bad window record — snapshots apply
+//     atomically) proves nothing, so it can neither establish authority nor
+//     cancel the plugin's recovery deadline.
+//   - a fresh snapshot starts a new generation: the previous generation's
+//     capability proofs are dropped first, then re-granted only by genuine
+//     records of the new one (same doctrine as before).
+//   - standalone capability records prove their capability ONLY inside a
+//     snapshot-proven stream. A record arriving before any applied snapshot
+//     (e.g. the handshake after a rejected snapshot) must not suppress the
+//     shell's fallback polls.
+function nextReadiness(prev, res) {
+    var base = (prev && typeof prev === "object") ? prev : {};
+    var applied = (res && typeof res === "object") ? res : {};
+    var fresh = !!applied.hasSnapshot;
+    var snapshotSeen = fresh || !!base.snapshotSeen;
+    var prevActive = fresh ? false : !!base.activeEvents;
+    var prevOutput = fresh ? false : !!base.outputEvents;
+    return {
+        snapshotSeen: snapshotSeen,
+        activeEvents: snapshotSeen && (prevActive || !!applied.activeEvent),
+        outputEvents: snapshotSeen && (prevOutput || !!applied.outputEvent)
+    };
+}

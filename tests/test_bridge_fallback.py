@@ -180,10 +180,15 @@ class TestBridgePluginFallback(unittest.TestCase):
             "if (!root.bridgeActive || !root.bridgeActiveEvents) {\n"
             "                root.refreshActiveWindow();", src)
         # Capability is proven by arrival, never assumed: a fresh snapshot
-        # unproves both flags, only genuine records grant them.
-        self.assertIn("if (res.hasSnapshot) {", src)
-        self.assertIn("if (res.activeEvent) root.bridgeActiveEvents = true;", src)
-        self.assertIn("if (res.outputEvent) root.bridgeOutputEvents = true;", src)
+        # unproves both flags, only genuine records grant them, and (since the
+        # AB-003 remediation) a capability record only counts inside a stream
+        # whose snapshot the merge layer actually APPLIED. The rule lives in the
+        # pure merge module (BridgeRecords.nextReadiness, covered by
+        # tests/test_kwin_bridge_reliability.py) so QML just applies its result.
+        self.assertIn("const next = BridgeRecords.nextReadiness(", src)
+        self.assertIn("root.bridgeSnapshotSeen = next.snapshotSeen;", src)
+        self.assertIn("root.bridgeActiveEvents = next.activeEvents;", src)
+        self.assertIn("root.bridgeOutputEvents = next.outputEvents;", src)
         # Slow safety net gated on the bridge being active; it bounds active
         # reconciliation while the 1 s poll is suppressed.
         self.assertIn("id: bridgeScannerTimer", src)
@@ -224,7 +229,11 @@ class TestBridgePluginFallback(unittest.TestCase):
         # ...and every stream break (desync, bridge drop) revokes it together
         # with the activation/output capability flags until fresh records
         # re-prove them.
-        self.assertIn("KWinService.externalOutputEvents = root.bridgeOutputEvents;", wsrc)
+        # Applied-snapshot gated (AB-003 remediation): the flag written here is
+        # next.outputEvents, which nextReadiness() keeps false until a snapshot
+        # has actually been applied, so a stray output record can no longer
+        # widen this poll to 30 s over an unusable stream.
+        self.assertIn("KWinService.externalOutputEvents = next.outputEvents;", wsrc)
         self.assertIn("KWinService.externalOutputEvents = false;", wsrc)
         self.assertIn("KWinService.externalEventsActive = false;", wsrc)
 

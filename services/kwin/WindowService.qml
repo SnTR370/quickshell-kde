@@ -993,9 +993,11 @@ Singleton {
         && bridgeLoader.item.scriptLoaded === true
 
     // Arrival-proven snapshot for the current transport session. Set only from
-    // a snapshot record that the plugin validated (sender + generation +
-    // sequence) and that BridgeRecords actually applied; cleared on desync,
-    // transport loss and teardown.
+    // a snapshot payload that the plugin validated (sender + generation +
+    // sequence) AND that BridgeRecords actually applied — a snapshot the merge
+    // layer rejects proves nothing; cleared on desync, transport loss and
+    // teardown. The plugin is told about the applied snapshot through
+    // noteSnapshotApplied(), so both sides of the bridge agree.
     property bool bridgeSnapshotSeen: false
 
     // The bridge is authoritative for windowStates/windowOutputs ONLY while the
@@ -1084,20 +1086,37 @@ Singleton {
         if (res.hasSnapshot || res.desktopId) {
             KWinService.externalEventsActive = true;
         }
-        // Arrival-based capability proof (see bridgeActiveEvents docs): a
-        // snapshot means a new generation (previous proofs are stale), and
-        // only records that actually passed the plugin turn the flags on.
-        if (res.hasSnapshot) {
-            // Layer 3 grant: this batch carried a snapshot that survived the
-            // plugin's sender/generation/sequence validation AND BridgeRecords
-            // validation, so the current generation is live and authoritative.
-            root.bridgeSnapshotSeen = true;
-            root.bridgeActiveEvents = false;
-            root.bridgeOutputEvents = false;
+        // Readiness transition (AB-003 remediation R2). The rule lives in the
+        // pure merge module (BridgeRecords.nextReadiness) so it is testable
+        // instead of being re-derived from this file, and it grants proofs only
+        // from what the merge layer ACTUALLY applied:
+        //   - a rejected snapshot payload (malformed windows array, or one bad
+        //     window record — snapshots apply atomically) establishes no
+        //     authority and cancels no recovery;
+        //   - a fresh snapshot drops the previous generation's proofs first;
+        //   - a standalone active/output record grants its capability only
+        //     inside a snapshot-proven stream, so no fallback poll (including
+        //     KWinService's 3 s active-output poll) is ever suppressed by a
+        //     record that arrived before any applied snapshot.
+        const next = BridgeRecords.nextReadiness(
+            {
+                snapshotSeen: root.bridgeSnapshotSeen,
+                activeEvents: root.bridgeActiveEvents,
+                outputEvents: root.bridgeOutputEvents
+            },
+            res);
+        root.bridgeSnapshotSeen = next.snapshotSeen;
+        root.bridgeActiveEvents = next.activeEvents;
+        root.bridgeOutputEvents = next.outputEvents;
+        KWinService.externalOutputEvents = next.outputEvents;
+        if (res.hasSnapshot && bridgeLoader.item !== null
+            && typeof bridgeLoader.item.noteSnapshotApplied === "function") {
+            // Consumer proof for the plugin's retry machine: only an APPLIED
+            // snapshot cancels its arrival deadline, so an unusable one keeps
+            // recovery armed. The typeof guard keeps plugin binaries that
+            // predate the method working (calling undefined would throw).
+            bridgeLoader.item.noteSnapshotApplied();
         }
-        if (res.activeEvent) root.bridgeActiveEvents = true;
-        if (res.outputEvent) root.bridgeOutputEvents = true;
-        KWinService.externalOutputEvents = root.bridgeOutputEvents;
         // Active window: the bridge record is KWin's own activation event.
         // Apply the same validation path as kdotool text output (never
         // optimistic) and mirror the raw id to KWinService for the popup

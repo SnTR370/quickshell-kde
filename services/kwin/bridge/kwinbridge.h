@@ -26,13 +26,24 @@ class QTimer;
  *      active        bus endpoint registered (transport initialized)
  *      connected     org.kde.KWin currently has an owner
  *      scriptLoaded  loadScript+run accepted for the CURRENT generation
- *      snapshotSeen  a sender/generation/sequence-validated "snapshot" record
- *                    actually arrived (arrival-proven; drives the reload state
- *                    machine and, together with the layers above, the consumer
- *                    gate). A load that delivers nothing is NOT readiness.
+ *      snapshotSeen  the consumer APPLIED a snapshot payload that this object
+ *                    accepted for the current generation: envelope validated
+ *                    here, payload validated by the shell's merge layer, and
+ *                    application confirmed through noteSnapshotApplied().
+ *                    Drives the reload state machine together with the layers
+ *                    above. Neither a silent load nor a snapshot the merge
+ *                    layer rejected is readiness.
  *    Consumers compose these (WindowService gates on arrival it observes
  *    itself); the plugin deliberately exposes no combined "ready" flag so the
  *    composition stays in one place and cannot drift.
+ *  - cleanup ownership is separate from readiness: `m_scriptRegisteredInKWin`
+ *    records that KWin may hold a script under our stable plugin name (set as
+ *    soon as loadScript is accepted, so a load that then fails at run() is
+ *    still unloaded). We only ever unload our own plugin name.
+ *  - a direct org.kde.KWin owner REPLACEMENT (nonempty -> nonempty, no
+ *    intermediate empty state) invalidates the stream and emits
+ *    `desynchronized("kwin-owner-replaced")`, because `connected` never changes
+ *    and the transport layers cannot report it.
  *  - the script is loaded/run/unloaded only through the public
  *    org.kde.KWin /Scripting D-Bus interface; the per-instance pluginName is a
  *    stable hash of the script template path so orphans from a crashed shell
@@ -69,6 +80,13 @@ public:
     Q_INVOKABLE bool start(const QString &scriptTemplatePath);
     // Unloads the owned script and unregisters the endpoint.
     Q_INVOKABLE void stop();
+    // Consumer confirmation that a snapshot payload from the current stream was
+    // actually applied by the shell's merge layer. This — not the D-Bus envelope
+    // — cancels the snapshot arrival deadline and proves `snapshotSeen`, so a
+    // rejected snapshot cannot stall recovery or establish authority. In-process
+    // QML call only: Q_INVOKABLE (not a slot, not Q_SCRIPTABLE), so record()
+    // stays the only bus-reachable method.
+    Q_INVOKABLE void noteSnapshotApplied();
 
 signals:
     void activeChanged();
@@ -117,6 +135,11 @@ private:
     bool m_snapshotSeen = false;
     int m_generation = 0;
     int m_reloadBackoffMs = 200;
+    // Cleanup ownership, deliberately separate from readiness: KWin may hold a
+    // script registered under m_pluginName even when the load never completed
+    // (loadScript accepted, run failed or timed out). Cleared only when an
+    // unload succeeded or when the KWin instance holding it is gone.
+    bool m_scriptRegisteredInKWin = false;
     bool m_active = false;
     bool m_connected = false;
     bool m_scriptLoaded = false;
