@@ -12,8 +12,9 @@ Rectangle {
     readonly property real appliedMagnifiedOffset: root.isVertical ? sepTranslate.y : sepTranslate.x
     readonly property bool dropTargeted: separatorDropArea.containsDrag
 
-    implicitWidth: isVertical ? 24 : 1
-    implicitHeight: isVertical ? 1 : 24
+    implicitWidth: isVertical ? 26 : 1.5
+    implicitHeight: isVertical ? 1.5 : 26
+    radius: 1
 
     // Transform-only displacement: rest layout geometry never changes.
     transform: Translate {
@@ -33,7 +34,8 @@ Rectangle {
             }
         }
     }
-    color: dropTargeted ? Theme.primary : Theme.alpha(Theme.border, 0.6)
+    color: dropTargeted ? Theme.primary : Theme.divider
+    Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
     Layout.alignment: Qt.AlignCenter
     activeFocusOnTab: false
     Accessible.role: Accessible.Separator

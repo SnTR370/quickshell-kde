@@ -87,28 +87,38 @@ AnchoredPopup {
     ColumnLayout {
         id: stackCol
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        anchors.margins: 10
+        spacing: 6
 
         // Header
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            Layout.bottomMargin: 4
+            Layout.leftMargin: 2
+            Layout.rightMargin: 2
+            Layout.bottomMargin: 2
             spacing: 8
 
-            SvgIcon {
-                icon: DockStacks.stackIcon(root.stack)
-                size: 20
+            Rectangle {
+                implicitWidth: 26
+                implicitHeight: 26
+                radius: Theme.radiusSmall
+                color: Theme.subtleFill
+                border.width: 1
+                border.color: Theme.glassBorder
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: DockStacks.stackIcon(root.stack)
+                    size: 16
+                }
             }
 
             Text {
                 text: root.isFolderStack ? root.currentFolderName : (root.stack ? root.stack.title : "")
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -123,8 +133,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // ---- Apps stack: grid of member applications ----------------------
@@ -143,7 +152,7 @@ AnchoredPopup {
                     implicitWidth: 76
                     implicitHeight: 86
                     radius: Theme.radiusSmall
-                    color: tileMouse.containsMouse ? Theme.hover : "transparent"
+                    color: tileMouse.containsMouse ? Theme.hoverFill : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                     ColumnLayout {
@@ -231,7 +240,7 @@ AnchoredPopup {
                 Layout.fillWidth: true
                 implicitHeight: 28
                 radius: Theme.radiusSmall
-                color: upMouse.containsMouse ? Theme.hover : "transparent"
+                color: upMouse.containsMouse ? Theme.hoverFill : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                 RowLayout {
@@ -315,7 +324,7 @@ AnchoredPopup {
                     width: folderList.width
                     height: 30
                     radius: Theme.radiusSmall
-                    color: fileMouse.containsMouse ? Theme.hover : "transparent"
+                    color: fileMouse.containsMouse ? Theme.hoverFill : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                     RowLayout {
@@ -362,8 +371,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Footer action (folder stacks): open the base folder in the file manager.
@@ -372,7 +380,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: openFmMouse.containsMouse ? Theme.hover : "transparent"
+            color: openFmMouse.containsMouse ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {

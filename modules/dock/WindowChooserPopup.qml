@@ -126,7 +126,7 @@ AnchoredPopup {
 
     signal windowSelected()
 
-    implicitWidth: root.livePreviewsEnabled ? 284 : 260
+    implicitWidth: root.livePreviewsEnabled ? 304 : 268
     implicitHeight: chooserLayout.implicitHeight + 20
 
     ListModel {
@@ -348,28 +348,38 @@ AnchoredPopup {
     ColumnLayout {
         id: chooserLayout
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        anchors.margins: 10
+        spacing: 6
 
         // App Header
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            Layout.bottomMargin: 4
+            Layout.leftMargin: 2
+            Layout.rightMargin: 2
+            Layout.bottomMargin: 2
             spacing: 8
 
-            SvgIcon {
-                icon: root.app ? root.app.icon : root.appId
-                size: 20
+            Rectangle {
+                implicitWidth: 26
+                implicitHeight: 26
+                radius: Theme.radiusSmall
+                color: Theme.subtleFill
+                border.width: 1
+                border.color: Theme.glassBorder
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: root.app ? root.app.icon : root.appId
+                    size: 16
+                }
             }
 
             Text {
                 text: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId)
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -383,8 +393,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Active Windows List (height-capped Flickable for large grouped window sets)
@@ -465,11 +474,18 @@ AnchoredPopup {
 
                         Layout.fillWidth: true
                         implicitHeight: root.livePreviewsEnabled ? 170 : 34
-                        radius: Theme.radiusSmall
-                        color: winMouse.containsMouse ? Theme.hover : (winRow.isActiveWindow ? Theme.alpha(Theme.primary, 0.12) : "transparent")
-                        border.width: winRow.isActiveWindow ? 1 : 0
-                        border.color: Theme.alpha(Theme.primary, 0.55)
+                        radius: root.livePreviewsEnabled ? Theme.radiusMedium : Theme.radiusSmall
+                        color: winMouse.containsMouse
+                            ? Theme.hoverFill
+                            : (winRow.isActiveWindow
+                                ? Theme.alpha(Theme.primary, 0.14)
+                                : (root.livePreviewsEnabled ? Theme.alpha(Theme.surfaceElevated, 0.65) : "transparent"))
+                        border.width: (winRow.isActiveWindow || root.livePreviewsEnabled) ? 1 : 0
+                        border.color: winRow.isActiveWindow
+                            ? Theme.alpha(Theme.primary, 0.65)
+                            : (winMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.glassBorder)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -478,13 +494,21 @@ AnchoredPopup {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 34
-                                Layout.leftMargin: 8
-                                Layout.rightMargin: 32
-                                spacing: 8
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 34
+                                spacing: 7
+
+                                Rectangle {
+                                    visible: winRow.isActiveWindow
+                                    implicitWidth: 6
+                                    implicitHeight: 6
+                                    radius: 3
+                                    color: Theme.accent
+                                }
 
                                 SvgIcon {
                                     icon: winRow.windowIcon
-                                    size: 16
+                                    size: 15
                                     color: winRow.isMinimized ? Theme.foregroundMuted : Theme.accent
                                 }
 
@@ -493,7 +517,7 @@ AnchoredPopup {
                                     color: winRow.isMinimized ? Theme.foregroundMuted : Theme.foreground
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSizeSmall
-                                    font.bold: winRow.isActiveWindow
+                                    font.weight: winRow.isActiveWindow ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }

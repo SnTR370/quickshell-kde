@@ -137,9 +137,9 @@ Item {
 
     SequentialAnimation {
         id: clickBounceAnim
-        NumberAnimation { target: root; property: "bounceScale"; to: 0.86; duration: 80; easing.type: Easing.OutQuad }
-        NumberAnimation { target: root; property: "bounceScale"; to: 1.04; duration: 110; easing.type: Easing.OutQuad }
-        NumberAnimation { target: root; property: "bounceScale"; to: 1.0; duration: 100; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "bounceScale"; to: 0.86; duration: Theme.motionDuration(75); easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "bounceScale"; to: 1.04; duration: Theme.motionDuration(105); easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "bounceScale"; to: 1.0; duration: Theme.motionDuration(95); easing.type: Easing.OutCubic }
     }
 
     onMenuOpenChanged: {
@@ -648,30 +648,47 @@ Item {
         }
     }
 
+    // Subtle visual lift away from the dock edge during parabolic magnification
+    // while keeping DockItem's pointer hitbox anchored to its stable rest slot.
+    readonly property real _magnifyLift: (Theme.reducedMotion || root.dragging)
+        ? 0.0
+        : Math.max(0.0, root.targetScale - 1.0) * 9.0
+    readonly property real _liftX: root.dockEdge === "left" ? root._magnifyLift : (root.dockEdge === "right" ? -root._magnifyLift : 0.0)
+    readonly property real _liftY: root.dockEdge === "bottom" ? -root._magnifyLift : (root.dockEdge === "top" ? root._magnifyLift : 0.0)
+
     Rectangle {
         id: iconContainer
         anchors.centerIn: parent
         width: root.baseSize
         height: root.baseSize
-        radius: Theme.radiusSmall
+        radius: Theme.radiusMedium
         color: dockItemMouse.pressed ? Theme.alpha(Theme.primary, 0.28)
              : root.isPopupOpen ? Theme.alpha(Theme.primary, 0.22)
-             : dockItemMouse.containsMouse ? Theme.hover
-             : "transparent"
-        border.width: (root.isPopupOpen || root.dropTargeted) ? 1 : 0
-        border.color: root.dropTargeted ? Theme.primary : Theme.alpha(Theme.primary, 0.45)
+             : dockItemMouse.containsMouse ? Theme.hoverFill
+             : (root.isCurrentAppActive ? Theme.alpha(Theme.primary, 0.10) : "transparent")
+        border.width: (root.isPopupOpen || root.dropTargeted || root.isCurrentAppActive) ? 1 : 0
+        border.color: root.dropTargeted ? Theme.primary
+            : (root.isPopupOpen ? Theme.alpha(Theme.primary, 0.55) : Theme.alpha(Theme.primary, 0.28))
         scale: root.targetScale
 
         transform: Translate {
-            x: root.dragging ? dragProxy.x : 0
-            y: root.dragging ? dragProxy.y : 0
+            x: root.dragging ? dragProxy.x : root._liftX
+            y: root.dragging ? dragProxy.y : root._liftY
+            Behavior on x {
+                enabled: !root.dragging
+                NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing }
+            }
+            Behavior on y {
+                enabled: !root.dragging
+                NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing }
+            }
         }
 
         Behavior on scale {
             enabled: !clickBounceAnim.running
             NumberAnimation {
-                duration: iconContainer.scale > 1.0 ? 160 : 130
-                easing.type: iconContainer.scale > 1.0 ? Easing.OutBack : Easing.OutCubic
+                duration: Theme.motionDuration(iconContainer.scale > 1.0 ? 135 : 115)
+                easing.type: Theme.animEasing
             }
         }
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -682,7 +699,7 @@ Item {
             id: focusRing
             anchors.fill: parent
             anchors.margins: -2
-            radius: Theme.radiusSmall + 2
+            radius: Theme.radiusMedium + 2
             color: "transparent"
             border.width: 2
             border.color: Theme.accent
@@ -692,7 +709,7 @@ Item {
         SvgIcon {
             anchors.centerIn: parent
             icon: root.appIcon || "application-x-executable"
-            size: root.baseSize * 0.8
+            size: root.baseSize * 0.78
         }
 
         // DOCK-009: progress ring — the freedesktop "value" hint of an
@@ -787,41 +804,45 @@ Item {
             badgeColor: Theme.primary
         }
 
-        // Multi-window / Running indicator
+        // Multi-window / Running indicator pill cluster
         Row {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 2
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 2
+            spacing: 3
             visible: root.windowCount > 0
             opacity: root.windowCount > 0 ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
 
             // Dot 1 (Single window or first of multi)
             Rectangle {
-                width: root.isCurrentAppActive ? 10 : (root.windowCount >= 3 ? 3 : (root.windowCount === 2 ? 4 : 6))
-                height: 3
-                radius: 1.5
+                width: root.isCurrentAppActive ? 10 : (root.windowCount >= 3 ? 3.5 : (root.windowCount === 2 ? 4.5 : 6))
+                height: 3.5
+                radius: 1.75
                 color: root.isCurrentAppActive ? Theme.accent : Theme.primary
-                Behavior on width { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutCubic } }
+                opacity: root.isCurrentAppActive ? 1.0 : 0.78
+                Behavior on width { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
                 Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
+                Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
             }
 
             // Dot 2 (for 2+ windows)
             Rectangle {
-                width: root.windowCount >= 3 ? 3 : 4
-                height: 3
-                radius: 1.5
-                color: Theme.primary
+                width: root.windowCount >= 3 ? 3.5 : 4.5
+                height: 3.5
+                radius: 1.75
+                color: root.isCurrentAppActive ? Theme.accent : Theme.primary
+                opacity: root.isCurrentAppActive ? 0.85 : 0.65
                 visible: root.windowCount >= 2
             }
 
             // Dot 3 (for 3+ windows)
             Rectangle {
-                width: 3
-                height: 3
-                radius: 1.5
-                color: Theme.primary
+                width: 3.5
+                height: 3.5
+                radius: 1.75
+                color: root.isCurrentAppActive ? Theme.accent : Theme.primary
+                opacity: root.isCurrentAppActive ? 0.7 : 0.55
                 visible: root.windowCount >= 3
             }
         }

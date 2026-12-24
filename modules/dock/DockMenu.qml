@@ -91,34 +91,44 @@ AnchoredPopup {
         KWinService.refreshDesktops();
     }
 
-    implicitWidth: Math.max(220, Math.min(340, menuLayout.implicitWidth + 24))
-    implicitHeight: menuLayout.implicitHeight + 16
+    implicitWidth: Math.max(232, Math.min(350, menuLayout.implicitWidth + 24))
+    implicitHeight: menuLayout.implicitHeight + 20
 
     ColumnLayout {
         id: menuLayout
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        anchors.margins: 10
+        spacing: 5
 
         // App Header
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            Layout.bottomMargin: 4
+            Layout.leftMargin: 2
+            Layout.rightMargin: 2
+            Layout.bottomMargin: 2
             spacing: 8
 
-            SvgIcon {
-                icon: root.app ? root.app.icon : root.appId
-                size: 20
+            Rectangle {
+                implicitWidth: 26
+                implicitHeight: 26
+                radius: Theme.radiusSmall
+                color: Theme.subtleFill
+                border.width: 1
+                border.color: Theme.glassBorder
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: root.app ? root.app.icon : root.appId
+                    size: 16
+                }
             }
 
             Text {
                 text: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId)
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -127,8 +137,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Open Windows List (if multi-window or running)
@@ -159,7 +168,7 @@ AnchoredPopup {
                     Layout.fillWidth: true
                     implicitHeight: 28
                     radius: Theme.radiusSmall
-                    color: winActivateMouse.containsMouse ? Theme.hover : "transparent"
+                    color: winActivateMouse.containsMouse ? Theme.hoverFill : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                     RowLayout {
@@ -544,8 +553,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
             visible: root.appWindows.length > 0
         }
 
@@ -556,7 +564,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: launchMouse.containsMouse ? Theme.hover : "transparent"
+            color: launchMouse.containsMouse ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
@@ -604,7 +612,7 @@ AnchoredPopup {
                 Layout.fillWidth: true
                 implicitHeight: 28
                 radius: Theme.radiusSmall
-                color: quickActionMouse.containsMouse ? Theme.hover : "transparent"
+                color: quickActionMouse.containsMouse ? Theme.hoverFill : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                 RowLayout {
@@ -652,7 +660,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: (root.canMoveLeft && moveLeftMouse.containsMouse) ? Theme.hover : "transparent"
+            color: (root.canMoveLeft && moveLeftMouse.containsMouse) ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
@@ -696,7 +704,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: (root.canMoveRight && moveRightMouse.containsMouse) ? Theme.hover : "transparent"
+            color: (root.canMoveRight && moveRightMouse.containsMouse) ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
@@ -738,7 +746,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: pinMouse.containsMouse ? Theme.hover : "transparent"
+            color: pinMouse.containsMouse ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {

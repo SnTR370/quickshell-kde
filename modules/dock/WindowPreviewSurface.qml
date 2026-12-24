@@ -77,9 +77,9 @@ Rectangle {
         : (root.otherDesktop ? "Other desktop" : (root.maximized ? "Maximized" : ""))
 
     radius: Theme.radiusSmall
-    color: Theme.alpha(Theme.background, 0.72)
+    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.72 : 0.58)
     border.width: 1
-    border.color: Theme.alpha(Theme.border, 0.45)
+    border.color: Theme.glassBorder
     clip: true
 
     function syncBinding() {
@@ -230,20 +230,21 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 6
-        radius: 4
-        color: Theme.alpha(Theme.background, 0.82)
+        radius: height / 2
+        color: Theme.alpha(Theme.background, 0.86)
         border.width: 1
-        border.color: Theme.alpha(Theme.border, 0.55)
-        implicitWidth: statusPillText.implicitWidth + 10
-        implicitHeight: statusPillText.implicitHeight + 4
+        border.color: Theme.glassBorder
+        implicitWidth: statusPillText.implicitWidth + 12
+        implicitHeight: statusPillText.implicitHeight + 5
 
         Text {
             id: statusPillText
             anchors.centerIn: parent
             text: root.liveStatusPill
-            color: Theme.foregroundMuted
+            color: Theme.foreground
             font.family: Theme.fontFamily
-            font.pixelSize: Math.max(9, Theme.fontSizeSmall - 3)
+            font.pixelSize: Math.max(9, Theme.fontSizeSmall - 2)
+            font.weight: Font.Medium
         }
     }
 }

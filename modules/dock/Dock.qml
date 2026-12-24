@@ -451,9 +451,24 @@ Variants {
             // layout's rest geometry does not move.
             implicitHeight: dockWindow.isVertical ? (colLayout.implicitHeight + 16 + dockWindow.magnifiedGrowth) : (dockWindow.iconSize + 16)
             implicitWidth: dockWindow.isVertical ? (dockWindow.iconSize + 16) : (rowLayout.implicitWidth + 16 + dockWindow.magnifiedGrowth)
+            elevation: dockWindow.isFloating ? 2 : 0
             radius: dockWindow.isFloating ? Theme.radiusLarge : 0
             borderVisible: dockWindow.isFloating
             color: Theme.alpha(Theme.background, ConfigService.dockOpacity)
+
+            // Subtle inner edge hairline in attached mode for crisp separation
+            // against maximized windows without adding outer borders.
+            Rectangle {
+                visible: !dockWindow.isFloating
+                anchors.top: dockWindow.edge === "bottom" ? parent.top : undefined
+                anchors.bottom: dockWindow.edge === "top" ? parent.bottom : undefined
+                anchors.left: dockWindow.edge === "right" ? parent.left : (!dockWindow.isVertical ? parent.left : undefined)
+                anchors.right: dockWindow.edge === "left" ? parent.right : (!dockWindow.isVertical ? parent.right : undefined)
+                height: dockWindow.isVertical ? parent.height : 1
+                width: dockWindow.isVertical ? 1 : parent.width
+                color: Theme.divider
+                z: 50
+            }
 
             // Autohide Sliding Offset via Translate to avoid anchor conflicts
             transform: Translate {
@@ -536,9 +551,10 @@ Variants {
                         parentWindow: dockWindow
                         edge: dockWindow.edge
                         size: dockWindow.iconSize
+                        radius: Theme.radiusMedium
                         icon: "start-here-kde"
                         iconColor: Theme.primary
-                        backgroundColor: Theme.alpha(Theme.primary, 0.12)
+                        backgroundColor: Theme.alpha(Theme.primary, 0.14)
                         tooltip: "Applications"
                         active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
@@ -588,8 +604,10 @@ Variants {
                         parentWindow: dockWindow
                         edge: dockWindow.edge
                         size: dockWindow.iconSize
+                        radius: Theme.radiusMedium
                         icon: "preferences-system"
                         iconColor: Theme.foreground
+                        backgroundColor: Theme.subtleFill
                         tooltip: "Settings"
                         active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleSettings(dockWindow.modelData)
@@ -611,9 +629,10 @@ Variants {
                         parentWindow: dockWindow
                         edge: dockWindow.edge
                         size: dockWindow.iconSize
+                        radius: Theme.radiusMedium
                         icon: "start-here-kde"
                         iconColor: Theme.primary
-                        backgroundColor: Theme.alpha(Theme.primary, 0.12)
+                        backgroundColor: Theme.alpha(Theme.primary, 0.14)
                         tooltip: "Applications"
                         active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
@@ -663,8 +682,10 @@ Variants {
                         parentWindow: dockWindow
                         edge: dockWindow.edge
                         size: dockWindow.iconSize
+                        radius: Theme.radiusMedium
                         icon: "preferences-system"
                         iconColor: Theme.foreground
+                        backgroundColor: Theme.subtleFill
                         tooltip: "Settings"
                         active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleSettings(dockWindow.modelData)
