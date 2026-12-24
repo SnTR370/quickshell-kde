@@ -30,6 +30,7 @@ qt_add_qml_module(kwineventbridge
     SOURCES
         kwinbridge.h
         kwinbridge.cpp
+        dbusbudget.h
 )
 
 target_link_libraries(kwineventbridge PRIVATE Qt6::Qml Qt6::DBus)
