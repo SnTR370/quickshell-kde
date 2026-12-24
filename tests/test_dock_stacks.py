@@ -386,7 +386,7 @@ class TestStaticContracts(unittest.TestCase):
         self.assertIn("property var stack: null", src)
         self.assertIn("readonly property bool isPopupOpen: menuOpen || chooserOpen || stackOpen", src)
         # Stack activation toggles the stack popup instead of launching.
-        self.assertIn("root.stackOpen = !root.stackOpen;", src)
+        self.assertIn('PopupService.toggle(iconContainer, root.stackOpen, v => { root.stackOpen = v; }, "stack");', src)
         # Popup exclusivity covers all three popup kinds in both directions.
         for frag in ("onStackOpenChanged", "if (stackOpen) {", "if (menuOpen) {",
                      "if (chooserOpen) {"):
