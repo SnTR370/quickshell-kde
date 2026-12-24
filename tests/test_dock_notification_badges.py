@@ -240,16 +240,34 @@ class TestBadgeHelpersPure(unittest.TestCase):
         self.assertEqual(r["ids"], [1])
         self.assertEqual(r["none"], [])
 
-    def test_expired_ids_only_positive_timeouts(self):
-        """-1 (never) and 0 (shell default: persist until attended) never
-        expire; positive client timeouts do, boundary inclusive."""
+    def test_expired_ids_boundary_conditions(self):
+        """Comprehensive boundary test for expireTimeout.
+        Case expectations based on API units: expireTimeout is SECONDS.
+        Converted internally to MILLISECONDS.
+        Boundary: now - timestamp >= converted_timeout.
+        """
         r = run_node({"op": "expired", "now": 5000, "items": [
-            {"n": notif(1, expire=-1), "now": 0},
-            {"n": notif(2, expire=0), "now": 0},
-            {"n": notif(3, expire=2000), "now": 2500},
-            {"n": notif(4, expire=6000), "now": 0},
+            # Case 1: Non-positive values MUST NOT expire.
+            {"n": notif(1, expire=-1), "now": 0},   # Protocol: server-defined. Shell ignores.
+            {"n": notif(2, expire=0), "now": 0},    # Protocol: never expire.
+            # Case 2: Positive timeout BEFORE expiration.
+            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 6s = 6000ms. Result: NOT EXPIRED.
+            {"n": notif(3, expire=6), "now": 0},
+            # Case 3: EXACT expiration boundary.
+            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 5s = 5000ms. Result: EXPIRED.
+            {"n": notif(4, expire=5), "now": 0},
+            # Case 4: Positive timeout AFTER expiration.
+            # Time elapsed: 5000 - 2000 = 3000ms. Timeout: 2s = 2000ms. Result: EXPIRED.
+            {"n": notif(5, expire=2), "now": 2000},
+            # Case 5: Fractional seconds (should be cast to Number and scaled).
+            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 5.1s = 5100ms. Result: NOT EXPIRED.
+            {"n": notif(6, expire=5.1), "now": 0},
+            # Case 6: Small fractional seconds.
+            # Time elapsed: 5000 - 4900 = 100ms. Timeout: 0.1s = 100ms. Result: EXPIRED.
+            {"n": notif(7, expire=0.1), "now": 4900},
         ]})
-        self.assertEqual(r["expired"], [3])
+        # Expect IDs [4, 5, 7] to have expired.
+        self.assertEqual(sorted(r["expired"]), [4, 5, 7])
 
 
 class TestStaticContracts(unittest.TestCase):

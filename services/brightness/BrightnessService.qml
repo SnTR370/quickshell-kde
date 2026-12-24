@@ -130,16 +130,23 @@ Singleton {
     function handleBrightnessChanged(displayDbusName, newBrightness) {
         if (!root.displays) return;
 
-        let matched = null;
+        let matchedIndex = -1;
         for (let i = 0; i < root.displays.length; i++) {
             if (root.displays[i].dbusName === displayDbusName) {
-                root.displays[i].brightness = newBrightness;
-                matched = root.displays[i];
+                matchedIndex = i;
                 break;
             }
         }
 
-        if (matched && matched.maxBrightness > 0) {
+        if (matchedIndex === -1) return;
+
+        // Reactive update: recreate the array to trigger QML property bindings.
+        const nextDisplays = [...root.displays];
+        const matched = nextDisplays[matchedIndex];
+        nextDisplays[matchedIndex] = { ...matched, brightness: newBrightness };
+        root.displays = nextDisplays;
+
+        if (matched.maxBrightness > 0) {
             const ratio = Math.max(0.0, Math.min(1.0, newBrightness / matched.maxBrightness));
             root.lastChangedDisplay = {
                 dbusName: matched.dbusName,
@@ -213,18 +220,24 @@ Singleton {
         if (!root.displays || root.displays.length === 0 || !dbusName) return;
 
         // Strict display lookup: Never fall back to another/controlled display if dbusName is unknown or stale
-        let targetDisp = null;
+        let targetIdx = -1;
         for (let i = 0; i < root.displays.length; i++) {
             if (root.displays[i].dbusName === dbusName || root.displays[i].path === dbusName) {
-                targetDisp = root.displays[i];
+                targetIdx = i;
                 break;
             }
         }
-        if (!targetDisp || targetDisp.maxBrightness <= 0) return;
+        if (targetIdx === -1) return;
+        const targetDisp = root.displays[targetIdx];
+        if (targetDisp.maxBrightness <= 0) return;
 
         const clamped = Math.max(0.0, Math.min(1.0, ratio));
         const targetVal = Math.round(clamped * targetDisp.maxBrightness);
-        targetDisp.brightness = targetVal;
+
+        // Reactive update: recreate the array to trigger QML property bindings.
+        const nextDisplays = [...root.displays];
+        nextDisplays[targetIdx] = { ...targetDisp, brightness: targetVal };
+        root.displays = nextDisplays;
 
         root.lastSentAction = {
             dbusName: targetDisp.dbusName,
