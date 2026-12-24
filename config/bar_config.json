@@ -12,5 +12,6 @@
   "opacity": 0.92,
   "monitors": "all",
   "blur": true,
-  "notificationsEnabled": false
+  "notificationsEnabled": false,
+  "osdEnabled": false
 }

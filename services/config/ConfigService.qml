@@ -32,6 +32,7 @@ Singleton {
     property var barMonitors: "all"
     property bool blurEnabled: true
     property bool notificationsEnabled: false
+    property bool osdEnabled: false
     property var trayItemPolicies: ({})
     property bool controlCenterMigrated: false
 
@@ -238,6 +239,7 @@ Singleton {
             "monitors": "all",
             "blur": true,
             "notificationsEnabled": false,
+            "osdEnabled": false,
             "trayItemPolicies": {},
             "controlCenterMigrated": true
         })
@@ -303,6 +305,9 @@ Singleton {
             if (typeof parsed.blur === "boolean" && !mod["blur"]) root.blurEnabled = parsed.blur;
             if (typeof parsed.notificationsEnabled === "boolean" && !mod["notificationsEnabled"]) {
                 root.notificationsEnabled = parsed.notificationsEnabled;
+            }
+            if (typeof parsed.osdEnabled === "boolean" && !mod["osdEnabled"]) {
+                root.osdEnabled = parsed.osdEnabled;
             }
             if (parsed.trayItemPolicies && typeof parsed.trayItemPolicies === "object" && parsed.trayItemPolicies.length === undefined && !mod["trayItemPolicies"]) {
                 const cleanPolicies = {};
@@ -491,6 +496,7 @@ Singleton {
             "monitors": root.barMonitors,
             "blur": root.blurEnabled,
             "notificationsEnabled": root.notificationsEnabled,
+            "osdEnabled": root.osdEnabled,
             "trayItemPolicies": root.trayItemPolicies || {},
             "controlCenterMigrated": root.controlCenterMigrated
         });
@@ -716,6 +722,12 @@ Singleton {
     function setNotificationsEnabled(n) {
         root._markBarModified("notificationsEnabled");
         root.notificationsEnabled = n;
+        saveBarConfig();
+    }
+
+    function setOsdEnabled(enabled) {
+        root._markBarModified("osdEnabled");
+        root.osdEnabled = Boolean(enabled);
         saveBarConfig();
     }
 

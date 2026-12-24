@@ -1999,6 +1999,42 @@ Variants {
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.alpha(Theme.border, 0.5)
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        text: "Standalone Brightness OSD"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeMedium
+                                        font.bold: true
+                                        Layout.fillWidth: true
+                                    }
+
+                                    IconButton {
+                                        text: ConfigService.osdEnabled ? "Enabled" : "Disabled (Plasma Native)"
+                                        size: 28
+                                        backgroundColor: ConfigService.osdEnabled ? Theme.primary : Theme.surfaceVariant
+                                        iconColor: ConfigService.osdEnabled ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
+                                        onClicked: ConfigService.setOsdEnabled(!ConfigService.osdEnabled)
+                                    }
+                                }
+
+                                Text {
+                                    text: "Disabled by default in KDE Plasma so audio and brightness changes do not show duplicate shell OSD animations. Enable only in standalone KWin sessions without Plasma."
+                                    color: Theme.foregroundMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
                             }
                         }
 

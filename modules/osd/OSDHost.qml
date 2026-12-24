@@ -15,7 +15,10 @@ Variants {
 
         screen: modelData
         color: "transparent"
-        visible: osdTimer.running && KWinService.isTargetOverlayScreen(modelData)
+        // Disabled by default in KDE Plasma sessions (ConfigService.osdEnabled === false)
+        // so Plasma remains the single owner of audio/brightness OSD animations.
+        // Preserved as an opt-in standalone fallback when running without Plasma.
+        visible: ConfigService.osdEnabled && osdTimer.running && KWinService.isTargetOverlayScreen(modelData)
 
         anchors {
             bottom: true
@@ -50,8 +53,18 @@ Variants {
         }
 
         Connections {
+            target: ConfigService
+            function onOsdEnabledChanged() {
+                if (!ConfigService.osdEnabled) {
+                    osdTimer.stop();
+                }
+            }
+        }
+
+        Connections {
             target: BrightnessService
             function onOsdPulse() {
+                if (!ConfigService.osdEnabled) return;
                 osdTimer.restart();
             }
         }
