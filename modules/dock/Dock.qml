@@ -53,6 +53,43 @@ Variants {
         property var activeDragItem: null
         readonly property bool isDragging: activeDragItem !== null
 
+        // Optional native KWin minimize/restore icon geometry publisher.
+        // Uses one shared TasksModel per Dock PanelWindow; silently stays
+        // inactive when org.kde.taskmanager is missing or KWin withholds
+        // org_kde_plasma_window_management from an unprivileged client.
+        property int iconGeometryEpoch: 0
+        readonly property bool nativeIconGeometryAvailable: taskGeometryLoader.item !== null
+            && taskGeometryLoader.item.available === true
+
+        function bumpIconGeometryEpoch() {
+            dockWindow.iconGeometryEpoch += 1;
+        }
+
+        function publishIconGeometry(uuids, globalRect, delegateItem) {
+            if (!dockWindow.nativeIconGeometryAvailable) return 0;
+            return taskGeometryLoader.item.publishForUuids(uuids, globalRect, delegateItem);
+        }
+
+        function clearIconGeometry(uuids, delegateItem) {
+            if (!dockWindow.nativeIconGeometryAvailable) return 0;
+            return taskGeometryLoader.item.clearForUuids(uuids, delegateItem);
+        }
+
+        Loader {
+            id: taskGeometryLoader
+            active: KWinService.isKWin && dockWindow.visible
+            source: "NativeTaskGeometryHost.qml"
+            onLoaded: dockWindow.bumpIconGeometryEpoch()
+        }
+
+        Connections {
+            target: taskGeometryLoader.item
+            ignoreUnknownSignals: true
+            function onModelUpdated() {
+                dockWindow.bumpIconGeometryEpoch();
+            }
+        }
+
         // DOCK-004 pointer-driven magnification (parabolic zoom + neighbor
         // displacement). Pure math lives in Magnification.js; this controller
         // only measures rest geometry, resolves, and assigns imperatively.
@@ -194,8 +231,13 @@ Variants {
         onEdgeChanged: {
             // Layout axis switched (horizontal <-> vertical): clear stale state.
             dockWindow.resetMagnification();
+            dockWindow.bumpIconGeometryEpoch();
         }
+        onIsFloatingChanged: dockWindow.bumpIconGeometryEpoch()
+        onOffsetChanged: dockWindow.bumpIconGeometryEpoch()
+        onIsRevealedChanged: dockWindow.bumpIconGeometryEpoch()
         onVisibleChanged: {
+            dockWindow.bumpIconGeometryEpoch();
             if (!dockWindow.visible) {
                 if (dockWindow.activeDragItem && dockWindow.activeDragItem.cancelDrag) {
                     dockWindow.activeDragItem.cancelDrag();
@@ -645,6 +687,10 @@ Variants {
             y: dockSurface.y
             width: dockSurface.width
             height: dockSurface.height
+            onXChanged: dockWindow.bumpIconGeometryEpoch()
+            onYChanged: dockWindow.bumpIconGeometryEpoch()
+            onWidthChanged: dockWindow.bumpIconGeometryEpoch()
+            onHeightChanged: dockWindow.bumpIconGeometryEpoch()
         }
     }
 }

@@ -3,6 +3,7 @@ import "../../services"
 import "../../components"
 import "../../services/applications/FileDrop.js" as FileDrop
 import "../../services/config/DockStacks.js" as DockStacks
+import "IconGeometry.js" as IconGeometry
 import "."
 
 Item {
@@ -72,6 +73,8 @@ Item {
     property bool dragCancelled: false
     property bool suppressClick: false
     property var acceptedDropInfo: null
+    property var _publishedGeomUuids: []
+    property bool _geomSyncPending: false
     // DOCK-010: the drop-target highlight reacts to BOTH drop sources:
     // intra-dock item drags (keyed DropArea below) and external file drops.
     readonly property bool dropTargeted: itemDropArea.containsDrag
@@ -190,12 +193,68 @@ Item {
                 root.stackOpen = false;
             }
         }
+        function onIconGeometryEpochChanged() {
+            root.scheduleIconGeometrySync();
+        }
     }
+
+    function scheduleIconGeometrySync() {
+        if (root._geomSyncPending) return;
+        root._geomSyncPending = true;
+        Qt.callLater(function() {
+            root._geomSyncPending = false;
+            root.syncIconGeometry();
+        });
+    }
+
+    function syncIconGeometry() {
+        const win = root.parentWindowRef;
+        if (!win || typeof win.publishIconGeometry !== "function") return;
+        const nextUuids = root.isStack ? [] : IconGeometry.collectWindowUuids(root.appWindows);
+        const diff = IconGeometry.diffUuids(root._publishedGeomUuids, nextUuids);
+        if (diff.removed.length > 0 && typeof win.clearIconGeometry === "function") {
+            win.clearIconGeometry(diff.removed, iconContainer);
+        }
+        const ok = IconGeometry.shouldPublish({
+            dockVisible: Boolean(win.visible),
+            dockRevealed: win.isRevealed !== false,
+            itemVisible: root.visible,
+            isDragging: root.dragging,
+            isStack: root.isStack,
+            windowCount: nextUuids.length,
+            width: iconContainer.width,
+            height: iconContainer.height
+        });
+        if (ok && win.nativeIconGeometryAvailable) {
+            const pt = iconContainer.mapToItem(null, 0, 0);
+            const scrX = (win.modelData && win.modelData.x !== undefined) ? win.modelData.x : 0;
+            const scrY = (win.modelData && win.modelData.y !== undefined) ? win.modelData.y : 0;
+            const rect = IconGeometry.buildGeometryRect(pt.x, pt.y, iconContainer.width, iconContainer.height, scrX, scrY);
+            if (rect.valid) {
+                win.publishIconGeometry(nextUuids, Qt.rect(rect.x, rect.y, rect.width, rect.height), iconContainer);
+                root._publishedGeomUuids = nextUuids;
+                return;
+            }
+        }
+        if (root._publishedGeomUuids.length > 0 && typeof win.clearIconGeometry === "function") {
+            win.clearIconGeometry(root._publishedGeomUuids, iconContainer);
+        }
+        root._publishedGeomUuids = [];
+    }
+
+    onXChanged: root.scheduleIconGeometrySync()
+    onYChanged: root.scheduleIconGeometrySync()
+    onWidthChanged: root.scheduleIconGeometrySync()
+    onHeightChanged: root.scheduleIconGeometrySync()
+    onAppWindowsChanged: root.scheduleIconGeometrySync()
+    onDraggingChanged: root.scheduleIconGeometrySync()
+    onAppliedMagnifiedOffsetChanged: root.scheduleIconGeometrySync()
 
     onVisibleChanged: {
         if (!root.visible && root.dragging) {
             root.cancelDrag();
         }
+        root.scheduleIconGeometrySync();
     }
 
     onEnabledChanged: {
@@ -240,6 +299,10 @@ Item {
     Component.onDestruction: {
         if (root.dragging) {
             root.cancelDrag();
+        }
+        if (root._publishedGeomUuids.length > 0 && root.parentWindowRef && typeof root.parentWindowRef.clearIconGeometry === "function") {
+            root.parentWindowRef.clearIconGeometry(root._publishedGeomUuids, iconContainer);
+            root._publishedGeomUuids = [];
         }
         tooltipDwellTimer.stop();
         clickBounceAnim.stop();
