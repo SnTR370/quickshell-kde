@@ -30,6 +30,7 @@ Variants {
             right: true
         }
 
+        exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:launcher"

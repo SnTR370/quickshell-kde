@@ -27,6 +27,7 @@ Variants {
 
         implicitWidth: 240
         implicitHeight: 80
+        exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
 
         WlrLayershell.layer: WlrLayer.Overlay

@@ -48,3 +48,37 @@ function centerFits(containerExtent, centerExtent, startExtent, endExtent, gap) 
     return preferred >= (start > 0 ? start + spacing : 0)
         && preferred + center <= container - (end > 0 ? end + spacing : 0);
 }
+
+// Perpendicular PanelWindow thickness: includes the floating edge offset so
+// the layer surface starts flush at the physical screen edge (margins = 0).
+// That keeps KWin's strutRect aligned to the screen boundary without double-
+// counting layer margins, while `mask: Region { item: barSurface }` keeps the
+// floating gap completely click-through.
+function barWindowThickness(barThickness, isFloating, edgeOffset) {
+    const t = Math.max(1, Math.round(Number(barThickness) || 0));
+    const off = isFloating ? Math.max(0, Math.round(Number(edgeOffset) || 0)) : 0;
+    return t + off;
+}
+
+// Exclusive-zone policy is strictly independent from floating visual style:
+// reserveSpace=false always yields 0 (zero strut; maximized windows fill 100%
+// of the output); reserveSpace=true reserves the exact surface footprint.
+function barExclusiveZone(barThickness, isFloating, edgeOffset, reserveSpace) {
+    if (!reserveSpace) return 0;
+    return barWindowThickness(barThickness, isFloating, edgeOffset);
+}
+
+// Inner barSurface margins inside the flush-to-edge PanelWindow.
+function barSurfaceMargins(edge, isFloating, edgeOffset) {
+    const off = isFloating ? Math.max(0, Math.round(Number(edgeOffset) || 0)) : 0;
+    if (off === 0) {
+        return { top: 0, bottom: 0, left: 0, right: 0 };
+    }
+    const isVertical = (edge === "left" || edge === "right");
+    return {
+        top: (edge === "top" || isVertical) ? off : 0,
+        bottom: (edge === "bottom" || isVertical) ? off : 0,
+        left: (edge === "left" || !isVertical) ? off : 0,
+        right: (edge === "right" || !isVertical) ? off : 0
+    };
+}

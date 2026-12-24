@@ -27,6 +27,7 @@ Variants {
             right: true
         }
 
+        exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
 
         // Layout preset preview state (session-only, never persisted)

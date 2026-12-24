@@ -272,6 +272,7 @@ Variants {
 
         implicitHeight: isVertical ? (dockSurface.implicitHeight + 24) : (dockSurface.implicitHeight + (isFloating ? offset : 0))
         implicitWidth: isVertical ? (dockSurface.implicitWidth + (isFloating ? offset : 0)) : (dockSurface.implicitWidth + 24)
+        exclusionMode: ExclusionMode.Normal
         exclusiveZone: (autoHide || !ConfigService.dockReserveSpace) ? 0 : (dockWindow.iconSize + 16 + (isFloating ? offset : 0))
 
         WlrLayershell.layer: WlrLayer.Top

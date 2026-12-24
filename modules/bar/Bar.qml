@@ -71,6 +71,8 @@ Variants {
             }
         }
 
+        readonly property var surfaceMargins: BarLayout.barSurfaceMargins(barWindow.edge, barWindow.isFloating, barWindow.offset)
+
         anchors {
             top: barWindow.isVertical || barWindow.edge === "top"
             bottom: barWindow.isVertical || barWindow.edge === "bottom"
@@ -78,22 +80,31 @@ Variants {
             right: !barWindow.isVertical || barWindow.edge === "right"
         }
 
+        // Keep PanelWindow flush to the physical screen edge (margins = 0) and
+        // inset barSurface inside it, mirroring Dock.qml. Explicit Normal
+        // exclusionMode prevents Quickshell's default ExclusionMode.Auto from
+        // reserving struts when barReserveSpace is false, and avoids KWin
+        // strutRect/margin double-counting when barReserveSpace is true.
+        // The input mask stays bound to barSurface so the floating gap passes
+        // clicks straight through to windows underneath.
         margins {
-            top: (!barWindow.isFloating) ? 0 : ((barWindow.edge === "top" || barWindow.isVertical) ? barWindow.offset : 0)
-            bottom: (!barWindow.isFloating) ? 0 : ((barWindow.edge === "bottom" || barWindow.isVertical) ? barWindow.offset : 0)
-            left: (!barWindow.isFloating) ? 0 : ((barWindow.edge === "left" || !barWindow.isVertical) ? barWindow.offset : 0)
-            right: (!barWindow.isFloating) ? 0 : ((barWindow.edge === "right" || !barWindow.isVertical) ? barWindow.offset : 0)
+            top: 0
+            bottom: 0
+            left: 0
+            right: 0
         }
 
-        implicitHeight: isVertical ? -1 : ConfigService.barHeight
-        implicitWidth: isVertical ? ConfigService.barHeight : -1
-        exclusiveZone: ConfigService.barReserveSpace ? (ConfigService.barHeight + (isFloating ? offset : 0)) : 0
+        implicitHeight: barWindow.isVertical ? 0 : BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset)
+        implicitWidth: barWindow.isVertical ? BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset) : 0
+        exclusionMode: ExclusionMode.Normal
+        exclusiveZone: BarLayout.barExclusiveZone(ConfigService.barHeight, barWindow.isFloating, barWindow.offset, ConfigService.barReserveSpace)
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:bar"
 
         BackgroundEffect.blurRegion: Region {
             item: ConfigService.blurEnabled ? barSurface : null
+            radius: barWindow.isFloating ? Theme.radiusMedium : 0
         }
 
         mask: Region {
@@ -103,6 +114,10 @@ Variants {
         Surface {
             id: barSurface
             anchors.fill: parent
+            anchors.topMargin: barWindow.surfaceMargins.top
+            anchors.bottomMargin: barWindow.surfaceMargins.bottom
+            anchors.leftMargin: barWindow.surfaceMargins.left
+            anchors.rightMargin: barWindow.surfaceMargins.right
             radius: barWindow.isFloating ? Theme.radiusMedium : 0
             borderVisible: barWindow.isFloating
             color: Theme.alpha(Theme.background, ConfigService.barOpacity)

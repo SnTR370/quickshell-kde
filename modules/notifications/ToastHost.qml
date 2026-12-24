@@ -30,6 +30,7 @@ Variants {
 
         implicitWidth: 340
         implicitHeight: toastColumn.implicitHeight + 20
+        exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
 
         WlrLayershell.layer: WlrLayer.Overlay
