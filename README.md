@@ -60,6 +60,8 @@ git clone --branch a.b-0.02v https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
 python3 installer/arena_installer.py install . --version a.b-0.02v --dry-run
+# or, for the common path (refuses root, never uses sudo):
+./install.sh --dry-run
 ```
 
 Review the source, dependencies and dry-run plan before proceeding. If you want the optional native KWin event bridge (required for event-driven activation polling and Intellihide), build it before installing (see [bridge build guide](services/kwin/bridge/README.md)). In a disposable KDE session or VM, install and launch only if you accept the experimental status:

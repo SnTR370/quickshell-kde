@@ -2,5 +2,8 @@
   "version": "a.b-0.02v",
   "channel": "alpha-beta",
   "prerelease": true,
-  "release_date": "2026-12-07"
+  "release_date": "2026-12-07",
+  "min_installer_schema": 1,
+  "platforms": ["linux"],
+  "quickshell_min": "0.3.2"
 }
