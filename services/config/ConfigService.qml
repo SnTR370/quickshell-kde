@@ -74,6 +74,11 @@ Singleton {
     property bool _dockOpacityExplicit: false
     // Dock window filter: all | desktop | monitor | desktop-and-monitor (invalid -> all)
     property string dockWindowFilter: "all"
+    // Native KDE/KWin PipeWire live window previews in WindowChooserPopup.
+    // Enabled by default on supported KDE Plasma 6.8+ Wayland sessions; falls
+    // back cleanly to compact icon+title rows when unsupported or disabled.
+    property bool dockLivePreviews: true
+    property int dockLivePreviewMaxStreams: 6
     property var dockPinned: ["org.kde.dolphin", "org.kde.konsole", "firefox", "code", "systemsettings"]
     // DOCK-011: folder and application stacks. Array of
     // { id, type: "apps"|"folder", title, icon?, path?, appIds } objects,
@@ -417,6 +422,12 @@ Singleton {
             }
             if (parsed.windowFilter !== undefined && !mod["windowFilter"]) {
                 root.dockWindowFilter = WindowFilter.normalizeMode(parsed.windowFilter);
+            }
+            if (typeof parsed.livePreviews === "boolean" && !mod["livePreviews"]) {
+                root.dockLivePreviews = parsed.livePreviews;
+            }
+            if (typeof parsed.livePreviewMaxStreams === "number" && Number.isFinite(parsed.livePreviewMaxStreams) && !mod["livePreviewMaxStreams"]) {
+                root.dockLivePreviewMaxStreams = Math.max(1, Math.min(12, Math.trunc(parsed.livePreviewMaxStreams)));
             }
             // Stacks must be assigned BEFORE the pinned list: sanitizeDockPinned
             // keeps "stack:<id>" markers only while the referenced stack exists.
@@ -870,6 +881,8 @@ Singleton {
             "monitors": root.dockMonitors,
             "opacity": root.dockOpacity,
             "windowFilter": root.dockWindowFilter,
+            "livePreviews": root.dockLivePreviews,
+            "livePreviewMaxStreams": root.dockLivePreviewMaxStreams,
             "pinned": root.dockPinned,
             "stacks": root.dockStacks,
             "monitorProfiles": root.dockMonitorProfiles || {}
@@ -978,6 +991,36 @@ Singleton {
         root._markDockModified("windowFilter");
         root.dockWindowFilter = norm;
         saveDockConfig();
+    }
+
+    function setDockLivePreviews(on) {
+        const val = Boolean(on);
+        if (val === root.dockLivePreviews) return;
+        root._markDockModified("livePreviews");
+        root.dockLivePreviews = val;
+        saveDockConfig();
+    }
+
+    function setDockLivePreviewMaxStreams(maxStreams) {
+        if (maxStreams === null || maxStreams === undefined || maxStreams === "" || typeof maxStreams === "boolean") return;
+        const n = Number(maxStreams);
+        if (!Number.isFinite(n)) return;
+        const clamped = Math.max(1, Math.min(12, Math.trunc(n)));
+        if (clamped === root.dockLivePreviewMaxStreams) return;
+        root._markDockModified("livePreviewMaxStreams");
+        root.dockLivePreviewMaxStreams = clamped;
+        saveDockConfig();
+    }
+
+    function resetDockLivePreviewDefaults() {
+        const changed = (root.dockLivePreviews !== true) || (root.dockLivePreviewMaxStreams !== 6);
+        if (!changed) return false;
+        root._markDockModified("livePreviews");
+        root._markDockModified("livePreviewMaxStreams");
+        root.dockLivePreviews = true;
+        root.dockLivePreviewMaxStreams = 6;
+        saveDockConfig();
+        return true;
     }
 
     function setDockMonitors(m) {

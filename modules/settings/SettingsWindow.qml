@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import Quickshell.Services.SystemTray
 import "../../services"
 import "../../components"
+import "../dock/LivePreviewPolicy.js" as LivePreviewPolicy
 
 Variants {
     id: root
@@ -41,6 +42,73 @@ Variants {
         property string stackQueryText: ""
         // DOCK-012: per-monitor profile editor session state (never persisted)
         property string expandedProfileScreen: ""
+        // Native Live Preview capability probe state (lazy, zero capture streams)
+        property bool livePreviewModulesProbed: false
+        property bool livePreviewModulesAvailable: false
+        property int _livePreviewProbeGeneration: 0
+
+        readonly property string _lpSessionType: Quickshell.env("XDG_SESSION_TYPE") || ""
+        readonly property string _lpWaylandDisplay: Quickshell.env("WAYLAND_DISPLAY") || ""
+        readonly property string _lpRhiBackend: Quickshell.env("QSG_RHI_BACKEND") || ""
+        readonly property string _lpQuickBackend: Quickshell.env("QT_QUICK_BACKEND") || ""
+        readonly property bool _lpSandboxed: (Quickshell.env("FLATPAK_ID") || "").length > 0
+            || (Quickshell.env("SNAP") || "").length > 0
+            || (Quickshell.env("SNAP_NAME") || "").length > 0
+            || (Quickshell.env("container") || "").toLowerCase() === "flatpak"
+        readonly property string _lpGraphicsApi: {
+            const api = mainContainer.GraphicsInfo.api;
+            if (api === GraphicsInfo.OpenGL) return "opengl";
+            if (api === GraphicsInfo.Vulkan) return "vulkan";
+            if (api === GraphicsInfo.Software) return "software";
+            if (api === GraphicsInfo.Null) return "null";
+            return "";
+        }
+        readonly property var livePreviewCapability: LivePreviewPolicy.evaluateCapability({
+            enabled: ConfigService.dockLivePreviews,
+            isLiveKWinSession: WindowService.isLiveKWinSession,
+            isWayland: KWinService.isWayland,
+            waylandDisplay: settingsWin._lpWaylandDisplay,
+            sessionType: settingsWin._lpSessionType,
+            sandboxed: settingsWin._lpSandboxed,
+            modulesAvailable: settingsWin.livePreviewModulesProbed ? settingsWin.livePreviewModulesAvailable : true,
+            rhiBackend: settingsWin._lpRhiBackend,
+            quickBackend: settingsWin._lpQuickBackend,
+            graphicsApi: settingsWin._lpGraphicsApi
+        })
+        readonly property var livePreviewStatus: LivePreviewPolicy.describeCapability(settingsWin.livePreviewCapability)
+
+        // Probes only whether org.kde.taskmanager + org.kde.pipewire QML modules
+        // compile cleanly. Destroys the temporary Component immediately and never
+        // instantiates a screencast request or PipeWire stream.
+        function ensureLivePreviewCapabilityProbe() {
+            if (settingsWin.livePreviewModulesProbed) return;
+            settingsWin.livePreviewModulesProbed = true;
+            settingsWin._livePreviewProbeGeneration += 1;
+            const probeGen = settingsWin._livePreviewProbeGeneration;
+            const comp = Qt.createComponent(Qt.resolvedUrl("../dock/NativePipeWireStreamHost.qml"), Component.PreferSynchronous);
+            if (!comp) {
+                settingsWin.livePreviewModulesAvailable = false;
+                return;
+            }
+            const finish = function() {
+                if (probeGen === settingsWin._livePreviewProbeGeneration) {
+                    settingsWin.livePreviewModulesAvailable = (comp.status === Component.Ready);
+                }
+                comp.destroy();
+            };
+            if (comp.status === Component.Loading) {
+                comp.statusChanged.connect(finish);
+            } else {
+                finish();
+            }
+        }
+
+        onVisibleChanged: {
+            if (visible) settingsWin.ensureLivePreviewCapabilityProbe();
+        }
+        Component.onDestruction: {
+            settingsWin._livePreviewProbeGeneration += 1;
+        }
 
         function toggleExpandedStack(id) {
             if (settingsWin.expandedStackId === id) {
@@ -1201,6 +1269,96 @@ Variants {
                                         backgroundColor: ConfigService.dockMetaShortcuts ? Theme.primary : Theme.surfaceVariant
                                         iconColor: ConfigService.dockMetaShortcuts ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
                                         onClicked: ConfigService.setDockMetaShortcuts(!ConfigService.dockMetaShortcuts)
+                                    }
+                                }
+
+                                // Native KDE/KWin PipeWire Live Window Previews
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        text: "Live Window Previews (KDE/KWin native PipeWire thumbnails)"
+                                        color: Theme.foregroundMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+
+                                    IconButton {
+                                        text: ConfigService.dockLivePreviews ? "Live Previews On" : "Live Previews Off"
+                                        size: 28
+                                        backgroundColor: ConfigService.dockLivePreviews ? Theme.primary : Theme.surfaceVariant
+                                        iconColor: ConfigService.dockLivePreviews ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
+                                        onClicked: ConfigService.setDockLivePreviews(!ConfigService.dockLivePreviews)
+                                    }
+                                }
+
+                                Text {
+                                    id: livePreviewCapabilityText
+                                    text: settingsWin.livePreviewStatus.summary
+                                    color: settingsWin.livePreviewStatus.tone === "warn"
+                                        ? Theme.warning
+                                        : (settingsWin.livePreviewStatus.tone === "ok" ? Theme.primary : Theme.foregroundMuted)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.max(10, Theme.fontSizeSmall - 1)
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: ConfigService.dockLivePreviews
+                                    spacing: 8
+
+                                    Text {
+                                        text: "Max Concurrent Preview Streams (" + ConfigService.dockLivePreviewMaxStreams + ")"
+                                        color: Theme.foregroundMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Slider {
+                                        id: livePreviewMaxStreamsSlider
+                                        preserveValueBinding: true
+                                        implicitWidth: 180
+                                        minimumValue: 1
+                                        maximumValue: 12
+                                        stepSize: 1
+                                        value: ConfigService.dockLivePreviewMaxStreams
+                                        onValueModified: val => ConfigService.setDockLivePreviewMaxStreams(Math.round(val))
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        text: ConfigService.dockLivePreviews
+                                            ? (ConfigService.dockLivePreviewMaxStreams > 8
+                                                ? "Only visible chooser cards capture while open. Values above 8 may increase GPU memory usage on large displays."
+                                                : "Only visible chooser cards capture while open; streams release immediately on close. Default: 6 (range 1–12).")
+                                            : "Enable live previews to configure the concurrent stream budget (default: 6, range 1–12)."
+                                        color: (ConfigService.dockLivePreviews && ConfigService.dockLivePreviewMaxStreams > 8)
+                                            ? Theme.warning
+                                            : Theme.foregroundMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.max(10, Theme.fontSizeSmall - 1)
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+
+                                    IconButton {
+                                        id: resetLivePreviewDefaultsBtn
+                                        visible: ConfigService.dockLivePreviews !== true || ConfigService.dockLivePreviewMaxStreams !== 6
+                                        text: "Reset Preview Defaults"
+                                        size: 26
+                                        backgroundColor: Theme.surfaceVariant
+                                        iconColor: Theme.foreground
+                                        onClicked: ConfigService.resetDockLivePreviewDefaults()
                                     }
                                 }
 
