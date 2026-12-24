@@ -8,12 +8,18 @@ import "../kwin/WindowFilter.js" as WindowFilter
 import "LayoutPresets.js" as LayoutPresets
 import "DockStacks.js" as DockStacks
 import "MonitorProfiles.js" as MonitorProfiles
+import "../applications/LaunchEnv.js" as LaunchEnv
 
 Singleton {
     id: root
 
-    // Config file paths
-    readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") ? (Quickshell.env("XDG_CONFIG_HOME") + "/quickshell-kde") : (Quickshell.env("HOME") + "/.config/quickshell-kde")
+    // Config file paths (QS_KDE_CONFIG_DIR isolates shell config without
+    // overriding XDG_CONFIG_HOME for launched user apps).
+    readonly property string configDir: LaunchEnv.resolveShellConfigDir({
+        qsKdeConfigDir: Quickshell.env("QS_KDE_CONFIG_DIR"),
+        xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+        home: Quickshell.env("HOME")
+    })
     readonly property string barConfigFile: configDir + "/bar_config.json"
     readonly property string dockConfigFile: configDir + "/dock_config.json"
 

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Pipewire
 import "../core/Log.js" as Log
+import "../applications/LaunchEnv.js" as LaunchEnv
 
 Singleton {
     id: root
@@ -78,6 +79,19 @@ Singleton {
     }
 
     function openVolumeControl() {
-        Quickshell.execDetached(["kcmshell6", "kcm_pulseaudio"]);
+        const cmd = ["kcmshell6", "kcm_pulseaudio"];
+        const envOverrides = LaunchEnv.userAppEnvironmentOverrides({
+            home: Quickshell.env("HOME"),
+            xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+            xdgCacheHome: Quickshell.env("XDG_CACHE_HOME"),
+            xdgRuntimeDir: Quickshell.env("XDG_RUNTIME_DIR"),
+            userXdgConfigHome: Quickshell.env("QS_KDE_USER_XDG_CONFIG_HOME"),
+            userXdgCacheHome: Quickshell.env("QS_KDE_USER_XDG_CACHE_HOME")
+        });
+        if (envOverrides) {
+            Quickshell.execDetached({ command: cmd, environment: envOverrides });
+        } else {
+            Quickshell.execDetached(cmd);
+        }
     }
 }

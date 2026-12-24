@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import "../core"
 import "../core/Log.js" as Log
+import "../applications/LaunchEnv.js" as LaunchEnv
 import "ThemeLoader.js" as ThemeLoader
 import "."
 
@@ -11,7 +12,11 @@ Singleton {
     id: root
 
     readonly property string homeDir: Quickshell.env("HOME") || ""
-    readonly property string configDir: (Quickshell.env("XDG_CONFIG_HOME") || (homeDir + "/.config")) + "/quickshell-kde"
+    readonly property string configDir: LaunchEnv.resolveShellConfigDir({
+        qsKdeConfigDir: Quickshell.env("QS_KDE_CONFIG_DIR"),
+        xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+        home: homeDir
+    })
     readonly property string themeConfigFile: configDir + "/theme_config.json"
 
     property var availableThemes: [

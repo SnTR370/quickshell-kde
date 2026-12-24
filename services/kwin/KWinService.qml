@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../core/Log.js" as Log
+import "../applications/LaunchEnv.js" as LaunchEnv
 
 Singleton {
     id: root
@@ -345,6 +346,15 @@ Singleton {
 
     function openKdeSettingsInstance(moduleName) {
         root.activeKdeSettingsModule = moduleName || "";
+        const envOverrides = LaunchEnv.userAppEnvironmentOverrides({
+            home: Quickshell.env("HOME"),
+            xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+            xdgCacheHome: Quickshell.env("XDG_CACHE_HOME"),
+            xdgRuntimeDir: Quickshell.env("XDG_RUNTIME_DIR"),
+            userXdgConfigHome: Quickshell.env("QS_KDE_USER_XDG_CONFIG_HOME"),
+            userXdgCacheHome: Quickshell.env("QS_KDE_USER_XDG_CACHE_HOME")
+        });
+        kdeSettingsProc.environment = envOverrides || ({});
         kdeSettingsProc.command = (moduleName && moduleName.length > 0) ? ["kcmshell6", moduleName] : ["systemsettings"];
         kdeSettingsProc.running = true;
     }

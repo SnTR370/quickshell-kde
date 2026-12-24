@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Networking
 import "../core/Log.js" as Log
+import "../applications/LaunchEnv.js" as LaunchEnv
 
 Singleton {
     id: root
@@ -46,6 +47,19 @@ Singleton {
     readonly property int signalStrength: (activeWifiNetwork && activeWifiNetwork.signalStrength !== undefined && activeWifiNetwork.signalStrength >= 0) ? Math.round(activeWifiNetwork.signalStrength * 100) : -1
 
     function openNetworkSettings() {
-        Quickshell.execDetached(["kcmshell6", "kcm_networkmanagement"]);
+        const cmd = ["kcmshell6", "kcm_networkmanagement"];
+        const envOverrides = LaunchEnv.userAppEnvironmentOverrides({
+            home: Quickshell.env("HOME"),
+            xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+            xdgCacheHome: Quickshell.env("XDG_CACHE_HOME"),
+            xdgRuntimeDir: Quickshell.env("XDG_RUNTIME_DIR"),
+            userXdgConfigHome: Quickshell.env("QS_KDE_USER_XDG_CONFIG_HOME"),
+            userXdgCacheHome: Quickshell.env("QS_KDE_USER_XDG_CACHE_HOME")
+        });
+        if (envOverrides) {
+            Quickshell.execDetached({ command: cmd, environment: envOverrides });
+        } else {
+            Quickshell.execDetached(cmd);
+        }
     }
 }

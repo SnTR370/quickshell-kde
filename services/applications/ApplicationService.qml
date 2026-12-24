@@ -5,6 +5,7 @@ import Quickshell.Io
 import "../config"
 import "../core/Log.js" as Log
 import "FileDrop.js" as FileDrop
+import "LaunchEnv.js" as LaunchEnv
 import "../config/DockStacks.js" as DockStacks
 
 Singleton {
@@ -362,6 +363,26 @@ Singleton {
     property bool launchDryRun: false
     property var lastLaunchedCommand: null
 
+    function userAppEnvironmentOverrides() {
+        return LaunchEnv.userAppEnvironmentOverrides({
+            home: Quickshell.env("HOME"),
+            xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME"),
+            xdgCacheHome: Quickshell.env("XDG_CACHE_HOME"),
+            xdgRuntimeDir: Quickshell.env("XDG_RUNTIME_DIR"),
+            userXdgConfigHome: Quickshell.env("QS_KDE_USER_XDG_CONFIG_HOME"),
+            userXdgCacheHome: Quickshell.env("QS_KDE_USER_XDG_CACHE_HOME")
+        });
+    }
+
+    function _execUserCommand(cmd) {
+        const envOverrides = root.userAppEnvironmentOverrides();
+        if (envOverrides) {
+            Quickshell.execDetached({ command: cmd, environment: envOverrides });
+        } else {
+            Quickshell.execDetached(cmd);
+        }
+    }
+
     function parseExecArguments(execStr, iconName, appName, desktopFile) {
         if (!execStr || typeof execStr !== "string" || execStr.trim().length === 0) return [];
         const raw = execStr.trim();
@@ -522,7 +543,7 @@ Singleton {
             args: matched.execArgs.slice()
         };
         if (!root.launchDryRun) {
-            Quickshell.execDetached(matched.execArgs);
+            root._execUserCommand(matched.execArgs);
         }
         return true;
     }
@@ -534,14 +555,14 @@ Singleton {
             const cmd = ["gio", "launch", app.desktopFile];
             root.lastLaunchedCommand = { type: "app", appId: app.id || "", args: cmd };
             if (!root.launchDryRun) {
-                Quickshell.execDetached(cmd);
+                root._execUserCommand(cmd);
             }
             return true;
         } else if (app.id && app.id.length > 0 && (!app.exec || app.exec.length === 0)) {
             const cmd = ["gtk-launch", app.id];
             root.lastLaunchedCommand = { type: "app", appId: app.id, args: cmd };
             if (!root.launchDryRun) {
-                Quickshell.execDetached(cmd);
+                root._execUserCommand(cmd);
             }
             return true;
         } else if (app.exec && app.exec.length > 0) {
@@ -551,7 +572,7 @@ Singleton {
             if (args.length > 0) {
                 root.lastLaunchedCommand = { type: "app", appId: app.id || "", args: args };
                 if (!root.launchDryRun) {
-                    Quickshell.execDetached(args);
+                    root._execUserCommand(args);
                 }
                 return true;
             }
@@ -559,7 +580,7 @@ Singleton {
             const cmd = ["gtk-launch", app.id];
             root.lastLaunchedCommand = { type: "app", appId: app.id, args: cmd };
             if (!root.launchDryRun) {
-                Quickshell.execDetached(cmd);
+                root._execUserCommand(cmd);
             }
             return true;
         }
@@ -575,7 +596,7 @@ Singleton {
             const cmd = ["gtk-launch", appId];
             root.lastLaunchedCommand = { type: "app", appId: appId, args: cmd };
             if (!root.launchDryRun) {
-                Quickshell.execDetached(cmd);
+                root._execUserCommand(cmd);
             }
             return true;
         }
@@ -599,7 +620,12 @@ Singleton {
         Log.info("ApplicationService", "Opening " + paths.length + " file(s) with app: " + (app.name || app.id));
         root.lastLaunchedCommand = { type: "files", appId: app.id || "", args: cmd };
         if (!root.launchDryRun) {
-            Quickshell.execDetached(cmd);
+            const envOverrides = root.userAppEnvironmentOverrides();
+            if (envOverrides) {
+                Quickshell.execDetached({ command: cmd, environment: envOverrides });
+            } else {
+                Quickshell.execDetached(cmd);
+            }
         }
         return true;
     }
@@ -620,7 +646,7 @@ Singleton {
         Log.info("ApplicationService", "Opening " + clean.length + " path(s) with default apps");
         root.lastLaunchedCommand = { type: "open", appId: "", args: cmd };
         if (!root.launchDryRun) {
-            Quickshell.execDetached(cmd);
+            root._execUserCommand(cmd);
         }
         return true;
     }
