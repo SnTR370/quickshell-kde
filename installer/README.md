@@ -50,10 +50,11 @@ $XDG_DATA_HOME/quickshell-kde/          (default: ~/.local/share/quickshell-kde)
 ├── releases/.staging-<id>/             transient staging (cleaned by the next install)
 ├── current -> releases/<version>       atomic pointer, swapped with rename(2)
 ├── .trash/                             rollback safety during re-installs
-├── manifest.json                       installation manifest (owned paths)
+├── .transaction.json                   active process-crash recovery journal (cleared on commit)
+├── manifest.json                       installation manifest (owned paths and commit token)
 └── .lock                               flock(2) against concurrent installs
 
-~/.local/bin/quickshell-kde             generated sh launcher (exec quickshell -p …/current/shell.qml)
+~/.local/bin/quickshell-kde             generated sh launcher (start / scoped 'kill')
 ~/.config/autostart/quickshell-kde.desktop   only with --enable-autostart
 ```
 
@@ -63,29 +64,28 @@ Uninstall preserves it and tells you where it is.
 
 ## How a transaction works
 
-1. The source (checkout directory or tar archive) is scanned. Symlinks,
-   special files, `.git/`, `__pycache__/` and `.rig/` are rejected or
-   skipped; a tree without `shell.qml` is refused.
-2. Content is copied into `releases/.staging-<id>/` and re-verified
-   (file count, `shell.qml`, marker) while the old release is still the
-   active one.
-3. The launcher (and autostart entry, if requested) is written via
-   `tmp + rename`. If the target already exists and is not ours, the
-   install is refused — pre-existing user files are never overwritten.
-4. The staging directory is renamed to `releases/<version>` and the
-   `current` symlink is swapped atomically. **This symlink swap is the
-   commit point.** Any failure before it rolls the new release back out
-   and leaves the previously working release active.
-5. The manifest is updated atomically (`tmp + rename` + `fsync`). If that
-   final write fails, the installer restores the previous `current`
-   pointer and removes (or restores from `.trash`) the just-activated
-   tree, so disk state matches the last committed manifest again.
-
-An interrupted install therefore leaves either the old release active
-(clean failure) or, at worst, ignorable leftovers (`releases/.staging-*`,
-`current.tmp-*`), which the next `install` removes and `doctor` reports.
-`repair` can also restore a same-version tree that a crash parked in
-`.trash`.
+1. Any pending `.transaction.json` journal is reconciled first; if it
+   cannot be reconciled cleanly, the command fails closed and points you
+   at `repair`.
+2. The source (checkout directory or tar archive) is scanned. Symlinks,
+   special files, `.git/`, `__pycache__/`, `.rig/`, tests and project
+   docs are rejected or excluded; a tree without `shell.qml` is refused.
+3. Content is copied into `releases/.staging-<id>/` and re-verified
+   (file count, `shell.qml`, marker) while the old release is still active.
+4. A validated `.transaction.json` journal is persisted (`tmp + fsync +
+   rename`) before any destructive mutation, recording the transaction ID
+   and previous committed state.
+5. The launcher (and autostart entry, if requested) is written via
+   `tmp + rename` (refusing to overwrite foreign files), the staging
+   directory is moved into `releases/<version>`, and `current` is swapped
+   atomically.
+6. The manifest is updated atomically (`tmp + fsync + rename`) with the
+   matching transaction ID. **Manifest persistence is the durable commit
+   boundary.** On process crash before commit, `repair` (or the next
+   mutating command) rolls back to the last committed generation; on
+   process crash after commit, it honors the committed generation and
+   reclaims leftovers (`.trash`, stale staging) before clearing the
+   journal. Power-loss durability is not claimed.
 
 ## Dependency diagnostics
 
@@ -112,7 +112,7 @@ non-Linux `platforms` list.
 
 ```json
 {
-  "version": "a.b-0.02v",
+  "version": "a.b-0.03v",
   "min_installer_schema": 1,
   "platforms": ["linux"],
   "quickshell_min": "0.3.2"
@@ -265,11 +265,11 @@ Manual repair of last resort: `manifest.json` is plain JSON — the
   (and naive scripts), not against a hostile local user.
 - Advisory flock only protects against other *arena installer*
   processes, not against manual edits to the managed tree.
-- The crash window between the symlink swap and the manifest save (one
-  rename) is not journaled. A *manifest write failure* is rolled back in
-  process; a hard power loss in that window leaves the previous manifest
-  authoritative, so `doctor` flags the mismatch and `repair`/reinstall
-  restores the committed release rather than guessing.
+- Transaction journaling (`.transaction.json`) with manifest commit-token
+  reconciliation provides deterministic, fail-closed **process-crash**
+  recovery (validated under SIGKILL boundary injection). Power-loss
+  durability (containing-directory `fsync` / block-device fault injection)
+  is not claimed. Run `doctor` and `repair` after any unexpected shutdown.
 - `--build-bridge` proves only that both ELF files were produced. ABI
   compatibility with the running Quickshell's Qt build is not verified by
   the installer; a mismatched plugin fails to load and the shell falls

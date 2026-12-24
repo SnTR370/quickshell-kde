@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Türkçe](../README.tr.md) · [Arena installer](../installer/README.md)
 
-The target platform for `a.b-0.02v` is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. The release is an experimental pre-release; use a disposable KDE Wayland test session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
+The target platform for `a.b-0.03v` (integration candidate, pending human runtime validation) is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. The candidate is an experimental pre-release; evaluate it in a controlled KDE Wayland session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
 
 ## Requirements
 
@@ -27,18 +27,16 @@ The following is a consolidated reference from the release-tag dependency table 
 
 Package names are guidance, not an instruction to install blindly. Use trusted distribution sources, review packages and installation scripts, and confirm the native interfaces available in your environment. Arena does not install dependencies, invoke a package manager or require root.
 
-## Evaluate a published release
+## Evaluate a release or local candidate
 
-Clone the exact tag in a disposable environment. Review the source and verify the dependencies before changing anything:
+From a cloned release tag (latest published tag: `a.b-0.02v`) or a local `a.b-0.03v` candidate checkout, review the source and verify the dependencies before changing anything:
 
 ```sh
-git clone --branch a.b-0.02v https://github.com/SnTR370/quickshell-kde.git
-cd quickshell-kde
 python3 installer/arena_installer.py doctor
-python3 installer/arena_installer.py install . --version a.b-0.02v --dry-run
+python3 installer/arena_installer.py install . --dry-run
 ```
 
-If you want Wave 2 event-driven activation polling and event-driven Intellihide, build the native KWin Event Bridge **before** installing so Arena ships both `.so` binaries (`libkwineventbridgeplugin.so` and `libkwineventbridge.so`) into the versioned release directory (see [services/kwin/bridge/README.md](../services/kwin/bridge/README.md)):
+If you want Wave 2 / AB-003 event-driven activation polling and event-driven Intellihide, build the native KWin Event Bridge **before** installing (or use `./install.sh --build-bridge`) so Arena ships both `.so` binaries (`libkwineventbridgeplugin.so` and `libkwineventbridge.so`) into the versioned release directory (see [services/kwin/bridge/README.md](../services/kwin/bridge/README.md)):
 
 ```sh
 cmake -S services/kwin/bridge -B /tmp/kwineventbridge-build -DCMAKE_BUILD_TYPE=Release
@@ -48,10 +46,10 @@ cp /tmp/kwineventbridge-build/libkwineventbridgeplugin.so \
    services/kwin/bridge/
 ```
 
-If the plan is acceptable and dependencies are available, installation is an explicit action:
+If the plan is acceptable and dependencies are available, installation is an explicit action (version is read automatically from `release.json`, or pass `--version <id>`):
 
 ```sh
-python3 installer/arena_installer.py install . --version a.b-0.02v
+python3 installer/arena_installer.py install .
 python3 installer/arena_installer.py doctor
 ```
 
@@ -75,16 +73,16 @@ instead of building it into the checkout first:
 `Qml`/`DBus` development headers; if they are missing the install fails
 before activation and the previous release stays usable.
 
-Launch the installed shell in the disposable session using `~/.local/bin/quickshell-kde`. Running the shell accesses real session APIs, including window, workspace and device controls. Do not mistake per-user installation for runtime isolation. Do not use blanket process termination commands against all Quickshell instances. Stop only the instance you started before switching versions or uninstalling.
+Launch the installed shell in the controlled session using `~/.local/bin/quickshell-kde`, and stop only that installed instance with `~/.local/bin/quickshell-kde kill` (which scopes termination to `-p "$QS_KDE_ROOT/current/shell.qml"`). Running the shell accesses real session APIs, including window, workspace and device controls. Do not mistake per-user installation for runtime isolation. Do not use blanket process termination commands against all Quickshell instances. Stop only the instance you started before switching versions or uninstalling.
 
 ## Ownership, rollback and removal
 
 - Releases and the current activation link are managed under `$XDG_DATA_HOME/quickshell-kde` (default `~/.local/share/quickshell-kde`).
-- The generated launcher is `~/.local/bin/quickshell-kde`. Autostart is off by default; enabling it is an explicit installer option.
+- The generated launcher is `~/.local/bin/quickshell-kde` (supporting scoped `quickshell-kde kill`). Autostart is off by default; enabling it is an explicit installer option.
 - User settings are separate; the installer is designed to preserve them. Back up your important configuration before experimentation.
-- `list`, `doctor`, `update`, `rollback`, `repair`, `deactivate`, `activate`, `prune` and `uninstall` are provided by Arena. `repair` fixes recoverable partial state (dangling pointer, missing launcher, interrupted leftovers); `deactivate` disables autostart and leaves the session to Plasma without deleting anything; `prune --keep N` removes old non-active releases explicitly. Review the exact commands and limitations in the [installer manual](../installer/README.md).
+- `list`, `doctor`, `update`, `rollback`, `repair`, `deactivate`, `activate`, `prune` and `uninstall` are provided by Arena. `repair` reconciles interrupted transactions and fixes recoverable partial state (dangling pointer, missing launcher, interrupted leftovers); `deactivate` disables autostart and leaves the session to Plasma without deleting anything; `prune --keep N` removes old non-active releases explicitly. Review the exact commands and limitations in the [installer manual](../installer/README.md).
 - A release may declare `release.json` compatibility metadata (`quickshell_min`, `platforms`, `min_installer_schema`). A declared Quickshell floor above the detected version blocks activation unless `--allow-incompatible` is passed; the previous release stays active.
-- The activation pointer is atomic, but activation and manifest persistence are not a single journaled transaction. Do not treat this as guaranteed power-loss recovery. Use `doctor` to investigate an interrupted installation.
+- Arena Installer v0.2 writes a validated `.transaction.json` journal before destructive steps and reconciles **process-crash** boundaries deterministically against the manifest commit token via `repair` or before the next mutating command. Power-loss durability (directory-entry `fsync` / block-device fault injection) is not claimed. Use `doctor` to inspect installation health.
 
 Preview removal before committing to it:
 
@@ -96,6 +94,6 @@ python3 installer/arena_installer.py uninstall --dry-run
 
 The documented development tools include `qmllint`, `qmltestrunner`, Python `unittest`, `dbus-run-session`, Node.js for pure JS tests, and KWin virtual-compositor rigs. Building the optional bridge plugin requires CMake (`>= 3.21`), a C++17 compiler, and compatible Qt 6 (`>= 6.6`) `Qml`/`DBus` development headers matching Quickshell's Qt 6 line. See [DEVELOPMENT.md](../DEVELOPMENT.md), [AGENTS.md](../AGENTS.md) and the [bridge guide](../services/kwin/bridge/README.md).
 
-Default `python3 -m unittest discover -s tests` runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks. Offscreen QML, nested KWin rigs and live-session tests require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` opt-ins and should be run only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. For `a.b-0.02v`, integration verification used the static allowlist only; runtime tests and full hardware testing remain deferred. See the [changelog](../CHANGELOG.md).
+Default `python3 -m unittest discover -s tests` runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks. Offscreen QML, nested KWin rigs and live-session tests require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` opt-ins and should be run only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. For the `a.b-0.03v` candidate, integration verification used the complete safe-by-default test discovery suite (`595 passed, 43 gated skips, 0 failed`), `qmllint`, and a fresh local native bridge compile/link check; runtime plugin loading, runtime suites, and real-hardware testing remain pending human acceptance. See the [changelog](../CHANGELOG.md) and [AB-003 integration report](development/AB003_FINAL_INTEGRATION_REPORT.md).
 
 The original, detailed [release-tag requirements](https://github.com/SnTR370/quickshell-kde/blob/a.b-0.01v/README.md#tested-platforms--dependencies) remain available for reference.
