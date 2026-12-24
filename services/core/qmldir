@@ -1,2 +1,3 @@
 JsonStore 1.0 JsonStore.qml
 singleton ModuleRegistry 1.0 ModuleRegistry.qml
+singleton SessionService 1.0 SessionService.qml

@@ -10,6 +10,9 @@ import "."
 Variants {
     id: root
 
+    property bool dryRun: false
+    signal sessionActionRequested(string action)
+
     model: Quickshell.screens
 
     PanelWindow {
@@ -43,6 +46,12 @@ Variants {
             ConfigService.launcherVisible = false;
             ConfigService.launcherScreenName = "";
             searchInput.text = "";
+        }
+
+        function dispatchSessionAction(action) {
+            root.sessionActionRequested(action);
+            launcherWin.closeLauncher();
+            return SessionService.dispatch(action, root.dryRun);
         }
 
         // Backdrop click to close
@@ -259,21 +268,21 @@ Variants {
                         icon: "system-lock-screen"
                         tooltip: "Lock Screen"
                         size: 32
-                        onClicked: { KWinService.lockSession(); launcherWin.closeLauncher(); }
+                        onClicked: launcherWin.dispatchSessionAction("lock")
                     }
 
                     IconButton {
                         icon: "system-log-out"
                         tooltip: "Log Out"
                         size: 32
-                        onClicked: { Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"]); launcherWin.closeLauncher(); }
+                        onClicked: launcherWin.dispatchSessionAction("logout")
                     }
 
                     IconButton {
                         icon: "system-reboot"
                         tooltip: "Restart"
                         size: 32
-                        onClicked: { Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"]); launcherWin.closeLauncher(); }
+                        onClicked: launcherWin.dispatchSessionAction("reboot")
                     }
 
                     IconButton {
@@ -281,7 +290,7 @@ Variants {
                         tooltip: "Shut Down"
                         size: 32
                         iconColor: Theme.error
-                        onClicked: { Quickshell.execDetached(["qdbus6", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"]); launcherWin.closeLauncher(); }
+                        onClicked: launcherWin.dispatchSessionAction("shutdown")
                     }
                 }
             }
