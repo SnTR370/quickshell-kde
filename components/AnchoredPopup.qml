@@ -26,6 +26,7 @@ PopupWindow {
     property int _baselineQueryGeneration: 0
     property bool _isOpen: false
     property bool _explicitClose: false
+    property bool _entered: false
 
     visible: true
     // Native Wayland xdg_popup grab via Quickshell PopupWindow.grabFocus:
@@ -37,6 +38,14 @@ PopupWindow {
     function _handleOpened() {
         if (root._isOpen) return;
         root._isOpen = true;
+        if (Theme.reducedMotion) {
+            root._entered = true;
+        } else {
+            root._entered = false;
+            Qt.callLater(function() {
+                if (root._isOpen) root._entered = true;
+            });
+        }
         PopupService.registerOpen(root, root.anchorItem, root.popupKind);
         root.initialDesktopId = KWinService.currentDesktopId;
         // Do not trust the cached value: it may predate the last focus
@@ -51,6 +60,7 @@ PopupWindow {
     function _handleClosed(externalDismiss) {
         if (!root._isOpen) return;
         root._isOpen = false;
+        root._entered = false;
         root.setKeyboardTarget(null);
         root.initialDesktopId = "";
         root.initialActiveWindow = "";
@@ -292,10 +302,34 @@ PopupWindow {
     Surface {
         id: popupSurface
         anchors.fill: parent
+        elevation: 2
         radius: Theme.radiusLarge
         color: Theme.alpha(Theme.background, Theme.popupOpacity)
-        border.color: Theme.border
+        border.color: Theme.glassBorder
         border.width: 1
+        opacity: (Theme.reducedMotion || root._entered) ? 1.0 : 0.01
+        scale: (Theme.reducedMotion || root._entered) ? 1.0 : 0.97
+        transformOrigin: {
+            switch (root.edge) {
+                case "top": return Item.Top;
+                case "bottom": return Item.Bottom;
+                case "left": return Item.Left;
+                case "right": return Item.Right;
+                default: return Item.Center;
+            }
+        }
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Theme.animDurationFast
+                easing.type: Theme.animEasing
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animDurationFast
+                easing.type: Theme.animEasing
+            }
+        }
         focus: root.visible
         Keys.onEscapePressed: root.close()
         Keys.onPressed: event => {

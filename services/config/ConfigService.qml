@@ -9,6 +9,7 @@ import "LayoutPresets.js" as LayoutPresets
 import "DockStacks.js" as DockStacks
 import "MonitorProfiles.js" as MonitorProfiles
 import "../applications/LaunchEnv.js" as LaunchEnv
+import "../theme"
 
 Singleton {
     id: root
@@ -39,6 +40,8 @@ Singleton {
     property bool blurEnabled: true
     property bool notificationsEnabled: false
     property bool osdEnabled: false
+    property bool reducedMotion: false
+    onReducedMotionChanged: Theme.reducedMotion = root.reducedMotion
     property var trayItemPolicies: ({})
     property bool controlCenterMigrated: false
 
@@ -251,6 +254,7 @@ Singleton {
             "blur": true,
             "notificationsEnabled": false,
             "osdEnabled": false,
+            "reducedMotion": false,
             "trayItemPolicies": {},
             "controlCenterMigrated": true
         })
@@ -319,6 +323,9 @@ Singleton {
             }
             if (typeof parsed.osdEnabled === "boolean" && !mod["osdEnabled"]) {
                 root.osdEnabled = parsed.osdEnabled;
+            }
+            if (typeof parsed.reducedMotion === "boolean" && !mod["reducedMotion"]) {
+                root.reducedMotion = parsed.reducedMotion;
             }
             if (parsed.trayItemPolicies && typeof parsed.trayItemPolicies === "object" && parsed.trayItemPolicies.length === undefined && !mod["trayItemPolicies"]) {
                 const cleanPolicies = {};
@@ -514,6 +521,7 @@ Singleton {
             "blur": root.blurEnabled,
             "notificationsEnabled": root.notificationsEnabled,
             "osdEnabled": root.osdEnabled,
+            "reducedMotion": root.reducedMotion,
             "trayItemPolicies": root.trayItemPolicies || {},
             "controlCenterMigrated": root.controlCenterMigrated
         });
@@ -745,6 +753,14 @@ Singleton {
     function setOsdEnabled(enabled) {
         root._markBarModified("osdEnabled");
         root.osdEnabled = Boolean(enabled);
+        saveBarConfig();
+    }
+
+    function setReducedMotion(enabled) {
+        const val = Boolean(enabled);
+        if (val === root.reducedMotion) return;
+        root._markBarModified("reducedMotion");
+        root.reducedMotion = val;
         saveBarConfig();
     }
 

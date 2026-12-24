@@ -9,7 +9,7 @@ Item {
     property string text: ""
     property color iconColor: Theme.foreground
     property color backgroundColor: "transparent"
-    property color hoverColor: Theme.hover
+    property color hoverColor: Theme.hoverFill
     property color activeColor: Theme.active
     property real size: 34
     property real iconSize: 0
@@ -145,13 +145,14 @@ Item {
         id: bgRect
         anchors.fill: parent
         radius: root.radius
-        color: root.active ? root.activeColor : ((mouseArea.containsMouse || root.activeFocus) ? root.hoverColor : root.backgroundColor)
-        border.color: root.activeFocus ? Theme.accent : Theme.border
-        border.width: root.activeFocus ? 2 : (root.active ? 1 : 0)
-        scale: mouseArea.pressed ? 0.92 : (mouseArea.containsMouse ? 1.05 : 1.0)
+        color: root.active ? root.activeColor : (mouseArea.pressed ? Theme.pressFill : ((mouseArea.containsMouse || root.activeFocus) ? root.hoverColor : root.backgroundColor))
+        border.color: root.activeFocus ? Theme.accent : (root.active ? Theme.alpha(Theme.contrastColor(root.activeColor), 0.22) : (mouseArea.containsMouse ? Theme.glassBorder : "transparent"))
+        border.width: root.activeFocus ? 2 : 1
+        scale: Theme.reducedMotion ? 1.0 : (mouseArea.pressed ? 0.93 : (mouseArea.containsMouse ? 1.04 : 1.0))
 
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
-        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
 
         Row {
             id: contentRow

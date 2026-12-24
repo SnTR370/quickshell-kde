@@ -68,21 +68,31 @@ Item {
 
             Rectangle {
                 id: popupBubble
-                width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
-                height: popupLabel.implicitHeight + 8
-                radius: Theme.radiusSmall
-                color: Theme.card
-                border.color: Theme.border
+                width: Math.min(popupLabel.implicitWidth + 18, root._maxPopupWidth)
+                height: popupLabel.implicitHeight + 10
+                radius: Theme.radiusMedium
+                color: Theme.alpha(Theme.card, 0.96)
+                border.color: Theme.glassBorder
                 border.width: 1
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    radius: Math.max(0, parent.radius - 1)
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.glassHighlight
+                }
 
                 Text {
                     id: popupLabel
                     anchors.centerIn: parent
-                    width: Math.max(0, Math.min(implicitWidth, popupBubble.width - 16))
+                    width: Math.max(0, Math.min(implicitWidth, popupBubble.width - 18))
                     text: root.text
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
             }
@@ -101,26 +111,27 @@ Item {
         Rectangle {
             id: bubble
             anchors.centerIn: parent
-            width: Math.min(label.implicitWidth + 16, 360)
-            height: label.implicitHeight + 8
-            radius: Theme.radiusSmall
-            color: Theme.card
-            border.color: Theme.border
+            width: Math.min(label.implicitWidth + 18, 360)
+            height: label.implicitHeight + 10
+            radius: Theme.radiusMedium
+            color: Theme.alpha(Theme.card, 0.96)
+            border.color: Theme.glassBorder
             border.width: 1
             opacity: inlineBubbleHost.visible ? 1.0 : 0.0
-            scale: inlineBubbleHost.visible ? 1.0 : 0.85
+            scale: (Theme.reducedMotion || inlineBubbleHost.visible) ? 1.0 : 0.92
 
             Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
-            Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutBack } }
+            Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
 
             Text {
                 id: label
                 anchors.centerIn: parent
-                width: Math.min(implicitWidth, 344)
+                width: Math.min(implicitWidth, 342)
                 text: root.text
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
         }

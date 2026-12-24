@@ -54,11 +54,37 @@ Singleton {
     // Transparency, Shadows & Blur
     property real barOpacity: 0.88
     property real dockOpacity: 0.90
-    property real popupOpacity: 0.95
-    property real borderOpacity: 0.15
+    property real popupOpacity: 0.94
+    property real borderOpacity: 0.16
     property color shadowColor: "#000000"
     property real shadowOpacity: 0.35
     property bool blurEnabled: true
+    property bool reducedMotion: false
+
+    // Adaptive light/dark glass & elevation tokens derived from active theme
+    // so both dark/light presets and custom user themes keep consistent depth.
+    readonly property bool isDarkTheme: isDark(root.background)
+    readonly property color glassHighlight: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.09)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.72)
+    readonly property color glassBorder: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.13)
+        : Qt.rgba(0.0, 0.0, 0.0, 0.12)
+    readonly property color surfaceElevated: root.isDarkTheme
+        ? lighten(root.surface, 0.08)
+        : darken(root.surface, 0.03)
+    readonly property color subtleFill: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.055)
+        : Qt.rgba(0.0, 0.0, 0.0, 0.045)
+    readonly property color hoverFill: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.11)
+        : Qt.rgba(0.0, 0.0, 0.0, 0.075)
+    readonly property color pressFill: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.16)
+        : Qt.rgba(0.0, 0.0, 0.0, 0.12)
+    readonly property color divider: root.isDarkTheme
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.10)
+        : Qt.rgba(0.0, 0.0, 0.0, 0.10)
 
     // Typography
     property string fontFamily: "Noto Sans, sans-serif"
@@ -72,12 +98,17 @@ Singleton {
     property int fontSizeHeading: 18
     property int fontSizeTitle: 22
 
-    // Animation Timers & Curves
-    property int animDurationFast: 150
-    property int animDurationNormal: 250
-    property int animDurationSlow: 400
+    // Animation Timers & Curves (automatically collapse to 0 under reducedMotion)
+    property int animDurationFast: root.reducedMotion ? 0 : 140
+    property int animDurationNormal: root.reducedMotion ? 0 : 220
+    property int animDurationSlow: root.reducedMotion ? 0 : 340
     property int animEasing: Easing.OutCubic
+    property int animEasingSnappy: Easing.OutQuint
     property int animEasingBack: Easing.OutBack
+
+    function motionDuration(ms) {
+        return root.reducedMotion ? 0 : Math.max(0, Math.round(ms));
+    }
 
     // Utility functions for color adjustments
     function alpha(c, a) {

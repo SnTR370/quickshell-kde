@@ -75,7 +75,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: root.trackHeight
         radius: height / 2
-        color: root.trackColor
+        color: Theme.alpha(root.trackColor, Theme.isDarkTheme ? 0.85 : 0.95)
+        border.width: 1
+        border.color: Theme.divider
 
         // Active fill
         Rectangle {
@@ -86,23 +88,35 @@ Item {
             width: Math.max(0, Math.min(parent.width, parent.width * ((root._displayValue - root.minimumValue) / (root.maximumValue - root.minimumValue))))
             radius: parent.radius
             color: root.progressColor
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
         }
     }
 
-    // Handle
+    // Tactile handle with subtle focus/hover halo
+    Rectangle {
+        id: handleHalo
+        anchors.centerIn: handle
+        width: handle.width + 8
+        height: handle.height + 8
+        radius: width / 2
+        color: Theme.alpha(root.progressColor, sliderMouse.pressed ? 0.28 : (sliderMouse.containsMouse ? 0.16 : 0.0))
+        Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
+    }
+
     Rectangle {
         id: handle
-        x: progress.width - (width / 2)
+        x: Math.max(0, Math.min(root.width - width, progress.width - (width / 2)))
         anchors.verticalCenter: parent.verticalCenter
         width: root.handleSize
         height: root.handleSize
         radius: width / 2
         color: root.handleColor
-        border.color: Theme.border
-        border.width: 1
-        scale: sliderMouse.containsMouse || sliderMouse.pressed ? 1.25 : 1.0
+        border.color: (sliderMouse.containsMouse || sliderMouse.pressed) ? root.progressColor : Theme.glassBorder
+        border.width: (sliderMouse.containsMouse || sliderMouse.pressed) ? 2 : 1
+        scale: sliderMouse.pressed ? 1.18 : (sliderMouse.containsMouse ? 1.12 : 1.0)
 
-        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
     }
 
     MouseArea {

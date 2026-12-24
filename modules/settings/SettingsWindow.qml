@@ -2193,6 +2193,42 @@ Variants {
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.divider
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        text: "Reduced Motion"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeMedium
+                                        font.bold: true
+                                        Layout.fillWidth: true
+                                    }
+
+                                    IconButton {
+                                        text: ConfigService.reducedMotion ? "Reduced" : "Full Motion"
+                                        size: 28
+                                        backgroundColor: ConfigService.reducedMotion ? Theme.primary : Theme.surfaceVariant
+                                        iconColor: ConfigService.reducedMotion ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
+                                        onClicked: ConfigService.setReducedMotion(!ConfigService.reducedMotion)
+                                    }
+                                }
+
+                                Text {
+                                    text: "Disables shell pop-in, scale, and bounce animations across the bar, dock, control center, and popups for instant visual transitions."
+                                    color: Theme.foregroundMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
                             }
                         }
 

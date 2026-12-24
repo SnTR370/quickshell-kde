@@ -13,5 +13,6 @@
   "monitors": "all",
   "blur": true,
   "notificationsEnabled": false,
-  "osdEnabled": false
+  "osdEnabled": false,
+  "reducedMotion": false
 }

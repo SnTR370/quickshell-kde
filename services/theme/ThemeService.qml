@@ -21,6 +21,7 @@ Singleton {
 
     property var availableThemes: [
         { id: "breeze-dark", name: "Breeze Dark" },
+        { id: "breeze-light", name: "Breeze Light" },
         { id: "catppuccin-mocha", name: "Catppuccin Mocha" },
         { id: "nord", name: "Nord" },
         { id: "tokyo-night", name: "Tokyo Night" }
