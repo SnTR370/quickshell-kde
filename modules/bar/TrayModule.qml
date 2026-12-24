@@ -199,8 +199,8 @@ Surface {
                         id: overflowDelegate
                         required property var modelData
 
-                        implicitWidth: 34
-                        implicitHeight: 34
+                        implicitWidth: 32
+                        implicitHeight: 32
                         radius: Theme.radiusSmall
                         color: overflowItemMouse.pressed ? Theme.pressFill : (overflowItemMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }

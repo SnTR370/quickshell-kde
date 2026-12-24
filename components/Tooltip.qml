@@ -68,8 +68,8 @@ Item {
 
             Rectangle {
                 id: popupBubble
-                width: Math.min(popupLabel.implicitWidth + 18, root._maxPopupWidth)
-                height: popupLabel.implicitHeight + 10
+                width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
+                height: popupLabel.implicitHeight + 8
                 radius: Theme.radiusMedium
                 color: Theme.alpha(Theme.card, 0.96)
                 border.color: Theme.glassBorder
@@ -87,7 +87,7 @@ Item {
                 Text {
                     id: popupLabel
                     anchors.centerIn: parent
-                    width: Math.max(0, Math.min(implicitWidth, popupBubble.width - 18))
+                    width: Math.max(0, Math.min(implicitWidth, popupBubble.width - 16))
                     text: root.text
                     color: Theme.foreground
                     font.family: Theme.fontFamily
@@ -111,8 +111,8 @@ Item {
         Rectangle {
             id: bubble
             anchors.centerIn: parent
-            width: Math.min(label.implicitWidth + 18, 360)
-            height: label.implicitHeight + 10
+            width: Math.min(label.implicitWidth + 16, 360)
+            height: label.implicitHeight + 8
             radius: Theme.radiusMedium
             color: Theme.alpha(Theme.card, 0.96)
             border.color: Theme.glassBorder
@@ -126,7 +126,7 @@ Item {
             Text {
                 id: label
                 anchors.centerIn: parent
-                width: Math.min(implicitWidth, 342)
+                width: Math.min(implicitWidth, 344)
                 text: root.text
                 color: Theme.foreground
                 font.family: Theme.fontFamily
