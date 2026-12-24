@@ -8,7 +8,7 @@ import QtQuick.tooling 1.2
 Module {
     Component {
         file: "kwinbridge.h"
-        lineNumber: 32
+        lineNumber: 54
         name: "KWinEventBridge"
         accessSemantics: "reference"
         prototype: "QObject"
@@ -20,7 +20,7 @@ Module {
             read: "active"
             notify: "activeChanged"
             index: 0
-            lineNumber: 36
+            lineNumber: 59
             isReadonly: true
         }
         Property {
@@ -29,7 +29,7 @@ Module {
             read: "connected"
             notify: "connectedChanged"
             index: 1
-            lineNumber: 37
+            lineNumber: 60
             isReadonly: true
         }
         Property {
@@ -38,43 +38,65 @@ Module {
             read: "busName"
             notify: "busNameChanged"
             index: 2
-            lineNumber: 38
+            lineNumber: 61
             isReadonly: true
         }
-        Signal { name: "activeChanged"; lineNumber: 56 }
-        Signal { name: "connectedChanged"; lineNumber: 57 }
-        Signal { name: "busNameChanged"; lineNumber: 58 }
+        Property {
+            name: "scriptLoaded"
+            type: "bool"
+            read: "scriptLoaded"
+            notify: "scriptLoadedChanged"
+            index: 3
+            lineNumber: 64
+            isReadonly: true
+        }
+        Property {
+            name: "snapshotSeen"
+            type: "bool"
+            read: "snapshotSeen"
+            notify: "snapshotSeenChanged"
+            index: 4
+            lineNumber: 65
+            isReadonly: true
+        }
+        Signal { name: "activeChanged"; lineNumber: 92 }
+        Signal { name: "connectedChanged"; lineNumber: 93 }
+        Signal { name: "busNameChanged"; lineNumber: 94 }
+        Signal { name: "scriptLoadedChanged"; lineNumber: 95 }
+        Signal { name: "snapshotSeenChanged"; lineNumber: 96 }
         Signal {
             name: "batchReceived"
-            lineNumber: 60
+            lineNumber: 98
             Parameter { name: "jsonArray"; type: "QString" }
         }
         Signal {
             name: "desynchronized"
-            lineNumber: 64
+            lineNumber: 102
             Parameter { name: "reason"; type: "QString" }
         }
         Method {
             name: "record"
             type: "QString"
-            lineNumber: 68
+            lineNumber: 106
             Parameter { name: "payload"; type: "QString" }
         }
         Method {
             name: "handleKWinOwnerChanged"
-            lineNumber: 71
+            lineNumber: 109
             Parameter { name: "service"; type: "QString" }
             Parameter { name: "oldOwner"; type: "QString" }
             Parameter { name: "newOwner"; type: "QString" }
         }
-        Method { name: "flushPending"; lineNumber: 72 }
-        Method { name: "reloadNow"; lineNumber: 73 }
+        Method { name: "flushPending"; lineNumber: 110 }
+        Method { name: "reloadNow"; lineNumber: 111 }
+        Method { name: "handleSnapshotDeadline"; lineNumber: 114 }
         Method {
             name: "start"
             type: "bool"
-            lineNumber: 51
+            lineNumber: 80
             Parameter { name: "scriptTemplatePath"; type: "QString" }
         }
-        Method { name: "stop"; lineNumber: 53 }
+        Method { name: "stop"; lineNumber: 82 }
+        Method { name: "noteSnapshotApplied"; lineNumber: 89 }
     }
 }

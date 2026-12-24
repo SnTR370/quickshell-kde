@@ -141,9 +141,9 @@ Singleton {
         if (matchedIndex === -1) return;
 
         // Reactive update: recreate the array to trigger QML property bindings.
-        const nextDisplays = [...root.displays];
-        const matched = nextDisplays[matchedIndex];
-        nextDisplays[matchedIndex] = { ...matched, brightness: newBrightness };
+        const nextDisplays = root.displays.slice();
+        const matched = Object.assign({}, nextDisplays[matchedIndex], { brightness: newBrightness });
+        nextDisplays[matchedIndex] = matched;
         root.displays = nextDisplays;
 
         if (matched.maxBrightness > 0) {
@@ -235,8 +235,8 @@ Singleton {
         const targetVal = Math.round(clamped * targetDisp.maxBrightness);
 
         // Reactive update: recreate the array to trigger QML property bindings.
-        const nextDisplays = [...root.displays];
-        nextDisplays[targetIdx] = { ...targetDisp, brightness: targetVal };
+        const nextDisplays = root.displays.slice();
+        nextDisplays[targetIdx] = Object.assign({}, targetDisp, { brightness: targetVal });
         root.displays = nextDisplays;
 
         root.lastSentAction = {
