@@ -6,15 +6,15 @@
 
 **A composable desktop shell for KDE Plasma 6 on KWin Wayland, built with Quickshell (Qt 6 / QML).** Keep KDE as your desktop environment; make the bar, dock, launcher, quick settings and other desktop surfaces your own.
 
-[English](README.md) · [Türkçe](README.tr.md) · [Candidate notes](docs/releases/a.b-0.03v.md) · [Latest published tag (`a.b-0.02v`)](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v) · [Documentation](#documentation) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
+[English](README.md) · [Türkçe](README.tr.md) · [Release (`ab.0.03v`)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.03v) · [Release notes](docs/releases/ab.0.03v.md) · [Documentation](#documentation) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
 
-[![Candidate: a.b-0.03v](https://img.shields.io/badge/candidate-a.b--0.03v-287da8)](docs/releases/a.b-0.03v.md)
+[![Pre-release: ab.0.03v](https://img.shields.io/badge/pre--release-ab.0.03v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.03v)
 [![Channel: alpha/beta](https://img.shields.io/badge/channel-alpha%2Fbeta-d97706)](CHANGELOG.md)
 [![Validation: safe-by-default](https://img.shields.io/badge/validation-safe--by--default-16835d)](#release-evidence)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 > [!IMPORTANT]
-> **Third unified development pre-release candidate — `a.b-0.03v` (24 December 2026, pending human runtime validation).** This candidate is not yet tagged, published, or certified for daily-driver use. Evaluate it in a controlled KDE Wayland session without altering your existing Plasma setup.
+> **Third unified development pre-release — `ab.0.03v` (24 December 2026).** This is an experimental pre-release, **not a certified daily-driver release**. Evaluate it in a controlled KDE Wayland session without altering your existing Plasma setup.
 
 ## Your desktop, your layout.
 
@@ -53,10 +53,11 @@ Real desktop screenshots are not included yet. The banner above is project brand
 
 Target: Linux, KDE Plasma 6 / KWin Wayland, Quickshell **0.3.2+**, Qt 6 and Python 3.9+. The repository documents Arch Linux as its reference environment; other distributions are not certified by this release. See [runtime requirements](docs/INSTALLATION.md).
 
-Clone a published tag (latest published tag: `a.b-0.02v`) or evaluate the local `a.b-0.03v` integration candidate checkout:
+Clone the published pre-release tag (`ab.0.03v`):
 
 ```sh
-# From a checked-out candidate or published tag directory:
+git clone --branch ab.0.03v https://github.com/SnTR370/quickshell-kde.git
+cd quickshell-kde
 python3 installer/arena_installer.py doctor
 python3 installer/arena_installer.py install . --dry-run
 # or, for the common path (refuses root, never uses sudo):
@@ -74,25 +75,45 @@ The shell performs real desktop-session actions when launched; it is **not** its
 
 ## Release evidence
 
-The `a.b-0.03v` integration candidate (`integration/ab-003`) builds on `a.b-0.02v` (`62758983`) with service regression fixes (notification timeout units, reactive multi-display brightness), native UI safety (KDE `org.kde.LogoutPrompt` confirmation, async `FileView` theme loading with `Qt.color()` validation and post-apply persistence), KWin bridge reliability (bounded strictly positive D-Bus budgets, consumer-confirmed snapshot readiness, KWin owner-replacement invalidation, cleanup ownership), and Arena Installer v0.2 with process-crash recovery.
+The `ab.0.03v` pre-release integrates all four authorized AB-003 submissions on top of `a.b-0.02v` (`62758983`): service regression fixes (notification timeout units, reactive multi-display brightness), native UI safety (KDE `org.kde.LogoutPrompt` confirmation, async `FileView` theme loading with `Qt.color()` validation and post-apply persistence), KWin bridge reliability (bounded strictly positive D-Bus budgets, consumer-confirmed snapshot readiness, KWin owner-replacement invalidation, cleanup ownership), and Arena Installer v0.2 with process-crash recovery.
 
-| Candidate validation scope (`integration/ab-003`, runtime opt-ins disabled) | Result |
+| Verified integration scope (`ab.0.03v`, runtime opt-ins disabled) | Result |
 | --- | ---: |
-| Complete safe-by-default discovery (`python3 -m unittest discover -s tests`) | 595 passed, 43 gated skips, 0 failed |
-| Rush supervisor suite (`python3 -m unittest discover -s tools/rush/tests`) | 42 passed, 0 failed |
-| `qmllint` (Qt 6.12.1 + syntax) on `shell.qml` and all changed QML files | Clean (0 syntax errors repo-wide) |
-| Fresh native bridge Release build (`services/kwin/bridge/`, gitignored) | Compiled/linked, Qt 6.12 ABI & protocol-2 verified |
+| Authorized AB-003 submissions | All 4 integrated (`417216bc`, `228bb6f8`, `53416bf6`, `82c72991` + fixes `8343ff07`) |
+| Complete safe-by-default discovery (`python3 -m unittest discover -s tests`) | 595 passed, 43 skipped, 0 failed |
+| RUSH supervisor suite (`python3 -m unittest discover -s tools/rush/tests`) | 42 passed, 0 failed |
+| QML syntax validation (`qmllint` on `shell.qml`, changed QML files & repo-wide scan) | Passed (0 syntax errors) |
+| Both native bridge shared libraries (`services/kwin/bridge/`, gitignored) | Compiled and linked (Qt 6.12 ABI & protocol-2 verified) |
 
 This is a recorded local **safe-by-default** validation run (all offscreen, nested-KWin Wayland rig, and live-session opt-ins disabled), **not** a CI badge, runtime plugin-load proof, or daily-driver certification. For earlier `a.b-0.02v` and `a.b-0.01v` baselines, see [CHANGELOG.md](CHANGELOG.md).
 
 - **Safe-by-default tests & Colosseum** — default `unittest` discovery runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks; runtime suites require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, or `QS_KDE_LIVE_SESSION_TESTS=1` with restricted private D-Bus configs (`AGENTS.md`, [isolation report](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md)). Isolation helpers alone do not constitute a security sandbox.
 - **Arena** — versioned installation, updates, rollback, `repair`, `deactivate`, `activate`, `prune`, `doctor`, and ownership-aware uninstallation. See the [installer guide](installer/README.md).
 
-### What remains unverified
+### Maintainer runtime observations
 
-Offscreen QML probes, runtime loading of the rebuilt KWin event bridge plugin, nested `kwin_wayland --virtual` rigs, and live-session D-Bus checks were **not** executed during `a.b-0.03v` integration and remain pending human authorization and controlled desktop validation. Live KDE `org.kde.LogoutPrompt` confirmation/cancellation, async `FileView` / `Qt.color()` theme loading, multi-display `ScreenBrightness` reactivity, notification badge timing, physical multi-monitor behavior, fractional scaling, compositor restart recovery, suspend/resume, and daily-driver stability require real-hardware acceptance. Native PipeWire live window previews (`feat/dock-preview-productization-ab002`) and the installed-runtime harness (`test/installed-runtime-ab002`) are explicitly excluded from `a.b-0.03v`. CI and real screenshots remain outstanding.
+Observed during controlled pilot evaluation on KDE Plasma 6 / KWin Wayland:
 
-[Candidate release notes](docs/releases/a.b-0.03v.md) · [Integration report](docs/development/AB003_FINAL_INTEGRATION_REPORT.md) · [Changelog](CHANGELOG.md)
+- Shell starts successfully.
+- Fixed dock input works.
+- Basic autohide and intellihide work.
+- No duplicate application launches observed.
+- Window management, audio and brightness work.
+- Both monitors are positioned correctly.
+- Theme/settings persistence works when reusing the same pilot configuration directory.
+
+### Known limitations & what remains unverified
+
+`ab.0.03v` is **not a certified daily-driver release**. Known limitations disclosed with this pre-release:
+
+- The locally compiled native KWin event bridge plugin failed to load at runtime; snapshot fallback was used.
+- Host Quickshell reports a Qt patch-version mismatch.
+- Popup dismissal, duplicate OSD, minimize-animation target, floating bar, and wheel activation issues were observed.
+- Live preview is not included (`feat/dock-preview-productization-ab002` and `test/installed-runtime-ab002` remain excluded).
+- Mixed application themes were observed under the isolated pilot environment; root cause is not yet confirmed.
+- Automated opt-in runtime suites (`QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, `QS_KDE_LIVE_SESSION_TESTS=1`) were not executed during integration; CI and real screenshots remain outstanding.
+
+[Release notes](docs/releases/ab.0.03v.md) · [Integration report](docs/development/AB003_FINAL_INTEGRATION_REPORT.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
 

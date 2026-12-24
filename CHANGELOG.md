@@ -1,8 +1,8 @@
 # Changelog
 
-## a.b-0.03v — 2026-12-24 (Integration Candidate — Pending Human Runtime Validation)
+## ab.0.03v — 2026-12-24
 
-Third Unified Development Pre-Release Candidate (Alpha/Beta), assembled on `integration/ab-003` from baseline `a.b-0.02v` (`62758983`). **Not yet tagged or published; not certified for daily-driver use.** Controlled maintainer runtime validation on real hardware is required before tagging.
+Third Unified Development Pre-Release (Alpha/Beta), published from the completed AB-003 integration candidate (`integration/ab-003`) on baseline `a.b-0.02v` (`62758983`). **This is not a certified daily-driver release.** Note: `ab.0.03v` introduces the repository's new release naming convention; historical releases and tags (`a.b-0.02v`, `a.b-0.01v`, `v0.1.0-beta.1`) are preserved unchanged.
 
 ### Fixed — Service Regressions (`417216bc`, integration fix `8343ff07`)
 
@@ -33,24 +33,42 @@ Integrated full ancestry including Arena Installer v0.2 (`763c62e`), adversarial
 - **Durable process-crash transaction journal & fail-closed recovery:** Added `.transaction.json` journaling with strict schema/field validation, manifest commit-token reconciliation (`reconcile_pending_transaction()`), verified convergence on failed transactions and `repair`/`uninstall`, managed-path and `.trash` symlink-safe containment, and flock inode revalidation against concurrent-install lock races. Scope is **process-crash recovery** (validated via SIGKILL fault injection); power-loss durability is not claimed.
 - **Committed autostart intent, scoped launcher kill, honest doctor & lean packaging:** Reconciled autostart with committed state; scoped generated launcher `~/.local/bin/quickshell-kde kill` strictly to `-p "$QS_KDE_ROOT/current/shell.qml"`; added version-aware `doctor` diagnostics (Quickshell `0.3.2+`, bridge pair completeness, uncommitted divergence checks), compatibility metadata (`release.json`: `min_installer_schema`, `platforms`, `quickshell_min`), root-refusing `./install.sh` bootstrap, `repair` / `deactivate` / `activate` / `prune` commands, transactional `--build-bridge`, and lean runtime payload exclusion of tests/docs/dev scripts (`tests/test_arena_installer.py`, `tests/test_arena_adversarial.py`, `tests/test_arena_recovery_ab003.py`).
 
-### Explicitly Excluded from `a.b-0.03v`
+### Explicitly Excluded from `ab.0.03v`
 
-- `feat/dock-preview-productization-ab002` (`e8092b0a`, roadmap A01 — native PipeWire live window previews).
+- `feat/dock-preview-productization-ab002` (`e8092b0a`, roadmap A01 — native PipeWire live window previews; live preview is not included).
 - `test/installed-runtime-ab002` (`2aae4c79`, roadmap F09 — installed-runtime harness with lean-payload compatibility update pending).
 
-### Verification (Candidate `integration/ab-003`)
+### Verified Integration Results (`ab.0.03v`)
 
 Validated with all runtime opt-ins disabled (`QS_KDE_OFFSCREEN_TESTS`, `QS_KDE_WAYLAND_RIG_TESTS`, `QS_KDE_LIVE_SESSION_TESTS`, `QS_KDE_ALLOW_LEGACY_RIG` unset):
 
+- **All four authorized submissions integrated** (`417216bc`, `228bb6f8`, `53416bf6`, `82c72991`, plus integration fixes `8343ff07`).
 - **Complete safe-by-default test discovery (`python3 -m unittest discover -s tests`):** Ran 638 tests — **595 passed, 43 runtime opt-in skipped, 0 failed, 0 errors** (exit 0).
-- **Rush supervisor suite (`python3 -m unittest discover -s tools/rush/tests`):** **42 passed, 0 skipped, 0 failed, 0 errors** (exit 0).
-- **Static QML lint:** Both Qt 6.12.1 `/usr/lib/qt6/bin/qmllint` and `/usr/bin/qmllint` exited 0 on `shell.qml` and all changed QML files; repo-wide Qt 6 `qmllint --bare` scan reported zero `[syntax]` errors.
-- **Fresh out-of-tree native bridge build (Release, CMake 4.5.2, GCC 16.2.1, Qt 6.12.1):** Built and verified both gitignored `.so` files (`libkwineventbridgeplugin.so` with `RUNPATH=$ORIGIN`, `libkwineventbridge.so` with UTF-16LE `__PLUGIN_PROTOCOL__`, `kwin-owner-replaced`, `no-snapshot`, matching `/usr/bin/quickshell`'s `/usr/lib/libQt6*.so.6` and `Qt_6.12` ABI, zero missing dependencies, `bridge_binaries_are_current() == True`). Compile/link success does **not** verify runtime QML plugin loading.
+- **RUSH supervisor suite (`python3 -m unittest discover -s tools/rush/tests`):** **42 passed, 0 skipped, 0 failed, 0 errors** (exit 0).
+- **QML syntax validation:** Both Qt 6.12.1 `/usr/lib/qt6/bin/qmllint` and `/usr/bin/qmllint` exited 0 on `shell.qml` and all changed QML files; repo-wide Qt 6 `qmllint --bare` scan reported zero `[syntax]` errors.
+- **Fresh out-of-tree native bridge build (Release, CMake 4.5.2, GCC 16.2.1, Qt 6.12.1):** Both bridge shared libraries compiled and linked cleanly (`libkwineventbridgeplugin.so` with `RUNPATH=$ORIGIN`, `libkwineventbridge.so` with UTF-16LE `__PLUGIN_PROTOCOL__`, `kwin-owner-replaced`, `no-snapshot`, matching `/usr/bin/quickshell`'s `/usr/lib/libQt6*.so.6` and `Qt_6.12` ABI, zero missing dependencies, `bridge_binaries_are_current() == True`; gitignored and not distributed as release assets).
 
-### Unverified Runtime Behavior & Pending Human Acceptance
+### Maintainer Runtime Observations
 
-- Runtime plugin loading of the rebuilt `libkwineventbridgeplugin.so` / `libkwineventbridge.so` in Quickshell 0.3.2 and live KWin script lifecycle / owner-replacement / snapshot delivery remain **unverified** (`QS_KDE_OFFSCREEN_TESTS` and `QS_KDE_WAYLAND_RIG_TESTS` not executed).
-- Live KDE `org.kde.LogoutPrompt` dialog display, cancellation, `qdbus6` timeout/failure paths, `FileView` async theme loading, `Qt.color()` runtime evaluation, multi-display `org.kde.ScreenBrightness` reactivity, notification badge expiration timing, and real-hardware multi-monitor/suspend-resume stability remain **pending controlled human acceptance**. See `docs/development/AB003_FINAL_INTEGRATION_REPORT.md` and `docs/releases/a.b-0.03v.md`.
+Observed during controlled pilot evaluation on KDE Plasma 6 / KWin Wayland:
+
+- Shell starts successfully.
+- Fixed dock input works.
+- Basic autohide and intellihide work.
+- No duplicate application launches observed.
+- Window management, audio and brightness work.
+- Both monitors are positioned correctly.
+- Theme/settings persistence works when reusing the same pilot configuration directory.
+
+### Known Limitations & Deferred Verification
+
+- **Not a certified daily-driver release:** `ab.0.03v` is an experimental alpha/beta pre-release.
+- **Native bridge runtime load failure:** the locally compiled native KWin event bridge plugin failed to load at runtime; snapshot fallback was used.
+- **Qt patch-version mismatch:** host Quickshell reports a Qt patch-version mismatch.
+- **UI and interaction issues:** popup dismissal, duplicate OSD, minimize-animation target, floating bar, and wheel activation issues were observed.
+- **Live preview is not included:** native PipeWire live window previews (`feat/dock-preview-productization-ab002`) remain excluded.
+- **Mixed application themes in isolated pilot environment:** mixed application themes were observed under the isolated pilot environment; root cause is not yet confirmed.
+- **Deferred automated runtime suites & operational scope:** opt-in automated runtime suites (`QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, `QS_KDE_LIVE_SESSION_TESTS=1`) were not executed during integration; Arena Installer v0.2 recovery covers process crashes rather than power-loss durability; automated CI and real desktop screenshots remain pending. See `docs/releases/ab.0.03v.md` and `docs/development/AB003_FINAL_INTEGRATION_REPORT.md`.
 
 ## a.b-0.02v — 2026-12-07
 

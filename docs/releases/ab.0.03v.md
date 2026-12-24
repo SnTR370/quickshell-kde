@@ -1,10 +1,12 @@
-## a.b-0.03v — Integration Candidate (Alpha/Beta — Pending Human Runtime Validation)
+## ab.0.03v — Third Unified Development Pre-Release (Alpha/Beta)
 
 KDE-native. Composable. Userspace-first.
 
-> **Candidate notice:** Experimental alpha/beta integration candidate assembled on `integration/ab-003` from baseline `a.b-0.02v` (`62758983`). **Not yet tagged, not yet published, and not certified for daily-driver use.** Controlled maintainer runtime validation is required before tagging or public release.
+> **Pre-release notice:** Experimental alpha/beta pre-release (`ab.0.03v`), published from the completed AB-003 integration candidate (`integration/ab-003`) on baseline [`a.b-0.02v`](https://github.com/SnTR370/quickshell-kde/releases/tag/a.b-0.02v) (`62758983`). **This is not a certified daily-driver release.** Evaluate it in a controlled KDE Plasma 6 / KWin Wayland session without altering your existing Plasma setup.
 
-This candidate integrates the four completed Operation AB-003 workstreams — Service Regressions, Native UI Safety, KWin Bridge Reliability, and Arena Installer v0.2 with Process-Crash Recovery — plus two minimal integration fixes found during candidate verification.
+`ab.0.03v` adopts the repository's new release naming convention; historical releases and tags (`a.b-0.02v`, `a.b-0.01v`, `v0.1.0-beta.1`) remain unchanged.
+
+This pre-release integrates all four authorized Operation AB-003 submissions — Service Regressions, Native UI Safety, KWin Bridge Reliability, and Arena Installer v0.2 with Process-Crash Recovery — plus two minimal integration fixes found during verification.
 
 ---
 
@@ -33,31 +35,66 @@ This candidate integrates the four completed Operation AB-003 workstreams — Se
 
 ### Explicitly Excluded
 
-- `feat/dock-preview-productization-ab002` (`e8092b0a`, roadmap A01 — native PipeWire live window previews).
+- `feat/dock-preview-productization-ab002` (`e8092b0a`, roadmap A01 — native PipeWire live window previews; live preview is not included).
 - `test/installed-runtime-ab002` (`2aae4c79`, roadmap F09 — installed-runtime test harness pending lean-payload alignment).
 
 ---
 
-### Validation Summary (Static, Automated & Native Build)
+### Packaging & Evaluation
 
-All automated checks executed with runtime opt-ins disabled (`QS_KDE_OFFSCREEN_TESTS`, `QS_KDE_WAYLAND_RIG_TESTS`, `QS_KDE_LIVE_SESSION_TESTS`, `QS_KDE_ALLOW_LEGACY_RIG` unset):
+This pre-release is published as a **source release** (git tag `ab.0.03v` and GitHub source archives). No compiled `.so` binaries or runtime logs are attached or committed.
 
-- **Full safe-by-default discovery (`python3 -m unittest discover -s tests`):** Ran 638 tests — **595 passed, 43 skipped (runtime opt-in), 0 failed, 0 errors** (exit 0).
-- **Rush supervisor suite (`python3 -m unittest discover -s tools/rush/tests`):** **42 passed, 0 skipped, 0 failed, 0 errors** (exit 0).
-- **QML static lint:** Qt 6.12.1 `/usr/lib/qt6/bin/qmllint` and `/usr/bin/qmllint` exited 0 on `shell.qml` and all changed QML files; repo-wide Qt 6 `qmllint --bare` scan reported zero syntax errors.
-- **Native KWin bridge build (Release, CMake 4.5.2, GCC 16.2.1, Qt 6.12.1):** Fresh out-of-tree compile/link succeeded cleanly for both gitignored `.so` artifacts:
-  - `services/kwin/bridge/libkwineventbridgeplugin.so` (`RUNPATH=$ORIGIN`, links sibling `libkwineventbridge.so`)
-  - `services/kwin/bridge/libkwineventbridge.so` (UTF-16LE `__PLUGIN_PROTOCOL__`, `kwin-owner-replaced`, `no-snapshot`; matching `/usr/bin/quickshell`'s `/usr/lib/libQt6*.so.6` and `Qt_6.12` ABI; zero missing dynamic dependencies; `bridge_binaries_are_current() == True`).
-  - Binaries remain gitignored and are not committed.
+```sh
+git clone --branch ab.0.03v https://github.com/SnTR370/quickshell-kde.git
+cd quickshell-kde
+python3 installer/arena_installer.py doctor
+./install.sh --dry-run
+```
+
+For full runtime dependencies, optional local bridge build instructions (`services/kwin/bridge/README.md`), and recovery commands, see [docs/INSTALLATION.md](https://github.com/SnTR370/quickshell-kde/blob/ab.0.03v/docs/INSTALLATION.md) and [installer/README.md](https://github.com/SnTR370/quickshell-kde/blob/ab.0.03v/installer/README.md).
 
 ---
 
-### Unverified Runtime Behavior & Pending Human Acceptance
+### Verified Integration Results
 
-- **Compile/link ≠ runtime load:** Successful native bridge compilation and ELF/ABI verification do not establish runtime QML plugin loading in Quickshell.
-- **Deferred runtime suites:** Offscreen QML probes (`QS_KDE_OFFSCREEN_TESTS=1`), nested `kwin_wayland --virtual` rigs (`QS_KDE_WAYLAND_RIG_TESTS=1`), and live-session D-Bus tests (`QS_KDE_LIVE_SESSION_TESTS=1`) were not executed during integration.
-- **Pending real-hardware acceptance:** Bar/dock startup, fixed and autohide input, single-click single-action behavior, launcher search/launch, window switching/minimize/close, virtual desktop selection, audio & multi-display brightness controls, notifications & tray, async theme selection & persistence, native `LogoutPrompt` display & cancellation, multi-monitor behavior, shell restart, and controlled suspend/resume.
+All automated checks executed with runtime opt-ins disabled (`QS_KDE_OFFSCREEN_TESTS`, `QS_KDE_WAYLAND_RIG_TESTS`, `QS_KDE_LIVE_SESSION_TESTS`, `QS_KDE_ALLOW_LEGACY_RIG` unset):
 
-See [CHANGELOG.md](../../CHANGELOG.md), [docs/INSTALLATION.md](../INSTALLATION.md), and [docs/development/AB003_FINAL_INTEGRATION_REPORT.md](../development/AB003_FINAL_INTEGRATION_REPORT.md) for complete evidence and maintainer runtime handoff instructions.
+- **All four authorized submissions integrated** (`417216bc`, `228bb6f8`, `53416bf6`, `82c72991`, plus integration fixes `8343ff07`).
+- **595 main tests passed, 43 skipped, zero failures** (`python3 -m unittest discover -s tests`: 638 ran, 43 runtime opt-in skips, 0 failures, 0 errors).
+- **42 RUSH tests passed** (`python3 -m unittest discover -s tools/rush/tests`: 42 passed, 0 skipped, 0 failures, 0 errors).
+- **Both bridge shared libraries compiled and linked** (`services/kwin/bridge/libkwineventbridgeplugin.so` with `RUNPATH=$ORIGIN` and `services/kwin/bridge/libkwineventbridge.so`, Release build against Qt 6.12.1; binaries remain gitignored and are not distributed as release assets).
+- **QML syntax validation passed** (Qt 6.12.1 `/usr/lib/qt6/bin/qmllint` and `/usr/bin/qmllint` exited 0 on `shell.qml` and all changed QML files; repo-wide Qt 6 `qmllint --bare` scan reported 0 syntax errors).
+
+---
+
+### Maintainer Runtime Observations
+
+Observed during controlled pilot evaluation on KDE Plasma 6 / KWin Wayland:
+
+- Shell starts successfully.
+- Fixed dock input works.
+- Basic autohide and intellihide work.
+- No duplicate application launches observed.
+- Window management, audio and brightness work.
+- Both monitors are positioned correctly.
+- Theme/settings persistence works when reusing the same pilot configuration directory.
+
+---
+
+### Known Limitations
+
+- **Not a certified daily-driver release:** this is an experimental alpha/beta pre-release.
+- **Native bridge runtime load failure:** the locally compiled native KWin event bridge plugin failed to load at runtime; snapshot fallback was used.
+- **Qt patch-version mismatch:** host Quickshell reports a Qt patch-version mismatch.
+- **UI and interaction defects:** popup dismissal, duplicate OSD, minimize-animation target, floating bar, and wheel activation issues were observed.
+- **Live preview is not included:** native PipeWire live window previews (`feat/dock-preview-productization-ab002`) remain excluded from `ab.0.03v`.
+- **Mixed application themes in isolated pilot environment:** mixed application themes were observed under the isolated pilot environment; root cause is not yet confirmed.
+- **Deferred automated runtime suites & operational scope:** opt-in automated runtime suites (`QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, `QS_KDE_LIVE_SESSION_TESTS=1`) were not executed during integration; Arena Installer v0.2 recovery covers process crashes rather than power-loss durability; automated CI and real desktop screenshots remain pending.
+
+---
+
+See [CHANGELOG.md](https://github.com/SnTR370/quickshell-kde/blob/ab.0.03v/CHANGELOG.md), [docs/INSTALLATION.md](https://github.com/SnTR370/quickshell-kde/blob/ab.0.03v/docs/INSTALLATION.md), and the historical [AB-003 Final Integration Report](https://github.com/SnTR370/quickshell-kde/blob/ab.0.03v/docs/development/AB003_FINAL_INTEGRATION_REPORT.md) for complete evidence.
+
+**Full Changelog:** https://github.com/SnTR370/quickshell-kde/compare/a.b-0.02v...ab.0.03v
 
 **We do not break userspace.**

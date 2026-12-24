@@ -112,7 +112,7 @@ non-Linux `platforms` list.
 
 ```json
 {
-  "version": "a.b-0.03v",
+  "version": "ab.0.03v",
   "min_installer_schema": 1,
   "platforms": ["linux"],
   "quickshell_min": "0.3.2"
