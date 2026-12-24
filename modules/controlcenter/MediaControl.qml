@@ -8,10 +8,11 @@ Surface {
 
     visible: MprisService.hasPlayers
     Layout.fillWidth: true
-    implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + 20) : 0
+    implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + 24) : 0
+    elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surface, 0.7)
-    border.color: Theme.alpha(Theme.border, 0.6)
+    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    border.color: Theme.glassBorder
 
     ColumnLayout {
         id: mediaLayout
@@ -53,17 +54,19 @@ Surface {
 
             // Album Art Thumbnail
             Rectangle {
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 44
+                Layout.preferredWidth: 50
+                Layout.preferredHeight: 50
                 radius: Theme.radiusSmall
                 color: Theme.surfaceVariant
+                border.width: 1
+                border.color: Theme.glassBorder
                 clip: true
 
                 Image {
                     id: artImage
                     anchors.fill: parent
                     source: MprisService.trackArtUrl
-                    sourceSize: Qt.size(88, 88)
+                    sourceSize: Qt.size(100, 100)
                     asynchronous: true
                     visible: source.toString().length > 0 && status === Image.Ready
                     fillMode: Image.PreserveAspectCrop
@@ -81,14 +84,14 @@ Surface {
             // Track info
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 3
 
                 Text {
                     text: MprisService.trackTitle || "No Track Playing"
                     color: Theme.foreground
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
+                    font.pixelSize: Theme.fontSizeSmall + 1
+                    font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -105,32 +108,36 @@ Surface {
 
             // Controls
             RowLayout {
-                spacing: 4
+                spacing: 5
 
                 IconButton {
                     size: 28
+                    radius: 14
+                    backgroundColor: Theme.subtleFill
                     icon: "media-skip-backward"
-                    iconSize: 14
+                    iconSize: 13
                     iconColor: Theme.foreground
                     enabled: MprisService.canGoPrevious
                     onClicked: MprisService.previous()
                 }
 
                 IconButton {
-                    size: 32
+                    size: 34
                     icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
                     iconSize: 16
                     iconColor: Theme.contrastColor(Theme.primary)
                     backgroundColor: Theme.primary
                     hoverColor: Qt.lighter(Theme.primary, 1.1)
-                    radius: 16
+                    radius: 17
                     onClicked: MprisService.playPause()
                 }
 
                 IconButton {
                     size: 28
+                    radius: 14
+                    backgroundColor: Theme.subtleFill
                     icon: "media-skip-forward"
-                    iconSize: 14
+                    iconSize: 13
                     iconColor: Theme.foreground
                     enabled: MprisService.canGoNext
                     onClicked: MprisService.next()

@@ -13,43 +13,69 @@ Surface {
     property real maxHeight: 0
     signal closeRequested()
 
-    implicitWidth: 360
-    readonly property real naturalHeight: headerRow.implicitHeight + mainCol.implicitHeight + 36
+    implicitWidth: 380
+    readonly property real naturalHeight: headerRow.implicitHeight + mainCol.implicitHeight + 44
     implicitHeight: maxHeight > 0 ? Math.min(naturalHeight, maxHeight) : naturalHeight
+    elevation: embeddedInPopup ? 0 : 2
     radius: embeddedInPopup ? 0 : Theme.radiusLarge
     color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.background, Theme.popupOpacity)
-    border.color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.border, 0.8)
+    border.color: embeddedInPopup ? "transparent" : Theme.glassBorder
     border.width: embeddedInPopup ? 0 : 1
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 14
         spacing: 12
 
         // Top Header Row
         RowLayout {
             id: headerRow
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            SvgIcon {
-                icon: "configure"
-                size: 18
-                color: Theme.primary
+            Rectangle {
+                implicitWidth: 30
+                implicitHeight: 30
+                radius: Theme.radiusSmall
+                color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.16 : 0.12)
+                border.width: 1
+                border.color: Theme.alpha(Theme.primary, 0.30)
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: "configure"
+                    size: 16
+                    color: Theme.primary
+                }
             }
 
-            Text {
-                text: "Control Center"
-                color: Theme.foreground
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeMedium
-                font.bold: true
+            ColumnLayout {
                 Layout.fillWidth: true
+                spacing: 0
+
+                Text {
+                    text: "Control Center"
+                    color: Theme.foreground
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeMedium
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+
+                Text {
+                    text: KWinService.isKWin ? "KDE Plasma • Wayland" : "Desktop Controls"
+                    color: Theme.foregroundMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Math.max(10, Theme.fontSizeCaption - 1)
+                    Layout.fillWidth: true
+                }
             }
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 24
+                size: 28
+                radius: Theme.radiusSmall
+                backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
                 iconSize: 14
                 iconColor: Theme.foregroundMuted
@@ -65,7 +91,9 @@ Surface {
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 24
+                size: 28
+                radius: Theme.radiusSmall
+                backgroundColor: Theme.subtleFill
                 icon: "window-close"
                 iconSize: 14
                 iconColor: Theme.foregroundMuted
@@ -183,14 +211,25 @@ Surface {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 1
                     implicitHeight: 1
-                    color: Theme.alpha(Theme.border, 0.4)
+                    color: Theme.divider
                 }
 
-                // Session and Power Controls
-                SessionRow {
+                // Session and Power Controls inside cohesive footer capsule
+                Rectangle {
                     Layout.fillWidth: true
-                    parentWindow: root.parentWindow
-                    onActionTriggered: root.closeRequested()
+                    implicitHeight: sessionRowItem.implicitHeight + 12
+                    radius: Theme.radiusMedium
+                    color: Theme.alpha(Theme.surfaceElevated, 0.58)
+                    border.width: 1
+                    border.color: Theme.glassBorder
+
+                    SessionRow {
+                        id: sessionRowItem
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        parentWindow: root.parentWindow
+                        onActionTriggered: root.closeRequested()
+                    }
                 }
             }
         }

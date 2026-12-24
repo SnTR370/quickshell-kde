@@ -18,14 +18,16 @@ RowLayout {
         return SessionService.dispatch(action, root.dryRun);
     }
 
-    spacing: 8
+    spacing: 6
     Layout.fillWidth: true
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 34
+        size: 32
+        radius: Theme.radiusSmall
+        backgroundColor: Theme.subtleFill
         icon: "preferences-system"
-        iconSize: 18
+        iconSize: 16
         iconColor: Theme.foreground
         tooltip: "KDE System Settings"
         onClicked: root.dispatchSessionAction("settings")
@@ -37,9 +39,11 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 34
+        size: 32
+        radius: Theme.radiusSmall
+        backgroundColor: Theme.subtleFill
         icon: "system-lock-screen"
-        iconSize: 18
+        iconSize: 16
         iconColor: Theme.foreground
         tooltip: "Lock Screen"
         onClicked: root.dispatchSessionAction("lock")
@@ -47,9 +51,11 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 34
+        size: 32
+        radius: Theme.radiusSmall
+        backgroundColor: Theme.subtleFill
         icon: "system-log-out"
-        iconSize: 18
+        iconSize: 16
         iconColor: Theme.foreground
         tooltip: "Log Out"
         onClicked: root.dispatchSessionAction("logout")
@@ -57,9 +63,12 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 34
+        size: 32
+        radius: Theme.radiusSmall
+        backgroundColor: Theme.alpha(Theme.warning, 0.12)
+        hoverColor: Theme.alpha(Theme.warning, 0.22)
         icon: "system-reboot"
-        iconSize: 18
+        iconSize: 16
         iconColor: Theme.warning
         tooltip: "Restart"
         onClicked: root.dispatchSessionAction("reboot")
@@ -67,9 +76,12 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 34
+        size: 32
+        radius: Theme.radiusSmall
+        backgroundColor: Theme.alpha(Theme.error, 0.14)
+        hoverColor: Theme.alpha(Theme.error, 0.24)
         icon: "system-shutdown"
-        iconSize: 18
+        iconSize: 16
         iconColor: Theme.error
         tooltip: "Shut Down"
         onClicked: root.dispatchSessionAction("shutdown")

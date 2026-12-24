@@ -13,10 +13,11 @@ Surface {
 
     visible: BrightnessService.supported || showWhenUnsupported
     Layout.fillWidth: true
-    implicitHeight: mainLayout.implicitHeight + 20
+    implicitHeight: mainLayout.implicitHeight + 24
+    elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surface, 0.7)
-    border.color: Theme.alpha(Theme.border, 0.6)
+    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    border.color: Theme.glassBorder
 
     ColumnLayout {
         id: mainLayout
@@ -149,6 +150,8 @@ Surface {
                         Slider {
                             preserveValueBinding: true
                             Layout.fillWidth: true
+                            trackHeight: 7
+                            handleSize: 15
                             value: dispItem.modelData.maxBrightness > 0 ? (dispItem.modelData.brightness / dispItem.modelData.maxBrightness) : 0.0
                             minimumValue: 0.0
                             maximumValue: 1.0
@@ -204,6 +207,8 @@ Surface {
                     preserveValueBinding: true
                     visible: !BrightnessService.isReadOnly
                     Layout.fillWidth: true
+                    trackHeight: 7
+                    handleSize: 15
                     value: BrightnessService.brightness
                     minimumValue: 0.0
                     maximumValue: 1.0

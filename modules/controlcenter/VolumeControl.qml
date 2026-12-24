@@ -10,10 +10,11 @@ Surface {
     signal actionTriggered()
 
     Layout.fillWidth: true
-    implicitHeight: mainLayout.implicitHeight + 20
+    implicitHeight: mainLayout.implicitHeight + 24
+    elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surface, 0.7)
-    border.color: Theme.alpha(Theme.border, 0.6)
+    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    border.color: Theme.glassBorder
 
     ColumnLayout {
         id: mainLayout
@@ -70,8 +71,10 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
+                radius: Theme.radiusSmall
+                backgroundColor: AudioService.muted ? Theme.alpha(Theme.error, 0.14) : Theme.subtleFill
                 icon: AudioService.muted ? "audio-volume-muted" : (AudioService.volume > 0.5 ? "audio-volume-high" : (AudioService.volume > 0 ? "audio-volume-low" : "audio-volume-muted"))
-                iconSize: 16
+                iconSize: 15
                 iconColor: AudioService.muted ? Theme.error : Theme.primary
                 tooltip: AudioService.muted ? "Unmute Output" : "Mute Output"
                 onClicked: AudioService.toggleMute()
@@ -80,6 +83,8 @@ Surface {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
+                trackHeight: 7
+                handleSize: 15
                 value: AudioService.volume
                 minimumValue: 0.0
                 maximumValue: 1.5
@@ -104,7 +109,7 @@ Surface {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             implicitHeight: 1
-            color: Theme.alpha(Theme.border, 0.4)
+            color: Theme.divider
         }
 
         // Input / Microphone Slider Row
@@ -115,8 +120,10 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
+                radius: Theme.radiusSmall
+                backgroundColor: AudioService.inputMuted ? Theme.alpha(Theme.error, 0.14) : Theme.subtleFill
                 icon: AudioService.inputMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
-                iconSize: 16
+                iconSize: 15
                 iconColor: AudioService.inputMuted ? Theme.error : Theme.accent
                 tooltip: AudioService.inputMuted ? "Unmute Microphone" : "Mute Microphone"
                 onClicked: AudioService.toggleInputMute()
@@ -125,6 +132,8 @@ Surface {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
+                trackHeight: 7
+                handleSize: 15
                 value: AudioService.inputVolume
                 minimumValue: 0.0
                 maximumValue: 1.0
