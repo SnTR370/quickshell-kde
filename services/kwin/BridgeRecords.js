@@ -332,3 +332,27 @@ function nextReadiness(prev, res) {
         outputEvents: snapshotSeen && (prevOutput || !!applied.outputEvent)
     };
 }
+
+// Resolve BridgeHost.qml to an explicit local file:// URL when shellDir is an
+// absolute filesystem path. Inside Quickshell, shell files run under the
+// virtual qs:@/ URL scheme via QsUrlInterceptor; a relative Loader source
+// ("bridge/BridgeHost.qml") stays on qs:@/qs/services/kwin/bridge/ and Qt's
+// QQmlPluginImporter cannot resolve dynamic C++ plugins (.so) from a virtual
+// scheme ("module \".\" plugin \"kwineventbridgeplugin\" not found").
+// QsUrlInterceptor passes explicit file:// URLs through untouched so Qt sees a
+// local qmldir directory and resolves libkwineventbridgeplugin.so + $ORIGIN.
+function resolveBridgeHostUrl(shellDir) {
+    var raw = (typeof shellDir === "string") ? shellDir.trim() : "";
+    if (!raw) return "bridge/BridgeHost.qml";
+    if (raw.indexOf("file://") === 0) {
+        return raw.replace(/\/+$/, "") + "/services/kwin/bridge/BridgeHost.qml";
+    }
+    var dir = raw.replace(/\/+$/, "");
+    if (!dir || dir.charAt(0) !== "/") return "bridge/BridgeHost.qml";
+    var parts = dir.split("/");
+    var encoded = [];
+    for (var i = 0; i < parts.length; i++) {
+        encoded.push(encodeURIComponent(parts[i]));
+    }
+    return "file://" + encoded.join("/") + "/services/kwin/bridge/BridgeHost.qml";
+}

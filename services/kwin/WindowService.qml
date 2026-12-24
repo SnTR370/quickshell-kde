@@ -926,7 +926,10 @@ Singleton {
     Loader {
         id: bridgeLoader
         active: root.isLiveKWinSession
-        source: "bridge/BridgeHost.qml"
+        // Load BridgeHost.qml via an explicit local file:// URL so Quickshell's
+        // qs:@/ URL interceptor passes it and its sibling qmldir through
+        // directly; Qt only loads dynamic QML plugins (.so) from local paths.
+        source: Qt.resolvedUrl(BridgeRecords.resolveBridgeHostUrl(Quickshell.shellDir))
         onLoaded: {
             if (!item.enable(Quickshell.shellDir + "/services/kwin/scripts/kwin-event-bridge.js")) {
                 Log.warn("WindowService", "KWin event bridge failed to start; keeping snapshot sync");

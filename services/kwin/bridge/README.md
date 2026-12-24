@@ -177,9 +177,12 @@ QT_FORCE_STDERR_LOGGING=1 qml -platform offscreen /tmp/bridge-check.qml
 
 Exit code 0 with `BRIDGE-CHECK:READY` means the plugin loads; exit code 3
 with `BRIDGE-CHECK:ERROR` (plus the Qt error message) means it does not.
-This uses exactly the load path WindowService uses (`Loader` on
-`BridgeHost.qml`, resolved through the same-directory `qmldir`), and is also
-what `tests/test_bridge_fallback.py` asserts automatically.
+This uses the same local `file://` load path `WindowService` uses
+(`BridgeRecords.resolveBridgeHostUrl(Quickshell.shellDir)` ->
+`file://<shellDir>/services/kwin/bridge/BridgeHost.qml`, bypassing
+Quickshell's virtual `qs:@/` URL scheme so Qt's `QQmlPluginImporter` resolves
+the sibling `.so` files from disk), and is also what
+`tests/test_bridge_fallback.py` asserts automatically.
 
 At shell runtime the check is automatic: if the binaries are missing,
 unloadable or ABI-incompatible, the `Loader` for `BridgeHost.qml` reports
