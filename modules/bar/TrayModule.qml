@@ -11,6 +11,7 @@ Surface {
     property var barWindowRef: null
     property string surfaceEdge: "top"
     property bool overflowOpen: false
+    property alias popupOpen: root.overflowOpen
 
     readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
 
@@ -161,7 +162,7 @@ Surface {
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton
                     onClicked: {
-                        root.overflowOpen = !root.overflowOpen;
+                        PopupService.toggle(chevronBtn, root.overflowOpen, v => { root.overflowOpen = v; }, "tray-overflow");
                     }
                 }
             }
@@ -176,6 +177,7 @@ Surface {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: chevronBtn
             edge: root.surfaceEdge
+            popupKind: "tray-overflow"
             onClosed: root.overflowOpen = false
 
             implicitWidth: Math.max(48, overflowGrid.implicitWidth + 16)

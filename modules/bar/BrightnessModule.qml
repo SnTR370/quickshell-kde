@@ -54,6 +54,7 @@ Surface {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: root
             edge: root.surfaceEdge
+            popupKind: "brightness"
             onClosed: root.popupOpen = false
         }
     }
@@ -76,9 +77,10 @@ Surface {
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton) {
                 root.popupOpen = false;
+                PopupService.closeActivePopup();
                 KWinService.toggleKdeSettings("kcm_kscreen");
             } else {
-                root.popupOpen = !root.popupOpen;
+                PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "brightness");
             }
         }
 

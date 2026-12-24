@@ -63,7 +63,7 @@ Item {
         activeColor: Theme.primary
         hoverColor: Theme.alpha(Theme.primary, 0.15)
         tooltip: root.popupOpen ? "" : "Control Center"
-        onClicked: root.popupOpen = !root.popupOpen
+        onClicked: PopupService.toggle(ccIcon, root.popupOpen, v => { root.popupOpen = v; }, "controlcenter")
     }
 
     // Lazy-loaded Control Center Popup (starts closed, only instantiated when popupOpen is true)
@@ -74,6 +74,7 @@ Item {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: ccIcon
             edge: root.surfaceEdge
+            popupKind: "controlcenter"
             onClosed: root.popupOpen = false
         }
     }

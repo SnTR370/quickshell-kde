@@ -26,7 +26,7 @@ Surface {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.popupOpen = !root.popupOpen
+        onClicked: PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "media")
     }
 
     RowLayout {
@@ -62,6 +62,7 @@ Surface {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: root
             edge: root.surfaceEdge
+            popupKind: "media"
             onClosed: root.popupOpen = false
         }
     }

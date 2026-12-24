@@ -12,3 +12,4 @@ singleton WindowService 1.0 kwin/WindowService.qml
 singleton BrightnessService 1.0 brightness/BrightnessService.qml
 singleton ModuleRegistry 1.0 core/ModuleRegistry.qml
 singleton SessionService 1.0 core/SessionService.qml
+singleton PopupService 1.0 core/PopupService.qml

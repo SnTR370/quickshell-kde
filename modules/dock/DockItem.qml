@@ -187,6 +187,7 @@ Item {
             if (root.parentWindowRef && root.parentWindowRef.activePopupItem !== root) {
                 root.menuOpen = false;
                 root.chooserOpen = false;
+                root.stackOpen = false;
             }
         }
     }
@@ -783,6 +784,7 @@ Item {
             parentWindow: root.parentWindowRef || root.Window.window
             anchorItem: iconContainer
             edge: root.dockEdge
+            popupKind: "chooser"
             appId: root.appId
             filterScreenName: root.filterScreenName
             app: root.app
@@ -799,6 +801,7 @@ Item {
             parentWindow: root.parentWindowRef || root.Window.window
             anchorItem: iconContainer
             edge: root.dockEdge
+            popupKind: "stack"
             stack: root.stack
             onClosed: root.stackOpen = false
         }
@@ -816,6 +819,7 @@ Item {
                 parentWindow: root.parentWindowRef || root.Window.window
                 anchorItem: iconContainer
                 edge: root.dockEdge
+                popupKind: "menu"
                 appId: root.appId
                 filterScreenName: root.filterScreenName
                 app: root.app
@@ -832,6 +836,7 @@ Item {
                 parentWindow: root.parentWindowRef || root.Window.window
                 anchorItem: iconContainer
                 edge: root.dockEdge
+                popupKind: "menu"
                 stack: root.stack
                 onActionTriggered: root.menuOpen = false
                 onClosed: root.menuOpen = false
@@ -864,17 +869,19 @@ Item {
             if (root.parentWindowRef && root.parentWindowRef.activePopupItem && !root.stackOpen) {
                 root.parentWindowRef.activePopupItem = null;
             }
-            root.stackOpen = !root.stackOpen;
+            PopupService.toggle(iconContainer, root.stackOpen, v => { root.stackOpen = v; }, "stack");
             return true;
         }
         if (root.windowCount === 0 && root.isRunning) {
             // App runs globally but has no window in the filtered view: never launch a duplicate.
             root.chooserOpen = false;
+            PopupService.closeActivePopup();
             const pick = WindowService.pickActivation(root.appId, root.appWindows);
             if (pick.action === "activate") WindowService.activateWindow(pick.id);
         } else if (root.windowCount === 0) {
             root.menuOpen = false;
             root.chooserOpen = false;
+            PopupService.closeActivePopup();
             if (root.parentWindowRef && root.parentWindowRef.activePopupItem) {
                 root.parentWindowRef.activePopupItem = null;
             }
@@ -886,6 +893,7 @@ Item {
         } else if (root.windowCount === 1) {
             root.menuOpen = false;
             root.chooserOpen = false;
+            PopupService.closeActivePopup();
             if (root.parentWindowRef && root.parentWindowRef.activePopupItem) {
                 root.parentWindowRef.activePopupItem = null;
             }
@@ -894,12 +902,13 @@ Item {
             const pick = WindowService.pickActivation(root.appId, root.appWindows);
             if (pick.action === "toggle" && !root.chooserOpen) {
                 root.menuOpen = false;
+                PopupService.closeActivePopup();
                 if (root.parentWindowRef && root.parentWindowRef.activePopupItem) {
                     root.parentWindowRef.activePopupItem = null;
                 }
                 WindowService.toggleWindow(pick.id);
             } else {
-                root.chooserOpen = !root.chooserOpen;
+                PopupService.toggle(iconContainer, root.chooserOpen, v => { root.chooserOpen = v; }, "chooser");
             }
         }
         return true;
@@ -907,7 +916,7 @@ Item {
 
     function toggleContextMenu() {
         if (root.dragging) return false;
-        root.menuOpen = !root.menuOpen;
+        PopupService.toggle(iconContainer, root.menuOpen, v => { root.menuOpen = v; }, "menu");
         return true;
     }
 
@@ -916,6 +925,7 @@ Item {
         root.chooserOpen = false;
         root.menuOpen = false;
         root.attendToNotifications();
+        PopupService.closeActivePopup();
         if (root.parentWindowRef && root.parentWindowRef.activePopupItem) {
             root.parentWindowRef.activePopupItem = null;
         }

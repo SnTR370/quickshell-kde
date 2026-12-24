@@ -648,11 +648,11 @@ class TestDesktopUX(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"QtTest simulation failed:\n{res.stdout}\n{res.stderr}")
 
     def test_20_popup_grab_focus_and_dismissal_contract(self):
-        """Structural test: Verify AnchoredPopup specifies grabFocus false (Wayland layer-shell safe), Escape key handler, and active window/desktop dismissal without app-hardcoding."""
+        """Structural test: Verify AnchoredPopup enables native Wayland grabFocus dismissal, Escape key handler, and active window/desktop fallback without app-hardcoding."""
         with open(os.path.join(REPO_DIR, "components/AnchoredPopup.qml")) as f:
             content = f.read()
 
-        self.assertIn("grabFocus: false", content, "AnchoredPopup must set grabFocus: false to avoid Wayland layer-shell xdg_popup grab protocol rejection")
+        self.assertIn("grabFocus: true", content, "AnchoredPopup must set grabFocus: true for native Wayland xdg_popup outside-click dismissal")
         self.assertIn("Keys.onEscapePressed: root.close()", content, "AnchoredPopup must close on Escape key")
         self.assertIn("target: KWinService", content, "AnchoredPopup must observe KWinService for virtual desktop switches and active window changes")
         self.assertIn("onActiveWindowChanged", content, "AnchoredPopup must dismiss on generic active window focus change")

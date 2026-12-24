@@ -476,7 +476,7 @@ class TestDockKeyboardStatic(unittest.TestCase):
         self.assertIn("Accessible.ignored: true", sep)
         popup = read("components/AnchoredPopup.qml")
         self.assertIn("Accessible.role: Accessible.PopupMenu", popup)
-        self.assertIn("grabFocus: false", popup)
+        self.assertIn("grabFocus: true", popup)
         menu = read("modules/dock/DockMenu.qml")
         chooser = read("modules/dock/WindowChooserPopup.qml")
         self.assertGreaterEqual(menu.count("Accessible.role: Accessible.MenuItem"), 14)

@@ -56,6 +56,7 @@ Surface {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: root
             edge: root.surfaceEdge
+            popupKind: "audio"
             onClosed: root.popupOpen = false
         }
     }
@@ -69,9 +70,10 @@ Surface {
 
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton) {
+                PopupService.closeActivePopup();
                 AudioService.openVolumeControl();
             } else {
-                root.popupOpen = !root.popupOpen;
+                PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "audio");
             }
         }
 

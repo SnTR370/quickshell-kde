@@ -25,8 +25,8 @@ Item {
         active: root.popupOpen
         activeColor: Theme.error
         hoverColor: Theme.alpha(Theme.error, 0.15)
-        tooltip: "Power / Session"
-        onClicked: root.popupOpen = !root.popupOpen
+        tooltip: root.popupOpen ? "" : "Power / Session"
+        onClicked: PopupService.toggle(powerIcon, root.popupOpen, v => { root.popupOpen = v; }, "power")
     }
 
     // Lazy-loaded Power Menu Popup
@@ -37,6 +37,7 @@ Item {
             parentWindow: root.barWindowRef || root.Window.window
             anchorItem: powerIcon
             edge: root.surfaceEdge
+            popupKind: "power"
             onActionTriggered: root.popupOpen = false
             onClosed: root.popupOpen = false
         }

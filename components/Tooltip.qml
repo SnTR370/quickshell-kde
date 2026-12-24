@@ -20,10 +20,15 @@ Item {
         (root.parentWindow && root.parentWindow.screen) ? root.parentWindow.screen.width : 0,
         8, 360)
 
+    // Suppress sibling tooltip PopupWindows while another window owns a
+    // grabbing xdg_popup so QtWayland never creates a non-child popup
+    // alongside an active popup grab.
+    readonly property bool _allowedByPopupGrab: PopupService.canShowTooltip(root.parentWindow)
+
     // When parentWindow is provided, render as an unclipped Wayland PopupWindow (Qt::ToolTip)
     Loader {
         id: popupLoader
-        active: root.parentWindow !== null && root.show && root.text.length > 0
+        active: root.parentWindow !== null && root.show && root.text.length > 0 && root._allowedByPopupGrab
         sourceComponent: PopupWindow {
             id: pop
             // Quickshell PopupWindow defaults to a 100x100 window. Bind its
@@ -57,7 +62,7 @@ Item {
             anchor.margins.left: root.edge === "left" ? root.offset : 0
             anchor.margins.right: root.edge === "right" ? root.offset : 0
 
-            visible: root.show && root.text.length > 0
+            visible: root.show && root.text.length > 0 && root._allowedByPopupGrab
             grabFocus: false
             color: "transparent"
 

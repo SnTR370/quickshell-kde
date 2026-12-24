@@ -10,6 +10,7 @@ PopupWindow {
     property Item anchorItem: null
     property string edge: "top"
     property int offset: 8
+    property string popupKind: "default"
     property string initialDesktopId: ""
     property string initialActiveWindow: ""
     property string accessibleName: ""
@@ -23,13 +24,64 @@ PopupWindow {
     // last started) when we opened. Samples from it may predate the open, so
     // only a query started after this generation may establish the baseline.
     property int _baselineQueryGeneration: 0
+    property bool _isOpen: false
+    property bool _explicitClose: false
 
     visible: true
-    grabFocus: false
+    // Native Wayland xdg_popup grab via Quickshell PopupWindow.grabFocus:
+    // outside pointer/touch clicks trigger compositor popup_done (dismissing
+    // across all monitors without any full-screen input blocker), and Escape
+    // / keyboard events route directly to the popup surface.
+    grabFocus: true
+
+    function _handleOpened() {
+        if (root._isOpen) return;
+        root._isOpen = true;
+        PopupService.registerOpen(root, root.anchorItem, root.popupKind);
+        root.initialDesktopId = KWinService.currentDesktopId;
+        // Do not trust the cached value: it may predate the last focus
+        // change, and using it as the baseline makes the first refresh
+        // look like a focus change (closing the popup immediately).
+        root.initialActiveWindow = "";
+        root._baselineQueryGeneration = KWinService.activeWindowQueryGeneration;
+        root._awaitingActiveWindowBaseline = true;
+        KWinService.refreshActiveWindow();
+    }
+
+    function _handleClosed(externalDismiss) {
+        if (!root._isOpen) return;
+        root._isOpen = false;
+        root.setKeyboardTarget(null);
+        root.initialDesktopId = "";
+        root.initialActiveWindow = "";
+        root._awaitingActiveWindowBaseline = false;
+        PopupService.registerClosed(root, externalDismiss, root.anchorItem, root.popupKind);
+        root.closed();
+    }
 
     function close() {
-        root.visible = false;
-        root.closed();
+        root._explicitClose = true;
+        if (root.visible) {
+            root.visible = false;
+        } else if (root._isOpen) {
+            root._handleClosed(false);
+        } else {
+            root.closed();
+        }
+        root._explicitClose = false;
+    }
+
+    Component.onCompleted: {
+        if (root.visible) {
+            root._handleOpened();
+        }
+    }
+
+    Component.onDestruction: {
+        if (root._isOpen) {
+            root._isOpen = false;
+            PopupService.registerClosed(root, false, root.anchorItem, root.popupKind);
+        }
     }
 
     // ---- Keyboard navigation ------------------------------------------------------
@@ -141,20 +193,11 @@ PopupWindow {
 
     onVisibleChanged: {
         if (visible) {
-            root.initialDesktopId = KWinService.currentDesktopId;
-            // Do not trust the cached value: it may predate the last focus
-            // change, and using it as the baseline makes the first refresh
-            // look like a focus change (closing the popup immediately).
-            root.initialActiveWindow = "";
-            root._baselineQueryGeneration = KWinService.activeWindowQueryGeneration;
-            root._awaitingActiveWindowBaseline = true;
-            KWinService.refreshActiveWindow();
+            root._handleOpened();
         } else {
-            root.setKeyboardTarget(null);
-            root.initialDesktopId = "";
-            root.initialActiveWindow = "";
-            root._awaitingActiveWindowBaseline = false;
-            root.closed();
+            // If visible became false without root.close(), the compositor
+            // dismissed this grabbing xdg_popup via popup_done (outside click).
+            root._handleClosed(!root._explicitClose);
         }
     }
 
@@ -240,6 +283,7 @@ PopupWindow {
 
     BackgroundEffect.blurRegion: Region {
         item: ConfigService.blurEnabled ? popupSurface : null
+        radius: popupSurface.radius
     }
 
     default property alias content: popupContent.data
