@@ -1771,9 +1771,13 @@ Singleton {
             return false;
         }
         if (wins.length === 1) {
-            root.appCycleIndices[normAppId] = 0;
-            root.appCycleWindowIds[normAppId] = cleanWindowId(wins[0].id);
-            return activateWindow(wins[0].id);
+            if (normAppId) {
+                root.appCycleIndices[normAppId] = 0;
+                root.appCycleWindowIds[normAppId] = cleanWindowId(wins[0].id);
+            }
+            // Nothing to cycle with a single eligible window: avoid redundant
+            // activation IPC and log spam on wheel scroll.
+            return false;
         }
 
         const isReverse = (reverse === true || reverse === -1 ||

@@ -288,12 +288,13 @@ Scope {
             const zeroDirect = WindowService.cycleAppWindows("org.kde.dolphin", false);
             const actionAfterZero = WindowService.lastExecutedAction;
 
-            // 2. Single window: Konsole has 1 window -> both wheel up and wheel down activate wKon
+            // 2. Single window: Konsole has 1 window -> wheel up/down must be a no-op (no redundant activation IPC)
+            WindowService.lastExecutedAction = null;
             const singleUp = konsoleItem.handleWheel(120);
             const activeAfterSingleUp = WindowService.activeWindowId;
-            WindowService.activeWindowId = "";
             const singleDown = konsoleItem.handleWheel(-120);
             const activeAfterSingleDown = WindowService.activeWindowId;
+            const actionAfterSingle = WindowService.lastExecutedAction;
 
             // 3. Multi-window forward cycling via wheel up (delta > 0)
             WindowService.activeWindowId = "";
@@ -361,6 +362,7 @@ Scope {
                 activeAfterSingleUp: activeAfterSingleUp,
                 singleDown: singleDown,
                 activeAfterSingleDown: activeAfterSingleDown,
+                actionAfterSingle: actionAfterSingle,
                 actFwd1: actFwd1,
                 actFwd2: actFwd2,
                 actFwd3: actFwd3,
@@ -399,11 +401,12 @@ Scope {
                 self.assertFalse(data["zeroDirect"])
                 self.assertIsNone(data["actionAfterZero"])
 
-                # Single window
-                self.assertTrue(data["singleUp"])
-                self.assertEqual(data["activeAfterSingleUp"], c_kon)
-                self.assertTrue(data["singleDown"])
-                self.assertEqual(data["activeAfterSingleDown"], c_kon)
+                # Single window: no cycling dispatch (no redundant activation)
+                self.assertFalse(data["singleUp"])
+                self.assertEqual(data["activeAfterSingleUp"], "")
+                self.assertFalse(data["singleDown"])
+                self.assertEqual(data["activeAfterSingleDown"], "")
+                self.assertIsNone(data["actionAfterSingle"])
 
                 # Forward cycling + wraparound
                 self.assertEqual(data["actFwd1"], c_ff1)

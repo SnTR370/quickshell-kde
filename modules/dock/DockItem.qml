@@ -998,7 +998,7 @@ Item {
         if (!delta) return false;
         tooltipDwellTimer.stop();
         root.tooltipActive = false;
-        if (root.windowCount === 0) return false;
+        if (root.windowCount <= 1) return false;
         return WindowService.cycleAppWindows(root.appId, delta < 0, root.filterScreenName);
     }
 
