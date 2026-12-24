@@ -17,7 +17,9 @@ Surface {
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_networkmanagement"
-    color: (netMouse.containsMouse || root.isSettingsActive) ? Theme.hover : "transparent"
+    color: netMouse.pressed ? Theme.pressFill
+        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (netMouse.containsMouse ? Theme.hoverFill : "transparent"))
 
     readonly property string iconName: {
         if (!NetworkService.connected) return "network-disconnect";
@@ -48,9 +50,10 @@ Surface {
 
         Text {
             text: NetworkService.connected ? (NetworkService.connectionType === "ethernet" ? "Wired" : (NetworkService.ssid || "Connected")) : "Offline"
-            color: Theme.foreground
+            color: NetworkService.connected ? Theme.foreground : Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.fontSize
+            font.weight: Font.Medium
             elide: Text.ElideRight
             visible: !root.isVertical
             Layout.maximumWidth: 100

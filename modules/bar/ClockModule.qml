@@ -20,7 +20,9 @@ Surface {
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_clock"
-    color: (clockMouse.containsMouse || root.isSettingsActive) ? Theme.hover : "transparent"
+    color: clockMouse.pressed ? Theme.pressFill
+        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (clockMouse.containsMouse ? Theme.hoverFill : "transparent"))
 
     property string currentTime: ""
     property string currentDate: ""
@@ -58,7 +60,7 @@ Surface {
             color: Theme.foreground
             font.family: Theme.fontFamilyMono
             font.pixelSize: BarStyle.fontSize
-            font.bold: true
+            font.weight: Font.DemiBold
         }
 
         Column {
@@ -71,7 +73,7 @@ Surface {
                 color: Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Math.max(9, BarStyle.fontSize - 2)
-                font.bold: true
+                font.weight: Font.DemiBold
             }
 
             Text {
@@ -80,8 +82,16 @@ Surface {
                 color: Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Math.max(9, BarStyle.fontSize - 2)
-                font.bold: true
+                font.weight: Font.DemiBold
             }
+        }
+
+        Rectangle {
+            visible: !root.isVertical && root.currentDate.length > 0
+            implicitWidth: 3
+            implicitHeight: 3
+            radius: 1.5
+            color: Theme.alpha(Theme.foregroundMuted, 0.55)
         }
 
         Text {
@@ -89,6 +99,7 @@ Surface {
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.captionSize
+            font.weight: Font.Medium
             visible: !root.isVertical
         }
     }

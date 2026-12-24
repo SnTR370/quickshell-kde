@@ -33,10 +33,14 @@ Surface {
 
                 implicitWidth: modelData.active ? BarStyle.workspaceActiveWidth : BarStyle.workspaceInactiveWidth
                 implicitHeight: BarStyle.workspaceHeight
-                radius: Theme.radiusSmall
-                color: modelData.active ? Theme.primary : (wsMouse.containsMouse ? Theme.hover : "transparent")
+                radius: height / 2
+                color: modelData.active
+                    ? Theme.primary
+                    : (wsMouse.pressed ? Theme.pressFill : (wsMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
+                border.width: modelData.active ? 1 : 0
+                border.color: Theme.alpha(Theme.contrastColor(Theme.primary), 0.20)
 
-                Behavior on implicitWidth { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutCubic } }
+                Behavior on implicitWidth { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
                 Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                 Text {
@@ -45,7 +49,7 @@ Surface {
                     color: modelData.active ? Theme.contrastColor(Theme.primary) : (wsMouse.containsMouse ? Theme.foreground : Theme.foregroundMuted)
                     font.family: Theme.fontFamily
                     font.pixelSize: BarStyle.fontSize
-                    font.bold: modelData.active
+                    font.weight: modelData.active ? Font.Bold : Font.Medium
                 }
 
                 MouseArea {

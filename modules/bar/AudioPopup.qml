@@ -7,13 +7,13 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    implicitWidth: 280
-    implicitHeight: popupLayout.implicitHeight + 16
+    implicitWidth: 300
+    implicitHeight: popupLayout.implicitHeight + 24
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 14
         spacing: 12
 
         // Output Header
@@ -78,6 +78,8 @@ AnchoredPopup {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
+                trackHeight: 7
+                handleSize: 15
                 value: AudioService.volume
                 minimumValue: 0.0
                 maximumValue: 1.5
@@ -101,8 +103,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Input Header & Control
@@ -122,6 +123,8 @@ AnchoredPopup {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
+                trackHeight: 7
+                handleSize: 15
                 value: AudioService.inputVolume
                 minimumValue: 0.0
                 maximumValue: 1.0

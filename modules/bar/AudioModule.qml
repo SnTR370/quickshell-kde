@@ -11,7 +11,9 @@ Surface {
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
     borderVisible: false
-    color: (audioMouse.containsMouse || root.popupOpen) ? Theme.hover : "transparent"
+    color: audioMouse.pressed ? Theme.pressFill
+        : (root.popupOpen ? Theme.alpha(Theme.primary, 0.18)
+        : (audioMouse.containsMouse ? Theme.hoverFill : "transparent"))
 
     property var barWindowRef: null
     property string surfaceEdge: "top"
@@ -42,9 +44,9 @@ Surface {
         Text {
             text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
             color: AudioService.muted ? Theme.error : Theme.foreground
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilyMono
             font.pixelSize: BarStyle.fontSize
-            font.bold: true
+            font.weight: Font.DemiBold
             visible: !root.isVertical
         }
     }

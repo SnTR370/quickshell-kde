@@ -118,9 +118,24 @@ Variants {
             anchors.bottomMargin: barWindow.surfaceMargins.bottom
             anchors.leftMargin: barWindow.surfaceMargins.left
             anchors.rightMargin: barWindow.surfaceMargins.right
+            elevation: barWindow.isFloating ? 2 : 0
             radius: barWindow.isFloating ? Theme.radiusMedium : 0
             borderVisible: barWindow.isFloating
             color: Theme.alpha(Theme.background, ConfigService.barOpacity)
+
+            // Subtle screen-facing hairline divider in attached mode so the bar
+            // separates cleanly from maximized windows without adding borders.
+            Rectangle {
+                visible: !barWindow.isFloating
+                anchors.bottom: barWindow.edge === "top" ? parent.bottom : undefined
+                anchors.top: barWindow.edge === "bottom" ? parent.top : undefined
+                anchors.right: barWindow.edge === "left" ? parent.right : (!barWindow.isVertical ? parent.right : undefined)
+                anchors.left: barWindow.edge === "right" ? parent.left : (!barWindow.isVertical ? parent.left : undefined)
+                height: barWindow.isVertical ? parent.height : 1
+                width: barWindow.isVertical ? 1 : parent.width
+                color: Theme.divider
+                z: 50
+            }
 
             // Horizontal Bar Layout
             Item {
@@ -181,6 +196,7 @@ Variants {
                     x: BarLayout.centerAxis(parent.width, implicitWidth,
                                             leftSection.implicitWidth, rightSection.implicitWidth,
                                             BarStyle.sectionSpacing)
+                    Behavior on x { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
@@ -316,6 +332,7 @@ Variants {
                     y: BarLayout.centerAxis(parent.height, implicitHeight,
                                             topSection.implicitHeight, bottomSection.implicitHeight,
                                             BarStyle.sectionSpacing)
+                    Behavior on y { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {

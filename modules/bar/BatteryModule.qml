@@ -18,7 +18,9 @@ Surface {
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_powerdevilprofilesconfig"
-    color: (batMouse.containsMouse || root.isSettingsActive) ? Theme.hover : "transparent"
+    color: batMouse.pressed ? Theme.pressFill
+        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (batMouse.containsMouse ? Theme.hoverFill : "transparent"))
 
     readonly property string tooltipText: "Battery: " + Math.round(PowerService.percentage * 100) + "% (" + (PowerService.isCharging ? "Charging" : (PowerService.isPluggedIn ? "Fully Charged" : "Discharging")) + ")"
 
@@ -52,9 +54,9 @@ Surface {
         Text {
             text: Math.round(PowerService.percentage * 100) + "%"
             color: Theme.foreground
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilyMono
             font.pixelSize: BarStyle.fontSize
-            font.bold: true
+            font.weight: Font.DemiBold
             visible: !root.isVertical
         }
     }

@@ -95,7 +95,8 @@ Surface {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radiusSmall
-                    color: trayItemMouse.containsMouse ? Theme.hover : "transparent"
+                    color: trayItemMouse.pressed ? Theme.pressFill : (trayItemMouse.containsMouse ? Theme.hoverFill : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                     SvgIcon {
                         anchors.centerIn: parent
@@ -146,7 +147,8 @@ Surface {
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.radiusSmall
-                color: (chevronMouse.containsMouse || root.overflowOpen) ? Theme.hover : "transparent"
+                color: chevronMouse.pressed ? Theme.pressFill : (root.overflowOpen ? Theme.alpha(Theme.primary, 0.18) : (chevronMouse.containsMouse ? Theme.hoverFill : "transparent"))
+                Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                 SvgIcon {
                     anchors.centerIn: parent
@@ -180,15 +182,15 @@ Surface {
             popupKind: "tray-overflow"
             onClosed: root.overflowOpen = false
 
-            implicitWidth: Math.max(48, overflowGrid.implicitWidth + 16)
-            implicitHeight: Math.max(48, overflowGrid.implicitHeight + 16)
+            implicitWidth: Math.max(52, overflowGrid.implicitWidth + 20)
+            implicitHeight: Math.max(52, overflowGrid.implicitHeight + 20)
 
             GridLayout {
                 id: overflowGrid
                 anchors.centerIn: parent
                 columns: Math.min(4, Math.max(1, root.hiddenItems.length))
-                rowSpacing: 4
-                columnSpacing: 4
+                rowSpacing: 6
+                columnSpacing: 6
 
                 Repeater {
                     model: root.hiddenItems
@@ -197,10 +199,11 @@ Surface {
                         id: overflowDelegate
                         required property var modelData
 
-                        implicitWidth: 32
-                        implicitHeight: 32
+                        implicitWidth: 34
+                        implicitHeight: 34
                         radius: Theme.radiusSmall
-                        color: overflowItemMouse.containsMouse ? Theme.hover : "transparent"
+                        color: overflowItemMouse.pressed ? Theme.pressFill : (overflowItemMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
+                        Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         SvgIcon {
                             anchors.centerIn: parent

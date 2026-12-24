@@ -7,8 +7,8 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    implicitWidth: 190
-    implicitHeight: powerCol.implicitHeight + 16
+    implicitWidth: 204
+    implicitHeight: powerCol.implicitHeight + 20
 
     property bool dryRun: false
     signal actionTriggered()
@@ -23,15 +23,15 @@ AnchoredPopup {
     ColumnLayout {
         id: powerCol
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        anchors.margins: 10
+        spacing: 5
 
         Text {
-            text: "Session Actions"
+            text: "Session"
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
-            font.bold: true
+            font.pixelSize: Theme.fontSizeCaption
+            font.weight: Font.DemiBold
             Layout.leftMargin: 6
             Layout.bottomMargin: 2
         }
@@ -39,16 +39,16 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Lock
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 30
+            implicitHeight: 32
             radius: Theme.radiusSmall
-            color: lockMouse.containsMouse ? Theme.hover : "transparent"
+            color: lockMouse.pressed ? Theme.pressFill : (lockMouse.containsMouse ? Theme.hoverFill : "transparent")
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
                 anchors.fill: parent
@@ -81,9 +81,10 @@ AnchoredPopup {
         // Log Out
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 30
+            implicitHeight: 32
             radius: Theme.radiusSmall
-            color: logoutMouse.containsMouse ? Theme.hover : "transparent"
+            color: logoutMouse.pressed ? Theme.pressFill : (logoutMouse.containsMouse ? Theme.hoverFill : "transparent")
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
                 anchors.fill: parent
@@ -116,9 +117,10 @@ AnchoredPopup {
         // Restart
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 30
+            implicitHeight: 32
             radius: Theme.radiusSmall
-            color: rebootMouse.containsMouse ? Theme.hover : "transparent"
+            color: rebootMouse.pressed ? Theme.alpha(Theme.warning, 0.24) : (rebootMouse.containsMouse ? Theme.alpha(Theme.warning, 0.14) : "transparent")
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
                 anchors.fill: parent
@@ -128,7 +130,7 @@ AnchoredPopup {
                 SvgIcon {
                     icon: "system-reboot"
                     size: 16
-                    color: Theme.foreground
+                    color: Theme.warning
                 }
 
                 Text {
@@ -151,9 +153,10 @@ AnchoredPopup {
         // Shut Down
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 30
+            implicitHeight: 32
             radius: Theme.radiusSmall
-            color: shutdownMouse.containsMouse ? Theme.hover : "transparent"
+            color: shutdownMouse.pressed ? Theme.alpha(Theme.error, 0.26) : (shutdownMouse.containsMouse ? Theme.alpha(Theme.error, 0.16) : "transparent")
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {
                 anchors.fill: parent

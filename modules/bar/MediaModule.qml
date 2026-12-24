@@ -19,7 +19,10 @@ Surface {
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
     radius: Theme.radiusSmall
     borderVisible: false
-    color: (mediaMouse.containsMouse || root.popupOpen) ? Theme.hover : "transparent"
+    color: mediaMouse.pressed ? Theme.pressFill
+        : (root.popupOpen ? Theme.alpha(Theme.primary, 0.18)
+        : (mediaMouse.containsMouse ? Theme.hoverFill
+        : (MprisService.isPlaying ? Theme.alpha(Theme.primary, 0.10) : "transparent")))
 
     MouseArea {
         id: mediaMouse
@@ -37,8 +40,9 @@ Surface {
         IconButton {
             size: BarStyle.controlSize
             iconSize: BarStyle.iconSize
+            radius: size / 2
             icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
-            iconColor: Theme.accent
+            iconColor: MprisService.isPlaying ? Theme.primary : Theme.accent
             onClicked: MprisService.playPause()
         }
 
@@ -47,6 +51,7 @@ Surface {
             color: Theme.foreground
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.fontSize
+            font.weight: Font.Medium
             elide: Text.ElideRight
             visible: !root.isVertical
             Layout.maximumWidth: BarStyle.mediaMaxWidth

@@ -18,7 +18,9 @@ Surface {
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_kscreen"
-    color: (brightMouse.containsMouse || root.popupOpen || root.isSettingsActive) ? Theme.hover : "transparent"
+    color: brightMouse.pressed ? Theme.pressFill
+        : ((root.popupOpen || root.isSettingsActive) ? Theme.alpha(Theme.warning, 0.18)
+        : (brightMouse.containsMouse ? Theme.hoverFill : "transparent"))
     visible: BrightnessService.supported
 
     readonly property string iconName: {
@@ -40,9 +42,9 @@ Surface {
         Text {
             text: BrightnessService.percentage + "%"
             color: Theme.foreground
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilyMono
             font.pixelSize: BarStyle.fontSize
-            font.bold: true
+            font.weight: Font.DemiBold
             visible: !root.isVertical
         }
     }
