@@ -95,11 +95,15 @@ AnchoredPopup {
                 spacing: 10
 
                 Repeater {
-                    model: BrightnessService.displays
+                    model: BrightnessService.displayIds
 
                     ColumnLayout {
                         id: displayRow
-                        required property var modelData
+                        required property string modelData
+                        readonly property var disp: BrightnessService.displayForName(displayRow.modelData, BrightnessService.displays)
+                        readonly property bool isControllable: BrightnessService.isDisplayControllable(displayRow.disp)
+                        readonly property real dispRatio: BrightnessService.displayRatio(displayRow.disp)
+                        visible: displayRow.disp !== null
                         Layout.fillWidth: true
                         spacing: 6
 
@@ -108,14 +112,14 @@ AnchoredPopup {
                             spacing: 8
 
                             SvgIcon {
-                                icon: displayRow.modelData.isInternal ? "video-display-brightness" : "video-display"
+                                icon: (displayRow.disp && displayRow.disp.isInternal) ? "video-display-brightness" : "video-display"
                                 size: 16
-                                color: Theme.warning
+                                color: displayRow.isControllable ? Theme.warning : Theme.foregroundMuted
                             }
 
                             Text {
-                                text: displayRow.modelData.label || displayRow.modelData.dbusName
-                                color: Theme.foreground
+                                text: displayRow.disp ? (displayRow.disp.label || displayRow.disp.dbusName) : displayRow.modelData
+                                color: displayRow.isControllable ? Theme.foreground : Theme.foregroundMuted
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.bold: true
@@ -124,12 +128,19 @@ AnchoredPopup {
                             }
 
                             Badge {
-                                text: displayRow.modelData.isInternal ? "Internal" : "External"
-                                badgeColor: displayRow.modelData.isInternal ? Theme.primary : Theme.accent
+                                text: (displayRow.disp && displayRow.disp.isInternal) ? "Internal" : "External"
+                                badgeColor: (displayRow.disp && displayRow.disp.isInternal) ? Theme.primary : Theme.accent
+                            }
+
+                            Badge {
+                                visible: !displayRow.isControllable
+                                text: "Unsupported"
+                                badgeColor: Theme.foregroundMuted
                             }
 
                             Text {
-                                text: Math.round((displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0) * 100) + "%"
+                                visible: displayRow.isControllable
+                                text: Math.round(displayRow.dispRatio * 100) + "%"
                                 color: Theme.foreground
                                 font.family: Theme.fontFamilyMono
                                 font.pixelSize: Theme.fontSizeSmall
@@ -141,15 +152,20 @@ AnchoredPopup {
 
                         Slider {
                             preserveValueBinding: true
+                            enabled: displayRow.isControllable
                             Layout.fillWidth: true
                             trackHeight: 7
                             handleSize: 15
-                            value: displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0.0
+                            value: displayRow.dispRatio
                             minimumValue: 0.0
                             maximumValue: 1.0
                             stepSize: 0.02
-                            progressColor: Theme.warning
-                            onValueModified: val => BrightnessService.setBrightnessForDisplay(displayRow.modelData.dbusName, val)
+                            progressColor: displayRow.isControllable ? Theme.warning : Theme.foregroundMuted
+                            onValueModified: val => {
+                                if (displayRow.isControllable) {
+                                    BrightnessService.setBrightnessForDisplay(displayRow.modelData, val);
+                                }
+                            }
                         }
                     }
                 }

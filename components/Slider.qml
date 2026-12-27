@@ -18,6 +18,7 @@ Item {
 
     implicitWidth: 150
     implicitHeight: 24
+    opacity: root.enabled ? 1.0 : 0.48
 
     // Interaction-value contract.
     //
@@ -57,6 +58,7 @@ Item {
     }
 
     function beginInteraction(newValue) {
+        if (!root.enabled) return;
         root._interactiveValue = newValue;
         if (root.preserveValueBinding) {
             root._userInteracting = true;
@@ -122,8 +124,9 @@ Item {
     MouseArea {
         id: sliderMouse
         anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        enabled: root.enabled
+        hoverEnabled: root.enabled
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
 
         function updateFromMouse(mouseX) {
             const ratio = Math.max(0.0, Math.min(1.0, mouseX / root.width));

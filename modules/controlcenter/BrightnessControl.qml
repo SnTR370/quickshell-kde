@@ -93,18 +93,23 @@ Surface {
             }
         }
 
-        // State 2: Multiple detected displays
+        // State 2: Multiple detected displays (keyed by stable displayIds so
+        // brightness drags never destroy/recreate delegates or break MouseArea grab)
         ColumnLayout {
             visible: BrightnessService.supported && BrightnessService.displays && BrightnessService.displays.length > 1
             Layout.fillWidth: true
             spacing: 8
 
             Repeater {
-                model: BrightnessService.displays
+                model: BrightnessService.displayIds
 
                 ColumnLayout {
                     id: dispItem
-                    required property var modelData
+                    required property string modelData
+                    readonly property var disp: BrightnessService.displayForName(dispItem.modelData, BrightnessService.displays)
+                    readonly property bool isControllable: BrightnessService.isDisplayControllable(dispItem.disp)
+                    readonly property real dispRatio: BrightnessService.displayRatio(dispItem.disp)
+                    visible: dispItem.disp !== null
                     Layout.fillWidth: true
                     spacing: 4
 
@@ -113,8 +118,8 @@ Surface {
                         spacing: 6
 
                         Text {
-                            text: dispItem.modelData.label || dispItem.modelData.dbusName
-                            color: Theme.foreground
+                            text: dispItem.disp ? (dispItem.disp.label || dispItem.disp.dbusName) : dispItem.modelData
+                            color: dispItem.isControllable ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 1
                             font.bold: true
@@ -123,12 +128,19 @@ Surface {
                         }
 
                         Badge {
-                            text: dispItem.modelData.isInternal ? "Internal" : "External"
-                            badgeColor: dispItem.modelData.isInternal ? Theme.primary : Theme.accent
+                            text: dispItem.disp && dispItem.disp.isInternal ? "Internal" : "External"
+                            badgeColor: dispItem.disp && dispItem.disp.isInternal ? Theme.primary : Theme.accent
+                        }
+
+                        Badge {
+                            visible: !dispItem.isControllable
+                            text: "Unsupported"
+                            badgeColor: Theme.foregroundMuted
                         }
 
                         Text {
-                            text: Math.round((dispItem.modelData.maxBrightness > 0 ? (dispItem.modelData.brightness / dispItem.modelData.maxBrightness) : 0) * 100) + "%"
+                            visible: dispItem.isControllable
+                            text: Math.round(dispItem.dispRatio * 100) + "%"
                             color: Theme.foreground
                             font.family: Theme.fontFamilyMono
                             font.pixelSize: Theme.fontSizeSmall
@@ -143,22 +155,27 @@ Surface {
                         spacing: 8
 
                         SvgIcon {
-                            icon: dispItem.modelData.isInternal ? "video-display-brightness" : "video-display"
+                            icon: (dispItem.disp && dispItem.disp.isInternal) ? "video-display-brightness" : "video-display"
                             size: 16
-                            color: Theme.warning
+                            color: dispItem.isControllable ? Theme.warning : Theme.foregroundMuted
                         }
 
                         Slider {
                             preserveValueBinding: true
+                            enabled: dispItem.isControllable
                             Layout.fillWidth: true
                             trackHeight: 7
                             handleSize: 15
-                            value: dispItem.modelData.maxBrightness > 0 ? (dispItem.modelData.brightness / dispItem.modelData.maxBrightness) : 0.0
+                            value: dispItem.dispRatio
                             minimumValue: 0.0
                             maximumValue: 1.0
                             stepSize: 0.02
-                            progressColor: Theme.warning
-                            onValueModified: val => BrightnessService.setBrightnessForDisplay(dispItem.modelData.dbusName, val)
+                            progressColor: dispItem.isControllable ? Theme.warning : Theme.foregroundMuted
+                            onValueModified: val => {
+                                if (dispItem.isControllable) {
+                                    BrightnessService.setBrightnessForDisplay(dispItem.modelData, val);
+                                }
+                            }
                         }
                     }
                 }

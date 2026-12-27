@@ -25,22 +25,45 @@ def get_display_info(name):
         i_str = f_i.result()
         label = f_l.result()
 
-    # Reject displays where required properties could not be read
+    # Keep displays that advertise valid metadata even if brightness control is
+    # currently unsupported (maxBrightness <= 0) so the UI can show them as
+    # honestly disabled rather than falling back to another screen.
     if not (b_str.isdigit() and m_str.isdigit()):
-        return None
+        if not label and not i_str:
+            return None
+        return {
+            "dbusName": name,
+            "path": path,
+            "label": label or name,
+            "isInternal": i_str.lower() == "true",
+            "brightness": 0,
+            "maxBrightness": 0,
+            "controllable": False
+        }
 
     b = int(b_str)
     m = int(m_str)
     if m <= 0:
-        return None
+        if not label and not i_str:
+            return None
+        return {
+            "dbusName": name,
+            "path": path,
+            "label": label or name,
+            "isInternal": i_str.lower() == "true",
+            "brightness": 0,
+            "maxBrightness": 0,
+            "controllable": False
+        }
 
     return {
         "dbusName": name,
         "path": path,
         "label": label or name,
         "isInternal": i_str.lower() == "true",
-        "brightness": b,
-        "maxBrightness": m
+        "brightness": max(0, min(m, b)),
+        "maxBrightness": m,
+        "controllable": True
     }
 
 def discover():
@@ -50,7 +73,13 @@ def discover():
             text=True,
             stderr=subprocess.DEVNULL
         ).strip()
-        names = [s.strip() for s in out.splitlines() if s.strip()]
+        seen = set()
+        names = []
+        for s in out.splitlines():
+            clean = s.strip()
+            if clean and "/" not in clean and clean not in seen:
+                seen.add(clean)
+                names.append(clean)
         with ThreadPoolExecutor(max_workers=max(1, len(names))) as ex:
             raw_displays = list(ex.map(get_display_info, names))
         valid_displays = [d for d in raw_displays if d is not None]
