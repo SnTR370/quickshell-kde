@@ -68,6 +68,15 @@ Item {
     property bool stackOpen: false
     property bool hoverPreviewOpen: false
     readonly property bool isPopupOpen: menuOpen || chooserOpen || stackOpen
+    // Combine MouseArea + passive HoverHandler + owning dock surface hover so
+    // a stale QtWayland MouseArea.containsMouse after rapid pointer exit can
+    // never keep a passive hover preview pinned open.
+    readonly property bool isItemHovered: dockItemMouse.containsMouse
+        && itemHoverHandler.hovered
+        && (!root.parentWindowRef || root.parentWindowRef.isSurfaceHovered !== false)
+    HoverHandler {
+        id: itemHoverHandler
+    }
     property bool tooltipActive: false
     property real bounceScale: 1.0
     property bool dragging: false
@@ -135,7 +144,7 @@ Item {
         repeat: false
         onTriggered: {
             if (root._destroyed) return;
-            if (!dockItemMouse.containsMouse || dockItemMouse.pressed || root.dragging || root.isPopupOpen) return;
+            if (!root.isItemHovered || dockItemMouse.pressed || root.dragging || root.isPopupOpen) return;
             if (PopupService.hasActivePopup || (root.parentWindowRef && root.parentWindowRef.hasActivePopup)) return;
             if (root.parentWindowRef && root.parentWindowRef.isRevealed === false) return;
             if (!root.isStack && root.windowCount >= 1) {
@@ -318,8 +327,9 @@ Item {
     }
 
     onVisibleChanged: {
-        if (!root.visible && root.dragging) {
-            root.cancelDrag();
+        if (!root.visible) {
+            if (root.dragging) root.cancelDrag();
+            root.hoverPreviewOpen = false;
         }
         root.scheduleIconGeometrySync();
     }
@@ -359,6 +369,9 @@ Item {
         if (root.dragging) {
             root.cancelDrag();
         }
+        if (root.hoverPreviewOpen) {
+            root.hoverPreviewOpen = false;
+        }
     }
 
     onAppChanged: {
@@ -379,6 +392,7 @@ Item {
         }
         tooltipDwellTimer.stop();
         clickBounceAnim.stop();
+        root.hoverPreviewOpen = false;
         if (parentWindowRef && parentWindowRef.activePopupItem === root) {
             parentWindowRef.activePopupItem = null;
         }
@@ -974,7 +988,18 @@ Item {
     // mutate grabFocus on an already-mapped PopupWindow.
     Loader {
         id: hoverPreviewLoader
-        active: root.hoverPreviewOpen && !root.isPopupOpen && !root.dragging && !root.isStack && root.windowCount >= 1 && !PopupService.hasActivePopup
+        active: root.hoverPreviewOpen
+            && !root.isPopupOpen
+            && !root.dragging
+            && !root.isStack
+            && root.windowCount >= 1
+            && !PopupService.hasActivePopup
+            && (!root.parentWindowRef || (root.parentWindowRef.visible && root.parentWindowRef.isRevealed))
+        onLoaded: {
+            if (item && typeof item._syncHoverDismiss === "function") {
+                item._syncHoverDismiss();
+            }
+        }
         sourceComponent: WindowChooserPopup {
             parentWindow: root.parentWindowRef || root.Window.window
             anchorItem: iconContainer
@@ -982,7 +1007,7 @@ Item {
             offset: 6
             popupKind: "hover-preview"
             hoverMode: true
-            anchorHovered: dockItemMouse.containsMouse
+            anchorHovered: root.isItemHovered
             appId: root.appId
             filterScreenName: root.filterScreenName
             app: root.app

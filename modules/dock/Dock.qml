@@ -52,6 +52,7 @@ Variants {
         readonly property bool hasActivePopup: activePopupItem !== null
         property var activeHoverPreviewItem: null
         readonly property bool hasActiveHoverPreview: activeHoverPreviewItem !== null
+        readonly property bool isSurfaceHovered: dockHoverHandler.hovered
         property var activeDragItem: null
         readonly property bool isDragging: activeDragItem !== null
 
@@ -339,7 +340,17 @@ Variants {
         }
         onIsFloatingChanged: dockWindow.bumpIconGeometryEpoch()
         onOffsetChanged: dockWindow.bumpIconGeometryEpoch()
-        onIsRevealedChanged: dockWindow.bumpIconGeometryEpoch()
+        onIsRevealedChanged: {
+            dockWindow.bumpIconGeometryEpoch();
+            if (!dockWindow.isRevealed) {
+                dockWindow.activeHoverPreviewItem = null;
+            }
+        }
+        Component.onDestruction: {
+            dockWindow.activeHoverPreviewItem = null;
+            dockWindow.activePopupItem = null;
+            dockWindow.activeDragItem = null;
+        }
         onVisibleChanged: {
             dockWindow.bumpIconGeometryEpoch();
             if (!dockWindow.visible) {

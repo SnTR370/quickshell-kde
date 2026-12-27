@@ -20,17 +20,23 @@ AnchoredPopup {
     readonly property bool isPointerInside: root.anchorHovered || popupHoverHandler.hovered
 
     function _syncHoverDismiss() {
-        if (!root.hoverMode || !root.visible) {
-            hoverCloseTimer.stop();
-            return;
-        }
-        if (root.isPointerInside) {
-            hoverCloseTimer.stop();
+        if (LivePreviewPolicy.shouldArmHoverDismiss({
+            hoverMode: root.hoverMode,
+            visible: root.visible,
+            anchorHovered: root.anchorHovered,
+            popupHovered: popupHoverHandler.hovered
+        })) {
+            // Do not reset an already-running countdown so rapid spurious
+            // property notifications never extend the finite grace period.
+            if (!hoverCloseTimer.running) {
+                hoverCloseTimer.restart();
+            }
         } else {
-            hoverCloseTimer.restart();
+            hoverCloseTimer.stop();
         }
     }
 
+    onIsPointerInsideChanged: root._syncHoverDismiss()
     onAnchorHoveredChanged: root._syncHoverDismiss()
     onHoverModeChanged: root._syncHoverDismiss()
 
@@ -250,7 +256,10 @@ AnchoredPopup {
     }
 
     function teardownPreviewStreams() {
-        hoverCloseTimer.stop();
+        // Never stop hoverCloseTimer here: schedulePreviewActivation() calls
+        // teardownPreviewStreams() when livePreviewsEnabled flips during probe
+        // completion while the popup is already visible, and stopping the close
+        // timer there silently aborts an in-flight hover dismissal.
         previewSettleTimer.stop();
         scrollSettleTimer.stop();
         root._hasStreamLease = false;
@@ -304,7 +313,12 @@ AnchoredPopup {
 
     onKeyboardTargetChanged: root.scrollToKeyboardTarget(root.keyboardTarget)
 
-    onAppWindowsChanged: root.syncWindowListModel()
+    onAppWindowsChanged: {
+        root.syncWindowListModel();
+        if (root.hoverMode && root.visible && root.appWindows.length === 0) {
+            root.close();
+        }
+    }
     onAppChanged: root.syncWindowListModel()
     onFilterScreenNameChanged: root.syncWindowListModel()
     onVisibleChanged: {
@@ -314,6 +328,7 @@ AnchoredPopup {
     onAppIdChanged: {
         root.syncWindowListModel();
         root.schedulePreviewActivation();
+        root._syncHoverDismiss();
     }
     onPreProbeCapabilityChanged: {
         if (root.visible && root.preProbeCapability.supported && !root._nativeModulesProbed) {
@@ -329,16 +344,24 @@ AnchoredPopup {
             root.teardownPreviewStreams();
         }
     }
-    onClosed: root.teardownPreviewStreams()
+    onClosed: {
+        hoverCloseTimer.stop();
+        root.teardownPreviewStreams();
+    }
 
     Component.onCompleted: {
         root.syncWindowListModel();
         if (root.visible) {
             root.schedulePreviewActivation();
         }
+        // AnchoredPopup initializes visible: true, so onVisibleChanged does
+        // not fire on initial creation. Sync immediately so a preview opened
+        // right as the pointer leaves the icon still arms hoverCloseTimer.
+        root._syncHoverDismiss();
     }
 
     Component.onDestruction: {
+        hoverCloseTimer.stop();
         root.teardownPreviewStreams();
         root._releaseNativeHostComponent();
     }
@@ -526,11 +549,11 @@ AnchoredPopup {
                             ? Theme.hoverFill
                             : (winRow.isActiveWindow
                                 ? Theme.alpha(Theme.primary, 0.14)
-                                : (root.livePreviewsEnabled ? Theme.alpha(Theme.surfaceElevated, 0.65) : "transparent"))
+                                : (root.livePreviewsEnabled ? Theme.subtleFill : "transparent"))
                         border.width: (winRow.isActiveWindow || root.livePreviewsEnabled) ? 1 : 0
                         border.color: winRow.isActiveWindow
                             ? Theme.alpha(Theme.primary, 0.65)
-                            : (winMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.glassBorder)
+                            : (winMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.divider)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
                         Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
 

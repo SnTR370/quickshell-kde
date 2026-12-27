@@ -557,3 +557,12 @@ function fallbackLabelForState(state, minimized) {
     if (state === "fallback-unavailable") return minimized ? "Minimized window" : "Preview unavailable";
     return minimized ? "Minimized" : "";
 }
+
+// Pure dismissal predicate for passive dock hover previews.
+// Returns true whenever a visible hover-mode preview has the pointer outside
+// BOTH its anchor dock icon and the preview popup surface itself.
+function shouldArmHoverDismiss(state) {
+    var s = state || {};
+    if (!s.hoverMode || !s.visible) return false;
+    return !(Boolean(s.anchorHovered) || Boolean(s.popupHovered));
+}
