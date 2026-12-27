@@ -77,7 +77,7 @@ Rectangle {
         : (root.otherDesktop ? "Other desktop" : (root.maximized ? "Maximized" : ""))
 
     radius: Theme.radiusSmall
-    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.72 : 0.58)
+    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.56 : 0.48)
     border.width: 1
     border.color: Theme.glassBorder
     clip: true
@@ -196,7 +196,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 1
         radius: Math.max(0, root.radius - 1)
-        color: Theme.alpha(Theme.background, 0.92)
+        color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.74 : 0.84)
         visible: opacity > 0.01
         opacity: root.isLive ? 0.0 : 1.0
         Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
@@ -231,7 +231,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.margins: 6
         radius: height / 2
-        color: Theme.alpha(Theme.background, 0.86)
+        color: Theme.alpha(Theme.background, 0.78)
         border.width: 1
         border.color: Theme.glassBorder
         implicitWidth: statusPillText.implicitWidth + 12

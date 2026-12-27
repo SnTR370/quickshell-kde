@@ -115,6 +115,7 @@ Surface {
                             if (!trayDelegate.modelData) return;
                             if (mouse.button === Qt.RightButton) {
                                 if (trayDelegate.modelData.hasMenu) {
+                                    PopupService.closeActivePopup();
                                     const win = root.barWindowRef || root.Window.window;
                                     const targetItem = win && win.contentItem ? win.contentItem : null;
                                     const pt = trayItemMouse.mapToItem(targetItem, mouse.x, mouse.y);
@@ -125,6 +126,7 @@ Surface {
                             } else if (mouse.button === Qt.MiddleButton) {
                                 trayDelegate.modelData.secondaryActivate();
                             } else {
+                                PopupService.closeActivePopup();
                                 trayDelegate.modelData.activate();
                             }
                         }

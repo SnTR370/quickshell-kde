@@ -10,9 +10,29 @@ AnchoredPopup {
 
     property string appId: ""
     property var app: null
+    property bool hoverMode: false
+    property bool anchorHovered: false
+    passive: root.hoverMode
+    grabFocus: !root.hoverMode
     accessibleName: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId) + " windows"
     property string filterScreenName: ""
     readonly property var appWindows: WindowService.getFilteredWindowsForApp(root.appId, ConfigService.dockWindowFilter, root.filterScreenName)
+    readonly property bool isPointerInside: root.anchorHovered || popupHoverHandler.hovered
+
+    function _syncHoverDismiss() {
+        if (!root.hoverMode || !root.visible) {
+            hoverCloseTimer.stop();
+            return;
+        }
+        if (root.isPointerInside) {
+            hoverCloseTimer.stop();
+        } else {
+            hoverCloseTimer.restart();
+        }
+    }
+
+    onAnchorHoveredChanged: root._syncHoverDismiss()
+    onHoverModeChanged: root._syncHoverDismiss()
 
     // Lazy KDE-native PipeWire preview capability & lifecycle state.
     // Static org.kde.taskmanager / org.kde.pipewire imports stay isolated in
@@ -126,7 +146,9 @@ AnchoredPopup {
 
     signal windowSelected()
 
-    implicitWidth: root.livePreviewsEnabled ? 304 : 268
+    implicitWidth: root.livePreviewsEnabled
+        ? ((root.hoverMode && root.appWindows.length <= 1) ? 286 : 308)
+        : 268
     implicitHeight: chooserLayout.implicitHeight + 20
 
     ListModel {
@@ -228,6 +250,7 @@ AnchoredPopup {
     }
 
     function teardownPreviewStreams() {
+        hoverCloseTimer.stop();
         previewSettleTimer.stop();
         scrollSettleTimer.stop();
         root._hasStreamLease = false;
@@ -284,7 +307,10 @@ AnchoredPopup {
     onAppWindowsChanged: root.syncWindowListModel()
     onAppChanged: root.syncWindowListModel()
     onFilterScreenNameChanged: root.syncWindowListModel()
-    onVisibleChanged: root.schedulePreviewActivation()
+    onVisibleChanged: {
+        root.schedulePreviewActivation();
+        root._syncHoverDismiss();
+    }
     onAppIdChanged: {
         root.syncWindowListModel();
         root.schedulePreviewActivation();
@@ -317,6 +343,20 @@ AnchoredPopup {
         root._releaseNativeHostComponent();
     }
 
+    // Grace timer for passive hover previews: keeps the preview alive while
+    // moving the pointer across the gap between dock icon and preview card,
+    // and closes cleanly once the pointer leaves both surfaces.
+    Timer {
+        id: hoverCloseTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (root.hoverMode && root.visible && !root.isPointerInside) {
+                root.close();
+            }
+        }
+    }
+
     Timer {
         id: previewSettleTimer
         interval: LivePreviewPolicy.DEFAULT_DEBOUNCE_MS
@@ -343,6 +383,13 @@ AnchoredPopup {
             if (!root.visible || !root.livePreviewsEnabled || !root.previewSettled) return;
             root.settledContentY = windowListView.contentY;
         }
+    }
+
+    // Non-MouseArea pointer tracker so hovering the preview card keeps a
+    // passive hover preview open while preserving the exact MouseArea count.
+    HoverHandler {
+        id: popupHoverHandler
+        onHoveredChanged: root._syncHoverDismiss()
     }
 
     ColumnLayout {
@@ -607,18 +654,19 @@ AnchoredPopup {
         }
 
         Rectangle {
+            visible: !root.hoverMode || root.appWindows.length > 1
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Action: New Window
         Rectangle {
+            visible: !root.hoverMode || root.appWindows.length > 1
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: newWinMouse.containsMouse ? Theme.hover : "transparent"
+            color: newWinMouse.containsMouse ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {

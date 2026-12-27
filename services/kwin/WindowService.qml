@@ -454,6 +454,19 @@ Singleton {
 
             if (!title && !icon && !desktopFile && !resourceClass && !resourceName) continue;
 
+            // Exclude QS-KDE's own internal Quickshell surfaces by KWin
+            // application identity metadata so shell bars/docks/popups/settings
+            // never appear as user apps or produce recursive self-previews.
+            if (WindowFilter.isInternalShellWindow({
+                desktopFile: desktopFile,
+                resourceClass: resourceClass,
+                resourceName: resourceName,
+                rawIcon: icon
+            })) {
+                delete activeCleanWids[root.cleanWindowId(wid)];
+                continue;
+            }
+
             const app = ApplicationService.findAppByTitleOrIcon(title, icon, desktopFile, resourceClass, resourceName);
             const rawMetaClass = (desktopFile || resourceClass || resourceName).toLowerCase().replace(/\.desktop$/, "");
             const validMetaClass = (!ApplicationService.isIgnoredAlias(rawMetaClass)) ? rawMetaClass : "";

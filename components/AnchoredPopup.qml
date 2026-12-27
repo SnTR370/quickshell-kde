@@ -11,6 +11,10 @@ PopupWindow {
     property string edge: "top"
     property int offset: 8
     property string popupKind: "default"
+    // Passive hover popups (e.g. dock hover window previews) never steal
+    // keyboard focus, do not claim grabbing popup ownership in PopupService,
+    // and dismiss immediately if an interactive popup opens.
+    property bool passive: false
     property string initialDesktopId: ""
     property string initialActiveWindow: ""
     property string accessibleName: ""
@@ -27,34 +31,52 @@ PopupWindow {
     property bool _isOpen: false
     property bool _explicitClose: false
     property bool _entered: false
+    property bool _destroyed: false
 
     visible: true
     // Native Wayland xdg_popup grab via Quickshell PopupWindow.grabFocus:
     // outside pointer/touch clicks trigger compositor popup_done (dismissing
     // across all monitors without any full-screen input blocker), and Escape
-    // / keyboard events route directly to the popup surface.
+    // / keyboard events route directly to the popup surface. Passive hover
+    // subclasses explicitly override `grabFocus: false` and `passive: true`.
     grabFocus: true
 
+    function _completeEnter() {
+        if (!root || root._destroyed || !root._isOpen) return;
+        root._entered = true;
+    }
+
     function _handleOpened() {
-        if (root._isOpen) return;
+        if (root._isOpen || root._destroyed) return;
         root._isOpen = true;
         if (Theme.reducedMotion) {
             root._entered = true;
         } else {
             root._entered = false;
-            Qt.callLater(function() {
-                if (root._isOpen) root._entered = true;
-            });
+            Qt.callLater(root._completeEnter);
         }
-        PopupService.registerOpen(root, root.anchorItem, root.popupKind);
+        if (!root.passive) {
+            PopupService.registerOpen(root, root.anchorItem, root.popupKind);
+        }
         root.initialDesktopId = KWinService.currentDesktopId;
-        // Do not trust the cached value: it may predate the last focus
-        // change, and using it as the baseline makes the first refresh
-        // look like a focus change (closing the popup immediately).
-        root.initialActiveWindow = "";
-        root._baselineQueryGeneration = KWinService.activeWindowQueryGeneration;
-        root._awaitingActiveWindowBaseline = true;
-        KWinService.refreshActiveWindow();
+        if (root.passive) {
+            root.initialActiveWindow = "";
+            root._awaitingActiveWindowBaseline = false;
+        } else if (WindowService.bridgeActiveEvents) {
+            // Bridge pushes live KWin windowActivated events directly into
+            // KWinService.activeWindowId, so the cached value is authoritative
+            // without spawning a kdotool subprocess.
+            root.initialActiveWindow = KWinService.activeWindowId;
+            root._awaitingActiveWindowBaseline = false;
+        } else {
+            // Do not trust the cached value when polling: it may predate the
+            // last focus change, and using it as the baseline makes the first
+            // refresh look like a focus change (closing the popup immediately).
+            root.initialActiveWindow = "";
+            root._baselineQueryGeneration = KWinService.activeWindowQueryGeneration;
+            root._awaitingActiveWindowBaseline = true;
+            KWinService.refreshActiveWindow();
+        }
     }
 
     function _handleClosed(externalDismiss) {
@@ -65,7 +87,9 @@ PopupWindow {
         root.initialDesktopId = "";
         root.initialActiveWindow = "";
         root._awaitingActiveWindowBaseline = false;
-        PopupService.registerClosed(root, externalDismiss, root.anchorItem, root.popupKind);
+        if (!root.passive) {
+            PopupService.registerClosed(root, externalDismiss, root.anchorItem, root.popupKind);
+        }
         root.closed();
     }
 
@@ -88,9 +112,12 @@ PopupWindow {
     }
 
     Component.onDestruction: {
+        root._destroyed = true;
         if (root._isOpen) {
             root._isOpen = false;
-            PopupService.registerClosed(root, false, root.anchorItem, root.popupKind);
+            if (!root.passive) {
+                PopupService.registerClosed(root, false, root.anchorItem, root.popupKind);
+            }
         }
     }
 
@@ -212,6 +239,15 @@ PopupWindow {
     }
 
     Connections {
+        target: PopupService
+        function onHasActivePopupChanged() {
+            if (root.passive && root.visible && PopupService.hasActivePopup) {
+                root.close();
+            }
+        }
+    }
+
+    Connections {
         target: KWinService
         function onDesktopChanged(index, id) {
             if (!root.visible) return;
@@ -223,7 +259,7 @@ PopupWindow {
             root.close();
         }
         function onActiveWindowRefreshed(winId, generation) {
-            if (!root.visible) return;
+            if (!root.visible || root.passive) return;
             if (root._awaitingActiveWindowBaseline) {
                 // Ignore samples from a query that was already running before
                 // we opened: it may have observed the pre-open focus. Wait for
@@ -238,7 +274,7 @@ PopupWindow {
             }
         }
         function onActiveWindowChanged(winId) {
-            if (!root.visible) return;
+            if (!root.visible || root.passive) return;
             // While the baseline is pending, let onActiveWindowRefreshed apply
             // the generation rule; a change notification alone cannot tell us
             // whether its sample predates the open.
@@ -255,7 +291,7 @@ PopupWindow {
         id: activeWinPollTimer
         interval: 200
         repeat: true
-        running: root.visible
+        running: root.visible && !root.passive && !WindowService.bridgeActiveEvents
         onTriggered: KWinService.refreshActiveWindow()
     }
 
@@ -330,7 +366,7 @@ PopupWindow {
                 easing.type: Theme.animEasing
             }
         }
-        focus: root.visible
+        focus: root.visible && !root.passive
         Keys.onEscapePressed: root.close()
         Keys.onPressed: event => {
             root.handleKeyEvent(event);

@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import "../config"
 import "PopupPolicy.js" as PopupPolicy
 

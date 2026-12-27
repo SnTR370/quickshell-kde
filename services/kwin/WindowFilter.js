@@ -13,6 +13,49 @@
 
 var MODES = ["all", "desktop", "monitor", "desktop-and-monitor"];
 
+function _normShellToken(value) {
+    if (value === undefined || value === null) return "";
+    return String(value).trim().toLowerCase().replace(/\.desktop$/, "");
+}
+
+function _isQuickshellIdentityToken(token) {
+    if (!token) return false;
+    return token === "org.quickshell"
+        || token === "quickshell"
+        || token === "window-org.quickshell"
+        || token === "window-quickshell"
+        || token.indexOf("quickshell:") === 0;
+}
+
+// Identify QS-KDE's own internal Quickshell surfaces by application identity
+// metadata so they never appear as ordinary user applications in the dock or
+// trigger recursive self-previews. Never inspects window titles alone, so real
+// user applications (browser tabs, terminals, editors, file managers) whose
+// titles mention "quickshell" are never excluded.
+function isInternalShellWindow(win) {
+    if (!win || typeof win !== "object") return false;
+    var df = _normShellToken(win.desktopFile);
+    var rc = _normShellToken(win.resourceClass);
+    var rn = _normShellToken(win.resourceName);
+    var aid = _normShellToken(win.appId);
+    if (_isQuickshellIdentityToken(df)
+            || _isQuickshellIdentityToken(rc)
+            || _isQuickshellIdentityToken(rn)
+            || _isQuickshellIdentityToken(aid)) {
+        return true;
+    }
+    // Before getWindowInfo metadata arrives on the initial scan tick, check
+    // the runner icon only when all KWin identity metadata fields are empty.
+    // Only the Quickshell package ships Icon=org.quickshell.
+    if (!df && !rc && !rn) {
+        var icon = _normShellToken(win.rawIcon !== undefined ? win.rawIcon : win.icon);
+        if (icon === "org.quickshell" || icon === "quickshell") {
+            return true;
+        }
+    }
+    return false;
+}
+
 function normalizeMode(m) {
     return (typeof m === "string" && MODES.indexOf(m) !== -1) ? m : "all";
 }

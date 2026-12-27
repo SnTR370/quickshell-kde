@@ -367,6 +367,30 @@ function diffWindowEntries(currentKeys, nextEntries) {
     return ops;
 }
 
+// Defense-in-depth exclusion of QS-KDE's own Quickshell surfaces so a shell
+// surface can never be scheduled for recursive self-capture. Matches identity
+// metadata only (never window titles).
+function isInternalShellEntry(w) {
+    if (!w || typeof w !== "object") return false;
+    var fields = [w.desktopFile, w.resourceClass, w.resourceName, w.appId];
+    var hasMeta = false;
+    for (var i = 0; i < fields.length; i++) {
+        var tok = String(fields[i] || "").trim().toLowerCase().replace(/\.desktop$/, "");
+        if (!tok) continue;
+        if (i < 3) hasMeta = true;
+        if (tok === "org.quickshell" || tok === "quickshell"
+                || tok === "window-org.quickshell" || tok === "window-quickshell"
+                || tok.indexOf("quickshell:") === 0) {
+            return true;
+        }
+    }
+    if (!hasMeta) {
+        var icon = String((w.rawIcon !== undefined ? w.rawIcon : w.icon) || "").trim().toLowerCase().replace(/\.desktop$/, "");
+        if (icon === "org.quickshell" || icon === "quickshell") return true;
+    }
+    return false;
+}
+
 // Compute the bounded, deduplicated set of active window streams for a popup.
 // - Lazily produces zero streams while closed, disabled, unsettled, or without lease.
 // - Rejects non-UUID entries (no title fallback).
@@ -403,6 +427,10 @@ function planActiveStreams(windows, opts) {
 
     for (var i = 0; i < windows.length; i++) {
         var w = windows[i];
+        if (isInternalShellEntry(w)) {
+            result.skippedInvalid += 1;
+            continue;
+        }
         var uuid = canonicalWindowUuid(w ? w.id : "");
         if (!uuid) {
             result.skippedInvalid += 1;
