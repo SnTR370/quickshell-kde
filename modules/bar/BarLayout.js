@@ -72,14 +72,17 @@ function barExclusiveZone(barThickness, isFloating, edgeOffset, reserveSpace) {
 }
 
 // Wayland wlr-layer-shell / Quickshell 0.3.2 exclusion mode selection:
-// - "normal" (ExclusionMode.Normal + exclusiveZone > 0): reserves exact work
-//   area and stacks cleanly with any existing compositor panels.
-// - "ignore" (exclusiveZone = 0, THEN ExclusionMode.Ignore -> set_exclusive_zone(-1)):
+// - "auto" (ExclusionMode.Auto on a 3-edge-anchored PanelWindow with margins=0):
+//   Quickshell's WlrLayershell::updateAutoExclusion() commits the exact
+//   windowThickness strut (barHeight + floating offset) on initial map AND on
+//   every height, floating, offset, edge, or display change without any
+//   Component.onCompleted race or stale exclusiveZone=0 commit.
+// - "ignore" (ExclusionMode.Ignore -> set_exclusive_zone(-1)):
 //   reserves 0 px AND anchors intentional overlays / hidden bars strictly to
 //   the physical output boundary rather than letting usable-area insets push
 //   the bar away from the physical screen edge.
 function barExclusionMode(visible, reserveSpace) {
-    return (Boolean(visible) && Boolean(reserveSpace)) ? "normal" : "ignore";
+    return (Boolean(visible) && Boolean(reserveSpace)) ? "auto" : "ignore";
 }
 
 // Inner barSurface margins inside the flush-to-edge PanelWindow.

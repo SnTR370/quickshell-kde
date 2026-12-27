@@ -53,40 +53,16 @@ Variants {
         readonly property bool isVertical: edge === "left" || edge === "right"
         readonly property bool isFloating: ConfigService.barFloating
         readonly property int offset: isFloating ? ConfigService.barEdgeOffset : 0
+        readonly property int expectedExclusiveZone: barWindow.visible
+            ? BarLayout.barExclusiveZone(ConfigService.barHeight, barWindow.isFloating, barWindow.offset, ConfigService.barReserveSpace)
+            : 0
         property var activePopupItem: null
-
-        function _applyExclusionPolicy() {
-            const zone = barWindow.visible ? BarLayout.barExclusiveZone(ConfigService.barHeight, barWindow.isFloating, barWindow.offset, ConfigService.barReserveSpace) : 0;
-            const mode = BarLayout.barExclusionMode(barWindow.visible, ConfigService.barReserveSpace);
-            if (mode === "normal" && zone > 0) {
-                // Reserved workspace mode: stack cleanly with any existing
-                // panels and reserve the exact bar footprint (including any
-                // floating gap, zero margin double-counting).
-                barWindow.exclusionMode = ExclusionMode.Normal;
-                barWindow.exclusiveZone = zone;
-            } else {
-                // Intentional overlay / hidden bar: Quickshell 0.3.2 resets
-                // exclusionMode back to Normal whenever exclusiveZone is set,
-                // so zero exclusiveZone FIRST, then switch to Ignore so KWin
-                // reserves 0 px AND anchors strictly to the physical edge.
-                barWindow.exclusiveZone = 0;
-                barWindow.exclusionMode = ExclusionMode.Ignore;
-            }
-        }
-
-        Component.onCompleted: barWindow._applyExclusionPolicy()
 
         onVisibleChanged: {
             if (!barWindow.visible) {
                 barWindow.activePopupItem = null;
             }
-            barWindow._applyExclusionPolicy();
         }
-        onEdgeChanged: barWindow._applyExclusionPolicy()
-        onIsFloatingChanged: barWindow._applyExclusionPolicy()
-        onOffsetChanged: barWindow._applyExclusionPolicy()
-        onImplicitWidthChanged: barWindow._applyExclusionPolicy()
-        onImplicitHeightChanged: barWindow._applyExclusionPolicy()
 
         Connections {
             target: ConfigService
@@ -95,12 +71,6 @@ Variants {
             }
             function onSettingsVisibleChanged() {
                 if (ConfigService.settingsVisible) barWindow.activePopupItem = null;
-            }
-            function onBarReserveSpaceChanged() {
-                barWindow._applyExclusionPolicy();
-            }
-            function onBarHeightChanged() {
-                barWindow._applyExclusionPolicy();
             }
         }
 
@@ -114,12 +84,14 @@ Variants {
         }
 
         // Keep PanelWindow flush to the physical screen edge (margins = 0) and
-        // inset barSurface inside it, mirroring Dock.qml. _applyExclusionPolicy()
-        // explicitly manages ExclusionMode.Normal (reserved work area) vs
-        // ExclusionMode.Ignore (physical-edge intentional overlay) so floating
-        // appearance never implies overlay behavior and margins are never
-        // double-counted with struts. The input mask stays bound to barSurface
-        // so the floating gap passes clicks straight through.
+        // inset barSurface inside it, mirroring Dock.qml. Binding exclusionMode
+        // declaratively to Auto vs Ignore (without writing exclusiveZone) lets
+        // Quickshell's WlrLayershell::updateAutoExclusion() commit the exact
+        // barWindowThickness strut on initial surface map and every resize in
+        // Reserve Space mode, while switching cleanly to set_exclusive_zone(-1)
+        // (0 strut, physical-edge anchored) in Overlay mode or when hidden.
+        // The input mask stays bound to barSurface so floating margins pass
+        // pointer events straight through.
         margins {
             top: 0
             bottom: 0
@@ -129,8 +101,9 @@ Variants {
 
         implicitHeight: barWindow.isVertical ? 0 : BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset)
         implicitWidth: barWindow.isVertical ? BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset) : 0
-        exclusionMode: ExclusionMode.Normal
-        exclusiveZone: 0
+        exclusionMode: BarLayout.barExclusionMode(barWindow.visible, ConfigService.barReserveSpace) === "auto"
+            ? ExclusionMode.Auto
+            : ExclusionMode.Ignore
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:bar"

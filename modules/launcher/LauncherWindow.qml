@@ -23,12 +23,18 @@ Variants {
         visible: ConfigService.launcherVisible && ConfigService.launcherScreenName !== "" && modelData.name === ConfigService.launcherScreenName
         color: "transparent"
 
+        // Bounded centered desktop popup (0 anchors -> KWin centers inside the
+        // usable work area on the invoking display). No 4-edge fullscreen
+        // stretch and no invisible backdrop scrim trapping outside clicks.
         anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
+            top: false
+            bottom: false
+            left: false
+            right: false
         }
+
+        implicitWidth: Math.min(760, Math.max(460, Math.round((modelData && modelData.width > 0 ? modelData.width : 1280) - 48)))
+        implicitHeight: Math.min(540, Math.max(360, Math.round((modelData && modelData.height > 0 ? modelData.height : 800) - 96)))
 
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
@@ -41,9 +47,26 @@ Variants {
             radius: mainContainer.radius
         }
 
+        mask: Region {
+            item: mainContainer
+        }
+
         property string selectedCategory: "all"
         property var searchResults: ApplicationService.search(searchInput.text, selectedCategory)
         property int selectedIndex: 0
+        property bool _hadWindowFocus: false
+        property bool _entered: false
+        property bool _destroyed: false
+        property string _initialDesktopId: ""
+
+        function _completeEnter() {
+            if (!launcherWin || launcherWin._destroyed || !launcherWin.visible) return;
+            launcherWin._entered = true;
+        }
+
+        Component.onDestruction: {
+            launcherWin._destroyed = true;
+        }
 
         onSearchResultsChanged: {
             if (!launcherWin.searchResults || launcherWin.searchResults.length === 0) {
@@ -57,8 +80,58 @@ Variants {
         }
         onVisibleChanged: {
             if (launcherWin.visible) {
+                launcherWin._hadWindowFocus = false;
+                launcherWin._initialDesktopId = KWinService.currentDesktopId;
                 launcherWin.selectedIndex = 0;
+                if (Theme.reducedMotion) {
+                    launcherWin._entered = true;
+                } else {
+                    launcherWin._entered = false;
+                    Qt.callLater(launcherWin._completeEnter);
+                }
                 searchInput.forceActiveFocus();
+            } else {
+                launcherWin._hadWindowFocus = false;
+                launcherWin._entered = false;
+                launcherWin._initialDesktopId = "";
+            }
+        }
+
+        // Outside-click dismissal without trapping clicks: because the window
+        // is strictly bounded to mainContainer, clicking any external window or
+        // the desktop passes straight through while KWin moves keyboard focus
+        // away, triggering Window.active -> false.
+        Window.onActiveChanged: {
+            if (!launcherWin.visible) return;
+            if (Window.active) {
+                launcherWin._hadWindowFocus = true;
+                searchInput.forceActiveFocus();
+            } else if (launcherWin._hadWindowFocus) {
+                launcherWin.closeLauncher();
+            }
+        }
+
+        Connections {
+            target: PopupService
+            function onHasActivePopupChanged() {
+                if (PopupService.hasActivePopup && launcherWin.visible) {
+                    launcherWin.closeLauncher();
+                }
+            }
+        }
+
+        Connections {
+            target: KWinService
+            function onDesktopChanged(_idx, id) {
+                if (!launcherWin.visible) return;
+                if (launcherWin._initialDesktopId !== "" && id !== "" && id !== launcherWin._initialDesktopId) {
+                    launcherWin.closeLauncher();
+                }
+            }
+            function onShowingDesktopChanged() {
+                if (launcherWin.visible) {
+                    launcherWin.closeLauncher();
+                }
             }
         }
 
@@ -90,39 +163,20 @@ Variants {
             return SessionService.dispatch(action, root.dryRun);
         }
 
-        // Subtle translucent backdrop scrim — click outside to dismiss
-        Rectangle {
-            anchors.fill: parent
-            color: Theme.glassBackdrop
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: launcherWin.closeLauncher()
-            }
-        }
-
-        // Centered Glass Card Container
+        // Bounded Glass Card Container matching PanelWindow geometry 1:1
         Surface {
             id: mainContainer
-            anchors.centerIn: parent
-            width: Math.min(780, parent.width - 48)
-            height: Math.min(560, parent.height - 72)
+            anchors.fill: parent
             elevation: 2
             radius: Theme.radiusLarge
             color: Theme.alpha(Theme.background, Theme.popupOpacity)
             border.color: Theme.glassBorder
             border.width: 1
             Keys.onEscapePressed: launcherWin.closeLauncher()
-            opacity: (Theme.reducedMotion || launcherWin.visible) ? 1.0 : 0.0
-            scale: (Theme.reducedMotion || launcherWin.visible) ? 1.0 : 0.97
-            Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
+            opacity: (Theme.reducedMotion || launcherWin._entered) ? 1.0 : 0.01
+            scale: (Theme.reducedMotion || launcherWin._entered) ? 1.0 : 0.97
+            Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
             Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
-
-            // Prevent backdrop click inside the card
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {}
-            }
 
             ColumnLayout {
                 anchors.fill: parent
