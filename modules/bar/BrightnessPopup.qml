@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import Quickshell
 import "../../services"
 import "../../components"
@@ -7,8 +8,9 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    implicitWidth: 316
-    implicitHeight: popupLayout.implicitHeight + 24
+    accessibleName: "Display Brightness"
+    implicitWidth: 326
+    implicitHeight: Math.min(popupLayout.implicitHeight + 28, 460)
 
     ColumnLayout {
         id: popupLayout
@@ -50,9 +52,21 @@ AnchoredPopup {
                 size: 28
                 radius: 14
                 backgroundColor: Theme.subtleFill
+                icon: "view-refresh"
+                iconSize: 14
+                iconColor: Theme.foreground
+                tooltip: "Refresh Displays"
+                onClicked: BrightnessService.refresh()
+            }
+
+            IconButton {
+                size: 28
+                radius: 14
+                backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
                 iconSize: 15
-                tooltip: "Display Settings"
+                iconColor: Theme.foreground
+                tooltip: "Advanced Display Settings"
                 onClicked: {
                     root.close();
                     KWinService.toggleKdeSettings("kcm_kscreen");
@@ -62,67 +76,82 @@ AnchoredPopup {
 
         Rectangle {
             Layout.fillWidth: true
-            height: 1
+            Layout.preferredHeight: 1
             color: Theme.divider
         }
 
-        // List of Valid Connected Displays
-        Repeater {
-            model: BrightnessService.displays
+        // Scrollable list of connected displays (stays compact on multi-monitor setups)
+        ScrollView {
+            id: dispScroll
+            visible: BrightnessService.displays && BrightnessService.displays.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(dispListCol.implicitHeight, 260)
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
-                id: displayRow
-                required property var modelData
-                Layout.fillWidth: true
-                spacing: 6
+                id: dispListCol
+                width: Math.max(0, dispScroll.availableWidth)
+                spacing: 10
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
+                Repeater {
+                    model: BrightnessService.displays
 
-                    SvgIcon {
-                        icon: displayRow.modelData.isInternal ? "video-display-brightness" : "video-display"
-                        size: 16
-                        color: Theme.warning
-                    }
-
-                    Text {
-                        text: displayRow.modelData.label || displayRow.modelData.dbusName
-                        color: Theme.foreground
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.bold: true
-                        elide: Text.ElideRight
+                    ColumnLayout {
+                        id: displayRow
+                        required property var modelData
                         Layout.fillWidth: true
-                    }
+                        spacing: 6
 
-                    Badge {
-                        text: displayRow.modelData.isInternal ? "Internal" : "External"
-                        badgeColor: displayRow.modelData.isInternal ? Theme.primary : Theme.accent
-                    }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
 
-                    Text {
-                        text: Math.round((displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0) * 100) + "%"
-                        color: Theme.foregroundMuted
-                        font.family: Theme.fontFamilyMono
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.bold: true
-                        Layout.preferredWidth: 38
-                        horizontalAlignment: Text.AlignRight
-                    }
-                }
+                            SvgIcon {
+                                icon: displayRow.modelData.isInternal ? "video-display-brightness" : "video-display"
+                                size: 16
+                                color: Theme.warning
+                            }
 
-                Slider {
-                    preserveValueBinding: true
-                    Layout.fillWidth: true
-                    trackHeight: 7
-                    handleSize: 15
-                    value: displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0.0
-                    minimumValue: 0.0
-                    maximumValue: 1.0
-                    stepSize: 0.02
-                    progressColor: Theme.warning
-                    onValueModified: val => BrightnessService.setBrightnessForDisplay(displayRow.modelData.dbusName, val)
+                            Text {
+                                text: displayRow.modelData.label || displayRow.modelData.dbusName
+                                color: Theme.foreground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.bold: true
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+
+                            Badge {
+                                text: displayRow.modelData.isInternal ? "Internal" : "External"
+                                badgeColor: displayRow.modelData.isInternal ? Theme.primary : Theme.accent
+                            }
+
+                            Text {
+                                text: Math.round((displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0) * 100) + "%"
+                                color: Theme.foreground
+                                font.family: Theme.fontFamilyMono
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Font.DemiBold
+                                Layout.preferredWidth: 38
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+
+                        Slider {
+                            preserveValueBinding: true
+                            Layout.fillWidth: true
+                            trackHeight: 7
+                            handleSize: 15
+                            value: displayRow.modelData.maxBrightness > 0 ? (displayRow.modelData.brightness / displayRow.modelData.maxBrightness) : 0.0
+                            minimumValue: 0.0
+                            maximumValue: 1.0
+                            stepSize: 0.02
+                            progressColor: Theme.warning
+                            onValueModified: val => BrightnessService.setBrightnessForDisplay(displayRow.modelData.dbusName, val)
+                        }
+                    }
                 }
             }
         }
@@ -151,10 +180,10 @@ AnchoredPopup {
 
                 Text {
                     text: BrightnessService.percentage + "%"
-                    color: Theme.foregroundMuted
+                    color: Theme.foreground
                     font.family: Theme.fontFamilyMono
                     font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
+                    font.weight: Font.DemiBold
                 }
             }
 

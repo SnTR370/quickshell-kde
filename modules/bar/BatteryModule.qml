@@ -9,6 +9,7 @@ Surface {
 
     property var barWindowRef: null
     property string surfaceEdge: "top"
+    property bool popupOpen: false
 
     readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
 
@@ -18,12 +19,15 @@ Surface {
     elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
-    readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_powerdevilprofilesconfig"
     color: batMouse.pressed ? Theme.pressFill
-        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (root.popupOpen ? Theme.alpha(Theme.primary, 0.18)
         : (batMouse.containsMouse ? Theme.hoverFill : "transparent"))
 
-    readonly property string tooltipText: "Battery: " + Math.round(PowerService.percentage * 100) + "% (" + (PowerService.isCharging ? "Charging" : (PowerService.isPluggedIn ? "Fully Charged" : "Discharging")) + ")"
+    onVisibleChanged: {
+        if (!root.visible && root.popupOpen) root.popupOpen = false;
+    }
+
+    readonly property string tooltipText: "Battery: " + Math.round(PowerService.percentage * 100) + "% (" + PowerService.stateText + ")"
 
     readonly property string iconName: {
         if (PowerService.isCharging) return "battery-charging";
@@ -62,12 +66,24 @@ Surface {
         }
     }
 
+    Loader {
+        id: popupLoader
+        active: root.popupOpen
+        sourceComponent: BatteryPopup {
+            parentWindow: root.barWindowRef || root.Window.window
+            anchorItem: root
+            edge: root.surfaceEdge
+            popupKind: "battery"
+            onClosed: root.popupOpen = false
+        }
+    }
+
     Tooltip {
         parentWindow: root.barWindowRef
         anchorItem: root
         edge: root.surfaceEdge
         text: root.tooltipText
-        show: batMouse.containsMouse
+        show: batMouse.containsMouse && !root.popupOpen
     }
 
     MouseArea {
@@ -75,6 +91,15 @@ Surface {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: KWinService.toggleKdeSettings("kcm_powerdevilprofilesconfig")
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                root.popupOpen = false;
+                PopupService.closeActivePopup();
+                KWinService.toggleKdeSettings("kcm_powerdevilprofilesconfig");
+            } else {
+                PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "battery");
+            }
+        }
     }
 }

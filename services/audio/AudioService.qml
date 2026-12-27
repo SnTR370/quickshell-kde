@@ -4,27 +4,78 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import "../core/Log.js" as Log
 import "../applications/LaunchEnv.js" as LaunchEnv
+import "AudioPolicy.js" as AudioPolicy
 
 Singleton {
     id: root
 
-    PwObjectTracker {
-        objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource]
+    readonly property var _allNodes: (Pipewire.nodes && Pipewire.nodes.values) ? Pipewire.nodes.values : []
+    readonly property var _candidateNodes: {
+        const res = [];
+        if (Pipewire.defaultAudioSink) res.push(Pipewire.defaultAudioSink);
+        if (Pipewire.defaultAudioSource) res.push(Pipewire.defaultAudioSource);
+        for (let i = 0; i < _allNodes.length; i++) {
+            const n = _allNodes[i];
+            if (n && !n.isStream && n.audio !== null && res.indexOf(n) === -1) {
+                res.push(n);
+            }
+        }
+        return res;
     }
 
+    PwObjectTracker {
+        objects: root._candidateNodes
+    }
+
+    readonly property bool ready: Pipewire.ready
     readonly property var defaultSink: Pipewire.defaultAudioSink
     readonly property var defaultSource: Pipewire.defaultAudioSource
 
+    readonly property var outputDevices: AudioPolicy.filterOutputDevices(root._allNodes, root.defaultSink ? root.defaultSink.id : -1)
+    readonly property var inputDevices: AudioPolicy.filterInputDevices(root._allNodes, root.defaultSource ? root.defaultSource.id : -1)
+
     readonly property real volume: (defaultSink && defaultSink.audio) ? defaultSink.audio.volume : 0.0
     readonly property bool muted: (defaultSink && defaultSink.audio) ? defaultSink.audio.muted : false
-    readonly property string sinkDescription: (defaultSink && defaultSink.description) ? defaultSink.description : "Default Output"
+    readonly property string sinkDescription: AudioPolicy.deviceDisplayName(defaultSink, "Default Output")
 
     readonly property real inputVolume: (defaultSource && defaultSource.audio) ? defaultSource.audio.volume : 0.0
     readonly property bool inputMuted: (defaultSource && defaultSource.audio) ? defaultSource.audio.muted : false
+    readonly property string sourceDescription: AudioPolicy.deviceDisplayName(defaultSource, "Default Microphone")
 
-    readonly property bool isHeadphone: {
-        const desc = sinkDescription.toLowerCase();
-        return desc.includes("headphone") || desc.includes("headset") || desc.includes("earphone");
+    readonly property bool isHeadphone: AudioPolicy.deviceIcon(defaultSink, true) === "audio-headphones"
+
+    function deviceName(node, isOutput) {
+        return AudioPolicy.deviceDisplayName(node, isOutput ? "Output Device" : "Input Device");
+    }
+
+    function deviceIcon(node, isOutput) {
+        return AudioPolicy.deviceIcon(node, isOutput);
+    }
+
+    function selectOutputDevice(node) {
+        if (!node) return false;
+        if (Pipewire.ready) {
+            Pipewire.preferredDefaultAudioSink = node;
+            return true;
+        }
+        if (node.id !== undefined && Number(node.id) > 0) {
+            Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
+            return true;
+        }
+        return false;
+    }
+
+    function selectInputDevice(node) {
+        if (!node) return false;
+        if (Pipewire.ready) {
+            Pipewire.preferredDefaultAudioSource = node;
+            return true;
+        }
+        if (node.id !== undefined && Number(node.id) > 0) {
+            Quickshell.execDetached(["wpctl", "set-default", String(node.id)]);
+            return true;
+        }
+        return false;
     }
 
     function triggerNativeVolumeOSD(percent, maxPercent) {

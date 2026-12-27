@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Services.UPower
 import Quickshell.Io
 import "../core/Log.js" as Log
+import "PowerPolicy.js" as PowerPolicy
 
 Singleton {
     id: root
@@ -27,12 +28,57 @@ Singleton {
     property bool isPresent: batteryDevice ? batteryDevice.isPresent : fallbackPresent
     property real percentage: batteryDevice ? batteryDevice.percentage : fallbackPercentage
     property bool isCharging: batteryDevice ? (batteryDevice.state === UPowerDeviceState.Charging) : fallbackCharging
-    property bool isPluggedIn: batteryDevice ? (batteryDevice.state === UPowerDeviceState.Charging || batteryDevice.state === UPowerDeviceState.FullyCharged) : fallbackPluggedIn
+    property bool isPluggedIn: batteryDevice ? (batteryDevice.state === UPowerDeviceState.Charging || batteryDevice.state === UPowerDeviceState.FullyCharged || batteryDevice.state === UPowerDeviceState.PendingCharge) : fallbackPluggedIn
     property int state: batteryDevice ? batteryDevice.state : 0
+    readonly property bool onBattery: batteryDevice ? Boolean(UPower.onBattery) : (isPresent && !isPluggedIn)
+    readonly property real timeToEmpty: batteryDevice ? Number(batteryDevice.timeToEmpty || 0) : 0
+    readonly property real timeToFull: batteryDevice ? Number(batteryDevice.timeToFull || 0) : 0
+    readonly property real changeRate: batteryDevice ? Number(batteryDevice.changeRate || 0) : 0
+    readonly property bool healthSupported: batteryDevice ? Boolean(batteryDevice.healthSupported) : false
+    readonly property real healthPercentage: batteryDevice ? Number(batteryDevice.healthPercentage || 0) : 0
+    readonly property string batteryModel: (batteryDevice && batteryDevice.model) ? String(batteryDevice.model) : ""
+
+    readonly property string stateText: PowerPolicy.batteryStateText(root.state, root.isPresent, root.isCharging, root.isPluggedIn)
+    readonly property string remainingTimeText: root.isPresent ? PowerPolicy.estimateLabel(root.state, root.isCharging, root.timeToEmpty, root.timeToFull) : ""
+    readonly property string powerWattsText: root.isPresent ? PowerPolicy.formatPowerWatts(root.changeRate) : ""
+
+    // Native PowerProfiles daemon support (honestly gated on live D-Bus owner
+    // check so unavailable hosts never render fake selectable buttons).
+    property bool powerProfilesAvailable: false
+    readonly property int activeProfile: PowerProfiles.profile
+    readonly property bool hasPerformanceProfile: Boolean(PowerProfiles.hasPerformanceProfile)
+    readonly property int degradationReason: PowerProfiles.degradationReason
+    readonly property string activeProfileName: root.powerProfilesAvailable ? PowerPolicy.profileLabel(root.activeProfile) : ""
+    readonly property string degradationText: root.powerProfilesAvailable ? PowerPolicy.degradationMessage(root.degradationReason) : ""
+    readonly property var availableProfiles: PowerPolicy.availableProfiles(root.powerProfilesAvailable, root.hasPerformanceProfile)
+
+    function setPowerProfile(profileEnum) {
+        if (!root.powerProfilesAvailable) return false;
+        const p = Number(profileEnum);
+        if (p === PowerProfile.Performance && !root.hasPerformanceProfile) return false;
+        if (p !== PowerProfile.PowerSaver && p !== PowerProfile.Balanced && p !== PowerProfile.Performance) return false;
+        PowerProfiles.profile = p;
+        return true;
+    }
+
+    // One-shot passive check for org.freedesktop.UPower.PowerProfiles or
+    // net.hadess.PowerProfiles on the system bus (safe fail-closed to false).
+    Process {
+        id: profileDaemonProbe
+        command: ["sh", "-c", "for n in org.freedesktop.UPower.PowerProfiles net.hadess.PowerProfiles; do out=$(qdbus6 --system org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \"$n\" 2>/dev/null); if [ \"$out\" = \"true\" ]; then echo true; exit 0; fi; done; echo false"]
+        property string buf: ""
+        stdout: SplitParser {
+            onRead: data => { profileDaemonProbe.buf += data; }
+        }
+        onExited: exitCode => {
+            root.powerProfilesAvailable = (exitCode === 0 && profileDaemonProbe.buf.trim() === "true");
+            profileDaemonProbe.buf = "";
+        }
+    }
 
     // Sysfs fallback properties
     property bool fallbackPresent: false
-    property real fallbackPercentage: 100
+    property real fallbackPercentage: 1.0
     property bool fallbackCharging: false
     property bool fallbackPluggedIn: false
 
@@ -79,5 +125,9 @@ Singleton {
 
     Component.onCompleted: {
         root.refreshFallback();
+        if (Quickshell.env("WAYLAND_DISPLAY") || Quickshell.env("KDE_FULL_SESSION") === "true") {
+            profileDaemonProbe.buf = "";
+            profileDaemonProbe.running = true;
+        }
     }
 }

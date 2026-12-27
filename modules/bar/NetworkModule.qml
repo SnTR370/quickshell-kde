@@ -9,6 +9,7 @@ Surface {
 
     property var barWindowRef: null
     property string surfaceEdge: "top"
+    property bool popupOpen: false
 
     readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
 
@@ -17,10 +18,13 @@ Surface {
     elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
-    readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_networkmanagement"
     color: netMouse.pressed ? Theme.pressFill
-        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (root.popupOpen ? Theme.alpha(Theme.primary, 0.18)
         : (netMouse.containsMouse ? Theme.hoverFill : "transparent"))
+
+    onVisibleChanged: {
+        if (!root.visible && root.popupOpen) root.popupOpen = false;
+    }
 
     readonly property string iconName: {
         if (!NetworkService.connected) return "network-disconnect";
@@ -61,12 +65,24 @@ Surface {
         }
     }
 
+    Loader {
+        id: popupLoader
+        active: root.popupOpen
+        sourceComponent: NetworkPopup {
+            parentWindow: root.barWindowRef || root.Window.window
+            anchorItem: root
+            edge: root.surfaceEdge
+            popupKind: "network"
+            onClosed: root.popupOpen = false
+        }
+    }
+
     Tooltip {
         parentWindow: root.barWindowRef
         anchorItem: root
         edge: root.surfaceEdge
         text: root.tooltipText
-        show: netMouse.containsMouse
+        show: netMouse.containsMouse && !root.popupOpen
     }
 
     MouseArea {
@@ -74,6 +90,15 @@ Surface {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: KWinService.toggleKdeSettings("kcm_networkmanagement")
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                root.popupOpen = false;
+                PopupService.closeActivePopup();
+                NetworkService.openNetworkSettings();
+            } else {
+                PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "network");
+            }
+        }
     }
 }
