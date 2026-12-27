@@ -30,12 +30,12 @@ Singleton {
     property string barEdge: "top"
     property alias barPosition: root.barEdge // Backward compatibility alias
     property int barEdgeOffset: 8
-    property bool barReserveSpace: false
-    property int barHeight: 30
+    property bool barReserveSpace: true
+    property int barHeight: 32
     property var barLeft: ["launcher", "workspaces"]
     property var barCenter: ["clock"]
     property var barRight: ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"]
-    property real barOpacity: 0.74
+    property real barOpacity: 0.68
     property var barMonitors: "all"
     property bool blurEnabled: true
     property bool notificationsEnabled: false
@@ -73,7 +73,7 @@ Singleton {
     // dock inherits the persisted barOpacity once (see the bar store's
     // onLoadedValue migration) so the visual state users tuned before the
     // split is preserved; from then on the two knobs are separate.
-    property real dockOpacity: 0.76
+    property real dockOpacity: 0.70
     property bool _dockOpacityExplicit: false
     // Dock window filter: all | desktop | monitor | desktop-and-monitor (invalid -> all)
     property string dockWindowFilter: "all"
@@ -244,12 +244,12 @@ Singleton {
             "edge": "top",
             "position": "top",
             "edgeOffset": 8,
-            "reserveSpace": false,
-            "height": 30,
+            "reserveSpace": true,
+            "height": 32,
             "left": ["launcher", "workspaces"],
             "center": ["clock"],
             "right": ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"],
-            "opacity": 0.74,
+            "opacity": 0.68,
             "monitors": "all",
             "blur": true,
             "notificationsEnabled": false,
@@ -376,7 +376,7 @@ Singleton {
             "magnifyMaxScale": 1.5,
             "magnifyRadius": 80,
             "monitors": "all",
-            "opacity": 0.76,
+            "opacity": 0.70,
             "pinned": ["org.kde.dolphin", "org.kde.konsole", "firefox", "code", "systemsettings"]
         })
         property var modifiedBeforeLoad: ({})

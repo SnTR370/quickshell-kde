@@ -61,11 +61,25 @@ function barWindowThickness(barThickness, isFloating, edgeOffset) {
 }
 
 // Exclusive-zone policy is strictly independent from floating visual style:
-// reserveSpace=false always yields 0 (zero strut; maximized windows fill 100%
-// of the output); reserveSpace=true reserves the exact surface footprint.
+// - reserveSpace=true (daily-driver default): reserves the exact bar footprint
+//   (barThickness + floating edgeOffset, zero margin double-counting since
+//   PanelWindow.margins stay 0) so maximized windows and desktop icons never
+//   slide underneath the bar.
+// - reserveSpace=false (intentional overlay): yields 0 px strut.
 function barExclusiveZone(barThickness, isFloating, edgeOffset, reserveSpace) {
     if (!reserveSpace) return 0;
     return barWindowThickness(barThickness, isFloating, edgeOffset);
+}
+
+// Wayland wlr-layer-shell / Quickshell 0.3.2 exclusion mode selection:
+// - "normal" (ExclusionMode.Normal + exclusiveZone > 0): reserves exact work
+//   area and stacks cleanly with any existing compositor panels.
+// - "ignore" (exclusiveZone = 0, THEN ExclusionMode.Ignore -> set_exclusive_zone(-1)):
+//   reserves 0 px AND anchors intentional overlays / hidden bars strictly to
+//   the physical output boundary rather than letting usable-area insets push
+//   the bar away from the physical screen edge.
+function barExclusionMode(visible, reserveSpace) {
+    return (Boolean(visible) && Boolean(reserveSpace)) ? "normal" : "ignore";
 }
 
 // Inner barSurface margins inside the flush-to-edge PanelWindow.

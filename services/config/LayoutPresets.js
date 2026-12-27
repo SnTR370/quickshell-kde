@@ -36,10 +36,10 @@ var PRESETS = [
         id: "everyday",
         name: "Everyday",
         icon: "preferences-desktop",
-        description: "Balanced top Bar and bottom Dock with the full module set — the do-everything layout.",
+        description: "Balanced floating top Bar (with reserved work area) and bottom Dock — the daily-driver layout.",
         bar: {
             enabled: true, floating: true, edge: "top", edgeOffset: 8,
-            reserveSpace: false, height: 32,
+            reserveSpace: true, height: 32,
             left: ["launcher", "workspaces"],
             center: ["clock"],
             right: ["media", "tray", "network", "battery", "audio",
@@ -259,7 +259,7 @@ function formatValue(key, value, moduleNameMap) {
         case "edgeOffset": return value + " px";
         case "height": return value + " px";
         case "iconSize": return value + " px";
-        case "reserveSpace": return value ? "Reserved" : "Zero strut";
+        case "reserveSpace": return value ? "Reserved" : "Overlay (zero strut)";
         default: return value ? "On" : "Off";
     }
 }
