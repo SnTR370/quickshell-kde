@@ -340,6 +340,10 @@ Variants {
         }
         onIsFloatingChanged: dockWindow.bumpIconGeometryEpoch()
         onOffsetChanged: dockWindow.bumpIconGeometryEpoch()
+        onIconSizeChanged: {
+            dockWindow.resetMagnification();
+            dockWindow.bumpIconGeometryEpoch();
+        }
         onIsRevealedChanged: {
             dockWindow.bumpIconGeometryEpoch();
             if (!dockWindow.isRevealed) {
@@ -702,7 +706,7 @@ Variants {
                     }
                 }
 
-                DockSeparator { isVertical: false }
+                DockSeparator { isVertical: false; iconSize: dockWindow.iconSize }
 
                 // Pinned apps and stacks (DOCK-011: merged ordered model)
                 Repeater {
@@ -720,6 +724,7 @@ Variants {
                 // Separator for unpinned running apps
                 DockSeparator {
                     isVertical: false
+                    iconSize: dockWindow.iconSize
                     acceptPinDrop: true
                     visible: dockWindow.unpinnedRunningApps.length > 0
                 }
@@ -736,7 +741,7 @@ Variants {
                     }
                 }
 
-                DockSeparator { isVertical: false }
+                DockSeparator { isVertical: false; iconSize: dockWindow.iconSize }
 
                 // Settings toggle
                 MagnifySlot {
@@ -780,7 +785,7 @@ Variants {
                     }
                 }
 
-                DockSeparator { isVertical: true }
+                DockSeparator { isVertical: true; iconSize: dockWindow.iconSize }
 
                 // Pinned apps and stacks (DOCK-011: merged ordered model)
                 Repeater {
@@ -798,6 +803,7 @@ Variants {
                 // Separator for unpinned running apps
                 DockSeparator {
                     isVertical: true
+                    iconSize: dockWindow.iconSize
                     acceptPinDrop: true
                     visible: dockWindow.unpinnedRunningApps.length > 0
                 }
@@ -814,7 +820,7 @@ Variants {
                     }
                 }
 
-                DockSeparator { isVertical: true }
+                DockSeparator { isVertical: true; iconSize: dockWindow.iconSize }
 
                 // Settings toggle
                 MagnifySlot {

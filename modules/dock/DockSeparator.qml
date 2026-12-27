@@ -6,14 +6,16 @@ Rectangle {
     id: root
     property bool isVertical: false
     property bool acceptPinDrop: false
+    property int iconSize: ConfigService.dockIconSize
+    readonly property int separatorSpan: Math.max(18, Math.min(44, Math.round(root.iconSize * 0.58)))
     // DOCK-004: lateral displacement along the layout axis, assigned by the
     // Dock magnification controller so separators move apart with the icons.
     property real magnifiedOffset: 0
     readonly property real appliedMagnifiedOffset: root.isVertical ? sepTranslate.y : sepTranslate.x
     readonly property bool dropTargeted: separatorDropArea.containsDrag
 
-    implicitWidth: isVertical ? 26 : 1.5
-    implicitHeight: isVertical ? 1.5 : 26
+    implicitWidth: isVertical ? root.separatorSpan : 1.5
+    implicitHeight: isVertical ? 1.5 : root.separatorSpan
     radius: 1
 
     // Transform-only displacement: rest layout geometry never changes.

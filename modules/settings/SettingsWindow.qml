@@ -31,6 +31,13 @@ Variants {
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
 
+        // Active category tab (session-only, never persisted)
+        property string activeSettingsTab: "appearance"
+        onActiveSettingsTabChanged: {
+            if (settingsScroll.ScrollBar.vertical) {
+                settingsScroll.ScrollBar.vertical.position = 0;
+            }
+        }
         // Layout preset preview state (session-only, never persisted)
         property string pendingPresetId: ""
         property string presetResultMessage: ""
@@ -234,21 +241,413 @@ Variants {
                     }
                 }
 
+                // Category Navigation Tabs (immediate access to Appearance, Top Bar, Dock, System)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: [
+                            { id: "appearance", label: "Appearance", icon: "preferences-desktop-theme" },
+                            { id: "bar", label: "Top Bar", icon: "view-top-bottom" },
+                            { id: "dock", label: "Dock", icon: "view-grid" },
+                            { id: "system", label: "System", icon: "preferences-system" }
+                        ]
+
+                        Rectangle {
+                            id: tabBtn
+                            required property var modelData
+                            readonly property bool isCurrent: settingsWin.activeSettingsTab === modelData.id
+                            Layout.fillWidth: true
+                            implicitHeight: 34
+                            radius: Theme.radiusSmall
+                            color: tabBtn.isCurrent
+                                ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                                : (tabMouse.pressed ? Theme.pressFill : (tabMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
+                            border.width: 1
+                            border.color: tabBtn.isCurrent ? Theme.alpha(Theme.primary, 0.65) : Theme.divider
+                            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
+
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                SvgIcon {
+                                    icon: tabBtn.modelData.icon
+                                    size: 14
+                                    color: tabBtn.isCurrent ? Theme.primary : Theme.foregroundMuted
+                                }
+
+                                Text {
+                                    text: tabBtn.modelData.label
+                                    color: tabBtn.isCurrent ? Theme.foreground : Theme.foregroundMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.weight: tabBtn.isCurrent ? Font.DemiBold : Font.Medium
+                                }
+                            }
+
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: settingsWin.activeSettingsTab = tabBtn.modelData.id
+                            }
+                        }
+                    }
+                }
+
                 // Scrollable Settings Sections
                 ScrollView {
                     id: settingsScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
+                    contentWidth: availableWidth
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     ColumnLayout {
                         width: Math.max(0, settingsScroll.availableWidth - 10)
                         spacing: 14
 
+                        // 0A. Bar & Dock Appearance Quick Controls (Size, Opacity & Offset)
+                        Surface {
+                            id: surfaceAppearanceCard
+                            visible: settingsWin.activeSettingsTab === "appearance"
+                            Layout.fillWidth: true
+                            implicitHeight: surfaceAppCol.implicitHeight + 22
+                            elevation: 0
+                            radius: Theme.radiusMedium
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
+
+                            ColumnLayout {
+                                id: surfaceAppCol
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 12
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            text: "Top Bar & Dock Size & Opacity"
+                                            color: Theme.foreground
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeMedium
+                                            font.bold: true
+                                        }
+
+                                        Text {
+                                            text: "Opacity modulates background glass material only — text, icons, and indicators stay crisp. Changes preview live and persist across restarts."
+                                            color: Theme.foregroundMuted
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeCaption
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                }
+
+                                // Top Bar Quick Customization
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: quickBarCol.implicitHeight + 20
+                                    radius: Theme.radiusSmall
+                                    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.28 : 0.45)
+                                    border.width: 1
+                                    border.color: Theme.divider
+
+                                    ColumnLayout {
+                                        id: quickBarCol
+                                        anchors.fill: parent
+                                        anchors.margins: 10
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                text: "Top Bar"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.fillWidth: true
+                                            }
+
+                                            IconButton {
+                                                text: "Reset Bar"
+                                                icon: "edit-undo"
+                                                iconSize: 12
+                                                size: 24
+                                                radius: Theme.radiusSmall
+                                                backgroundColor: Theme.subtleFill
+                                                iconColor: Theme.foreground
+                                                tooltip: "Reset Top Bar height, opacity, and edge offset to defaults"
+                                                onClicked: ConfigService.resetBarAppearance()
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Bar Height"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 24
+                                                maximumValue: 64
+                                                stepSize: 2
+                                                value: ConfigService.barHeight
+                                                onValueModified: val => ConfigService.setBarHeight(Math.round(val))
+                                            }
+
+                                            Text {
+                                                text: ConfigService.barHeight + " px"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Background Opacity"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0.20
+                                                maximumValue: 1.00
+                                                stepSize: 0.02
+                                                value: ConfigService.barOpacity
+                                                onValueModified: val => ConfigService.setBarOpacity(parseFloat(val.toFixed(2)))
+                                            }
+
+                                            Text {
+                                                text: Math.round(ConfigService.barOpacity * 100) + "%"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            visible: ConfigService.barFloating
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Floating Edge Offset"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0
+                                                maximumValue: 32
+                                                stepSize: 1
+                                                value: ConfigService.barEdgeOffset
+                                                onValueModified: val => ConfigService.setBarEdgeOffset(Math.round(val))
+                                            }
+
+                                            Text {
+                                                text: ConfigService.barEdgeOffset + " px"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Dock Quick Customization
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: quickDockCol.implicitHeight + 20
+                                    radius: Theme.radiusSmall
+                                    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.28 : 0.45)
+                                    border.width: 1
+                                    border.color: Theme.divider
+
+                                    ColumnLayout {
+                                        id: quickDockCol
+                                        anchors.fill: parent
+                                        anchors.margins: 10
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                text: "Dock"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.fillWidth: true
+                                            }
+
+                                            IconButton {
+                                                text: "Reset Dock"
+                                                icon: "edit-undo"
+                                                iconSize: 12
+                                                size: 24
+                                                radius: Theme.radiusSmall
+                                                backgroundColor: Theme.subtleFill
+                                                iconColor: Theme.foreground
+                                                tooltip: "Reset Dock icon size, opacity, and edge offset to defaults"
+                                                onClicked: ConfigService.resetDockAppearance()
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Icon Size"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 28
+                                                maximumValue: 72
+                                                stepSize: 2
+                                                value: ConfigService.dockIconSize
+                                                onValueModified: val => ConfigService.setDockIconSize(Math.round(val))
+                                            }
+
+                                            Text {
+                                                text: ConfigService.dockIconSize + " px"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Background Opacity"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0.20
+                                                maximumValue: 1.00
+                                                stepSize: 0.02
+                                                value: ConfigService.dockOpacity
+                                                onValueModified: val => ConfigService.setDockOpacity(parseFloat(val.toFixed(2)))
+                                            }
+
+                                            Text {
+                                                text: Math.round(ConfigService.dockOpacity * 100) + "%"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            visible: ConfigService.dockFloating
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Floating Edge Offset"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0
+                                                maximumValue: 32
+                                                stepSize: 1
+                                                value: ConfigService.dockEdgeOffset
+                                                onValueModified: val => ConfigService.setDockEdgeOffset(Math.round(val))
+                                            }
+
+                                            Text {
+                                                text: ConfigService.dockEdgeOffset + " px"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 0. Layout Presets
                         Surface {
                             id: presetCard
+                            visible: settingsWin.activeSettingsTab === "appearance"
                             Layout.fillWidth: true
                             implicitHeight: presetCol.implicitHeight + 20
                             elevation: 0
@@ -490,6 +889,7 @@ Variants {
 
                         // 1. Appearance Section
                         Surface {
+                            visible: settingsWin.activeSettingsTab === "appearance"
                             Layout.fillWidth: true
                             implicitHeight: themeCol.implicitHeight + 20
                             elevation: 0
@@ -591,6 +991,7 @@ Variants {
 
                         // 2. Bar Configuration
                         Surface {
+                            visible: settingsWin.activeSettingsTab === "bar"
                             Layout.fillWidth: true
                             implicitHeight: barCol.implicitHeight + 20
                             elevation: 0
@@ -746,8 +1147,9 @@ Variants {
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     Text {
-                                        text: "Bar Thickness (" + ConfigService.barHeight + " px)"
+                                        text: "Bar Thickness"
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -757,17 +1159,27 @@ Variants {
                                         preserveValueBinding: true
                                         implicitWidth: 180
                                         minimumValue: 24
-                                        maximumValue: 72
+                                        maximumValue: 64
                                         stepSize: 2
                                         value: ConfigService.barHeight
                                         onValueModified: val => ConfigService.setBarHeight(Math.round(val))
+                                    }
+                                    Text {
+                                        text: ConfigService.barHeight + " px"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamilyMono
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Font.DemiBold
+                                        Layout.preferredWidth: 46
+                                        horizontalAlignment: Text.AlignRight
                                     }
                                 }
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     Text {
-                                        text: "Bar Opacity (" + Math.round(ConfigService.barOpacity * 100) + "%)"
+                                        text: "Bar Opacity"
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -776,11 +1188,35 @@ Variants {
                                     Slider {
                                         preserveValueBinding: true
                                         implicitWidth: 180
-                                        minimumValue: 0.40
+                                        minimumValue: 0.20
                                         maximumValue: 1.00
                                         stepSize: 0.02
                                         value: ConfigService.barOpacity
                                         onValueModified: val => ConfigService.setBarOpacity(parseFloat(val.toFixed(2)))
+                                    }
+                                    Text {
+                                        text: Math.round(ConfigService.barOpacity * 100) + "%"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamilyMono
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Font.DemiBold
+                                        Layout.preferredWidth: 46
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Item { Layout.fillWidth: true }
+                                    IconButton {
+                                        text: "Reset Bar Appearance"
+                                        icon: "edit-undo"
+                                        iconSize: 12
+                                        size: 26
+                                        radius: Theme.radiusSmall
+                                        backgroundColor: Theme.subtleFill
+                                        iconColor: Theme.foreground
+                                        onClicked: ConfigService.resetBarAppearance()
                                     }
                                 }
 
@@ -859,6 +1295,7 @@ Variants {
                         // System Tray Visibility Management
                         Surface {
                             id: traySettingsCard
+                            visible: settingsWin.activeSettingsTab === "bar"
                             Layout.fillWidth: true
                             implicitHeight: traySettingsCol.implicitHeight + 20
                             elevation: 0
@@ -1024,6 +1461,7 @@ Variants {
 
                         // 3. Dock Configuration
                         Surface {
+                            visible: settingsWin.activeSettingsTab === "dock"
                             Layout.fillWidth: true
                             implicitHeight: dockCol.implicitHeight + 20
                             elevation: 0
@@ -1168,8 +1606,9 @@ Variants {
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     Text {
-                                        text: "Dock Icon Size (" + ConfigService.dockIconSize + " px)"
+                                        text: "Dock Icon Size"
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -1184,12 +1623,22 @@ Variants {
                                         value: ConfigService.dockIconSize
                                         onValueModified: val => ConfigService.setDockIconSize(Math.round(val))
                                     }
+                                    Text {
+                                        text: ConfigService.dockIconSize + " px"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamilyMono
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Font.DemiBold
+                                        Layout.preferredWidth: 46
+                                        horizontalAlignment: Text.AlignRight
+                                    }
                                 }
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     Text {
-                                        text: "Dock Opacity (" + Math.round(ConfigService.dockOpacity * 100) + "%)"
+                                        text: "Dock Opacity"
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -1198,11 +1647,35 @@ Variants {
                                     Slider {
                                         preserveValueBinding: true
                                         implicitWidth: 180
-                                        minimumValue: 0.40
+                                        minimumValue: 0.20
                                         maximumValue: 1.00
                                         stepSize: 0.02
                                         value: ConfigService.dockOpacity
                                         onValueModified: val => ConfigService.setDockOpacity(parseFloat(val.toFixed(2)))
+                                    }
+                                    Text {
+                                        text: Math.round(ConfigService.dockOpacity * 100) + "%"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamilyMono
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Font.DemiBold
+                                        Layout.preferredWidth: 46
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Item { Layout.fillWidth: true }
+                                    IconButton {
+                                        text: "Reset Dock Appearance"
+                                        icon: "edit-undo"
+                                        iconSize: 12
+                                        size: 26
+                                        radius: Theme.radiusSmall
+                                        backgroundColor: Theme.subtleFill
+                                        iconColor: Theme.foreground
+                                        onClicked: ConfigService.resetDockAppearance()
                                     }
                                 }
 
@@ -1553,6 +2026,7 @@ Variants {
                         // 3b. Dock Stacks (DOCK-011)
                         Surface {
                             id: stacksCard
+                            visible: settingsWin.activeSettingsTab === "dock"
                             Layout.fillWidth: true
                             implicitHeight: stacksCol.implicitHeight + 20
                             elevation: 0
@@ -1893,6 +2367,7 @@ Variants {
                         // 3c. Per-Monitor Dock Profiles (DOCK-012)
                         Surface {
                             id: profilesCard
+                            visible: settingsWin.activeSettingsTab === "dock"
                             Layout.fillWidth: true
                             implicitHeight: profilesCol.implicitHeight + 20
                             elevation: 0
@@ -2189,6 +2664,7 @@ Variants {
 
                         // 4. Notifications Opt-in Section
                         Surface {
+                            visible: settingsWin.activeSettingsTab === "system"
                             Layout.fillWidth: true
                             implicitHeight: notifCol.implicitHeight + 20
                             elevation: 0
@@ -2308,6 +2784,7 @@ Variants {
 
                         // 5. Compositor & Session Status
                         Surface {
+                            visible: settingsWin.activeSettingsTab === "system"
                             Layout.fillWidth: true
                             implicitHeight: kwinCol.implicitHeight + 20
                             elevation: 0

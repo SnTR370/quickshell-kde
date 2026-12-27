@@ -25,6 +25,9 @@ Singleton {
     readonly property string dockConfigFile: configDir + "/dock_config.json"
 
     // --- Bar Surface State ---
+    readonly property int defaultBarHeight: 32
+    readonly property real defaultBarOpacity: 0.68
+    readonly property int defaultBarEdgeOffset: 8
     property bool barEnabled: true
     property bool barFloating: true
     property string barEdge: "top"
@@ -46,6 +49,9 @@ Singleton {
     property bool controlCenterMigrated: false
 
     // --- Dock Surface State ---
+    readonly property int defaultDockIconSize: 44
+    readonly property real defaultDockOpacity: 0.70
+    readonly property int defaultDockEdgeOffset: 8
     property bool dockEnabled: true
     property bool dockFloating: true
     property string dockEdge: "bottom"
@@ -696,6 +702,20 @@ Singleton {
         saveBarConfig();
     }
 
+    function resetBarAppearance() {
+        const changed = root.barHeight !== root.defaultBarHeight
+            || Math.abs(root.barOpacity - root.defaultBarOpacity) > 0.001
+            || root.barEdgeOffset !== root.defaultBarEdgeOffset;
+        root._markBarModified("height");
+        root._markBarModified("opacity");
+        root._markBarModified("edgeOffset");
+        root.barHeight = root.defaultBarHeight;
+        root.barOpacity = root.defaultBarOpacity;
+        root.barEdgeOffset = root.defaultBarEdgeOffset;
+        saveBarConfig();
+        return changed;
+    }
+
     function setBarMonitors(m) {
         root._markBarModified("monitors");
         if (!m || m === "primary" || m === "default" || (Array.isArray(m) && m.length === 0)) {
@@ -950,7 +970,23 @@ Singleton {
     function setDockOpacity(op) {
         root._markDockModified("opacity");
         root.dockOpacity = Math.max(0.1, Math.min(1.0, op));
+        root._dockOpacityExplicit = true;
         saveDockConfig();
+    }
+
+    function resetDockAppearance() {
+        const changed = root.dockIconSize !== root.defaultDockIconSize
+            || Math.abs(root.dockOpacity - root.defaultDockOpacity) > 0.001
+            || root.dockEdgeOffset !== root.defaultDockEdgeOffset;
+        root._markDockModified("iconSize");
+        root._markDockModified("opacity");
+        root._markDockModified("edgeOffset");
+        root.dockIconSize = root.defaultDockIconSize;
+        root.dockOpacity = root.defaultDockOpacity;
+        root.dockEdgeOffset = root.defaultDockEdgeOffset;
+        root._dockOpacityExplicit = true;
+        saveDockConfig();
+        return changed;
     }
 
     function setDockAutoHide(autoHide) {
