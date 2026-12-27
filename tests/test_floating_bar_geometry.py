@@ -72,16 +72,16 @@ class TestFloatingBarGeometry(unittest.TestCase):
         self.assertEqual(a_no["windowThickness"], 30)
         self.assertEqual(a_no["margins"], {"top": 0, "bottom": 0, "left": 0, "right": 0})
 
-        # Floating + reserveSpace=true -> exact thickness + offset, Normal mode
+        # Floating + reserveSpace=true -> exact thickness + offset, Auto mode
         f_yes = run_bar_layout({"edge": "top", "thickness": 30, "floating": True, "offset": 8, "reserve": True})
         self.assertEqual(f_yes["exclusiveZone"], 38)
-        self.assertEqual(f_yes["exclusionMode"], "normal")
+        self.assertEqual(f_yes["exclusionMode"], "auto")
         self.assertEqual(f_yes["windowThickness"], 38)
 
-        # Attached + reserveSpace=true -> exact thickness only, Normal mode
+        # Attached + reserveSpace=true -> exact thickness only, Auto mode
         a_yes = run_bar_layout({"edge": "top", "thickness": 30, "floating": False, "offset": 8, "reserve": True})
         self.assertEqual(a_yes["exclusiveZone"], 30)
-        self.assertEqual(a_yes["exclusionMode"], "normal")
+        self.assertEqual(a_yes["exclusionMode"], "auto")
         self.assertEqual(a_yes["windowThickness"], 30)
 
         # Hidden bar -> Ignore mode regardless of reserveSpace
@@ -102,8 +102,10 @@ class TestFloatingBarGeometry(unittest.TestCase):
             self.assertEqual(res["exclusiveZone"], 44, edge)
 
     def test_03_explicit_exclusion_mode_across_panel_windows(self):
+        bar = read("modules/bar/Bar.qml")
+        self.assertIn("ExclusionMode.Auto", bar)
+        self.assertIn("ExclusionMode.Ignore", bar)
         for rel in (
-            "modules/bar/Bar.qml",
             "modules/dock/Dock.qml",
             "modules/launcher/LauncherWindow.qml",
             "modules/settings/SettingsWindow.qml",

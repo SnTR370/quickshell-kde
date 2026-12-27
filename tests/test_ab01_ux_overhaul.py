@@ -274,7 +274,7 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
         self.assertIn("function launchSelected()", launcher)
 
         bar = read("modules/bar/Bar.qml")
-        self.assertIn("barWindow.visible ? BarLayout.barExclusiveZone(", bar)
+        self.assertIn("BarLayout.barExclusiveZone(", bar)
         self.assertIn("(ConfigService.blurEnabled && barWindow.visible) ? barSurface : null", bar)
 
     def test_03_qmllint_all_overhauled_qml_files(self):
@@ -286,14 +286,18 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
             "services/core/PopupService.qml",
             "services/kwin/WindowService.qml",
             "components/Surface.qml",
+            "components/SvgIcon.qml",
             "components/AnchoredPopup.qml",
             "components/Tooltip.qml",
             "modules/bar/Bar.qml",
             "modules/bar/ClockModule.qml",
+            "modules/bar/CalendarPopup.qml",
             "modules/bar/AudioModule.qml",
             "modules/bar/BatteryModule.qml",
+            "modules/bar/BatteryPopup.qml",
             "modules/bar/BrightnessModule.qml",
             "modules/bar/NetworkModule.qml",
+            "modules/bar/NetworkPopup.qml",
             "modules/bar/MediaModule.qml",
             "modules/bar/WorkspacesModule.qml",
             "modules/bar/TrayModule.qml",
@@ -308,6 +312,10 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
             "modules/dock/WindowPreviewSurface.qml",
             "modules/dock/StackMenu.qml",
             "modules/controlcenter/ControlCenter.qml",
+            "modules/controlcenter/ControlCenterPopup.qml",
+            "modules/controlcenter/NetworkPanel.qml",
+            "modules/controlcenter/AudioDevicePanel.qml",
+            "modules/controlcenter/PowerPanel.qml",
             "modules/controlcenter/QuickTile.qml",
             "modules/controlcenter/VolumeControl.qml",
             "modules/controlcenter/BrightnessControl.qml",
@@ -334,17 +342,13 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
 class TestFinalPolishRegressions(unittest.TestCase):
     def test_01_topbar_exclusion_order_and_daily_driver_defaults(self):
         bar = read("modules/bar/Bar.qml")
-        self.assertIn("function _applyExclusionPolicy()", bar)
         self.assertIn("BarLayout.barExclusionMode(", bar)
-        # In the Ignore branch, exclusiveZone = 0 must strictly precede
-        # exclusionMode = ExclusionMode.Ignore because setting exclusiveZone
-        # resets exclusionMode back to Normal.
-        fn_start = bar.index("function _applyExclusionPolicy()")
-        fn_end = bar.index("Component.onCompleted:", fn_start)
-        fn_body = bar[fn_start:fn_end]
-        zero_idx = fn_body.index("barWindow.exclusiveZone = 0;")
-        ignore_idx = fn_body.index("barWindow.exclusionMode = ExclusionMode.Ignore;")
-        self.assertLess(zero_idx, ignore_idx)
+        # Declarative ExclusionMode.Auto vs ExclusionMode.Ignore without any
+        # static exclusiveZone: 0 race ensures KWin receives the exact strut on
+        # initial map and switches cleanly to physical-edge Ignore in Overlay.
+        self.assertIn("ExclusionMode.Auto", bar)
+        self.assertIn("ExclusionMode.Ignore", bar)
+        self.assertNotIn("exclusiveZone: 0", bar)
 
         bar_cfg = json.loads(read("config/bar_config.json"))
         self.assertTrue(bar_cfg["reserveSpace"])
