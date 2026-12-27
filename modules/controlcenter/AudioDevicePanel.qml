@@ -9,6 +9,7 @@ ColumnLayout {
 
     property var parentWindow: null
     property real maxDeviceListHeight: 150
+    property bool useInternalScroll: true
     spacing: 10
 
     // Output Volume & Mute
@@ -106,9 +107,14 @@ ColumnLayout {
                 id: outDevScroll
                 visible: AudioService.outputDevices.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(outDevCol.implicitHeight, root.maxDeviceListHeight)
+                Layout.preferredHeight: root.useInternalScroll
+                    ? Math.min(outDevCol.implicitHeight, root.maxDeviceListHeight)
+                    : outDevCol.implicitHeight
                 clip: true
+                contentWidth: availableWidth
+                wheelEnabled: root.useInternalScroll
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: root.useInternalScroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
                 ColumnLayout {
                     id: outDevCol
@@ -271,9 +277,14 @@ ColumnLayout {
                 id: inDevScroll
                 visible: AudioService.inputDevices.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(inDevCol.implicitHeight, root.maxDeviceListHeight)
+                Layout.preferredHeight: root.useInternalScroll
+                    ? Math.min(inDevCol.implicitHeight, root.maxDeviceListHeight)
+                    : inDevCol.implicitHeight
                 clip: true
+                contentWidth: availableWidth
+                wheelEnabled: root.useInternalScroll
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: root.useInternalScroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
                 ColumnLayout {
                     id: inDevCol

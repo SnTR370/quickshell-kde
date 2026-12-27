@@ -11,6 +11,7 @@ ColumnLayout {
 
     property bool active: true
     property real maxListHeight: 240
+    property bool useInternalScroll: true
     signal openSettingsRequested()
 
     property string authTargetSsid: ""
@@ -403,9 +404,14 @@ ColumnLayout {
         id: wifiScroll
         visible: NetworkService.available && NetworkService.hasWifiDevice && NetworkService.wifiEnabled && NetworkService.wifiHardwareEnabled
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(Math.max(44, wifiListCol.implicitHeight), root.maxListHeight)
+        Layout.preferredHeight: root.useInternalScroll
+            ? Math.min(Math.max(44, wifiListCol.implicitHeight), root.maxListHeight)
+            : Math.max(44, wifiListCol.implicitHeight)
         clip: true
+        contentWidth: availableWidth
+        wheelEnabled: root.useInternalScroll
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: root.useInternalScroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
         ColumnLayout {
             id: wifiListCol

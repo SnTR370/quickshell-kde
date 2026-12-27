@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 import "."
 
 Surface {
@@ -51,11 +52,19 @@ Surface {
     }
 
     implicitWidth: 386
-    readonly property real activeBodyHeight: root.activePage === "overview"
-        ? mainCol.implicitHeight
-        : detailCol.implicitHeight
-    readonly property real naturalHeight: headerRow.implicitHeight + activeBodyHeight + 44
-    implicitHeight: maxHeight > 0 ? Math.min(naturalHeight, maxHeight) : naturalHeight
+    // Keep popup height strictly page-independent (anchored to overview natural
+    // height) so switching between Overview and Network/Audio/Display/Power
+    // never resizes the mapped Wayland xdg_popup surface.
+    readonly property real naturalHeight: ControlCenterPolicy.stablePopupHeight(
+        mainCol.implicitHeight, headerRow.implicitHeight, 0, 420)
+    implicitHeight: ControlCenterPolicy.stablePopupHeight(
+        mainCol.implicitHeight, headerRow.implicitHeight, root.maxHeight, 420)
+
+    onActivePageChanged: {
+        if (contentScroll.ScrollBar.vertical) {
+            contentScroll.ScrollBar.vertical.position = 0;
+        }
+    }
     elevation: embeddedInPopup ? 0 : 2
     radius: embeddedInPopup ? 0 : Theme.radiusLarge
     color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.background, Theme.popupOpacity)
@@ -177,16 +186,28 @@ Surface {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             Item {
+                id: pageViewport
+                readonly property real activeContentHeight: {
+                    if (root.activePage === "network") return networkPage.implicitHeight;
+                    if (root.activePage === "audio") return audioPage.implicitHeight;
+                    if (root.activePage === "display") return displayPage.implicitHeight;
+                    if (root.activePage === "power") return powerPage.implicitHeight;
+                    return mainCol.implicitHeight;
+                }
                 width: Math.max(0, contentScroll.availableWidth)
-                implicitHeight: root.activePage === "overview" ? mainCol.implicitHeight : detailCol.implicitHeight
+                height: ControlCenterPolicy.viewportContentHeight(contentScroll.availableHeight, activeContentHeight)
+                implicitHeight: activeContentHeight
 
                 // Overview Page
                 ColumnLayout {
                     id: mainCol
                     visible: root.activePage === "overview"
+                    x: 0
+                    y: 0
                     width: parent.width
                     spacing: 12
 
@@ -294,72 +315,79 @@ Surface {
                     }
                 }
 
-                // Inline Contextual Detail Pages
+                // Inline Contextual Detail Pages (independent siblings so
+                // inactive pages never contribute spacing or layout distortion
+                // and all scrolling is owned by the single outer ScrollView).
+                NetworkPanel {
+                    id: networkPage
+                    visible: root.activePage === "network"
+                    active: root.visible && root.activePage === "network"
+                    useInternalScroll: false
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    onOpenSettingsRequested: root.closeRequested()
+                }
+
+                AudioDevicePanel {
+                    id: audioPage
+                    visible: root.activePage === "audio"
+                    useInternalScroll: false
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    parentWindow: root.parentWindow
+                }
+
                 ColumnLayout {
-                    id: detailCol
-                    visible: root.activePage !== "overview"
+                    id: displayPage
+                    visible: root.activePage === "display"
+                    x: 0
+                    y: 0
                     width: parent.width
                     spacing: 10
 
-                    NetworkPanel {
-                        visible: root.activePage === "network"
-                        active: root.visible && root.activePage === "network"
+                    BrightnessControl {
                         Layout.fillWidth: true
-                        maxListHeight: 280
-                        onOpenSettingsRequested: root.closeRequested()
-                    }
-
-                    AudioDevicePanel {
-                        visible: root.activePage === "audio"
-                        Layout.fillWidth: true
+                        showWhenUnsupported: true
                         parentWindow: root.parentWindow
-                        maxDeviceListHeight: 160
+                        onActionTriggered: root.closeRequested()
                     }
 
-                    ColumnLayout {
-                        visible: root.activePage === "display"
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 8
 
-                        BrightnessControl {
-                            Layout.fillWidth: true
-                            showWhenUnsupported: true
-                            parentWindow: root.parentWindow
-                            onActionTriggered: root.closeRequested()
+                        IconButton {
+                            text: "Refresh Displays"
+                            icon: "view-refresh"
+                            size: 30
+                            radius: Theme.radiusSmall
+                            backgroundColor: Theme.subtleFill
+                            iconColor: Theme.foreground
+                            onClicked: BrightnessService.refresh()
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
+                        Item { Layout.fillWidth: true }
 
-                            IconButton {
-                                text: "Refresh Displays"
-                                icon: "view-refresh"
-                                size: 30
-                                radius: Theme.radiusSmall
-                                backgroundColor: Theme.subtleFill
-                                iconColor: Theme.foreground
-                                onClicked: BrightnessService.refresh()
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            IconButton {
-                                text: "Display Settings"
-                                icon: "preferences-desktop-display"
-                                size: 30
-                                radius: Theme.radiusSmall
-                                backgroundColor: Theme.subtleFill
-                                iconColor: Theme.foreground
-                                onClicked: root.openAdvancedForPage()
-                            }
+                        IconButton {
+                            text: "Display Settings"
+                            icon: "preferences-desktop-display"
+                            size: 30
+                            radius: Theme.radiusSmall
+                            backgroundColor: Theme.subtleFill
+                            iconColor: Theme.foreground
+                            onClicked: root.openAdvancedForPage()
                         }
                     }
+                }
 
-                    PowerPanel {
-                        visible: root.activePage === "power"
-                        Layout.fillWidth: true
-                    }
+                PowerPanel {
+                    id: powerPage
+                    visible: root.activePage === "power"
+                    x: 0
+                    y: 0
+                    width: parent.width
                 }
             }
         }
