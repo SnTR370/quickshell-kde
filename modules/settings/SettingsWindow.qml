@@ -886,7 +886,7 @@ Variants {
                                     list.push({
                                         key: key,
                                         label: it.tooltipTitle || it.title || key,
-                                        icon: (it.icon && String(it.icon).length > 0) ? String(it.icon) : (it.iconName || "application-x-executable"),
+                                        icon: (it.icon && String(it.icon).length > 0) ? String(it.icon) : "application-x-executable",
                                         connected: true,
                                         statusText: stLabel
                                     });

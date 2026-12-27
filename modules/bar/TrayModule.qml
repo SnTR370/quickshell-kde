@@ -101,7 +101,8 @@ Surface {
 
                     SvgIcon {
                         anchors.centerIn: parent
-                        icon: (trayDelegate.modelData && trayDelegate.modelData.icon && String(trayDelegate.modelData.icon).length > 0) ? String(trayDelegate.modelData.icon) : ((trayDelegate.modelData && trayDelegate.modelData.iconName) || "application-x-executable")
+                        icon: (trayDelegate.modelData && trayDelegate.modelData.icon && String(trayDelegate.modelData.icon).length > 0) ? String(trayDelegate.modelData.icon) : "application-x-executable"
+                        fallbackIcon: "application-x-executable"
                         size: BarStyle.trayIconSize
                     }
 
@@ -210,7 +211,8 @@ Surface {
 
                         SvgIcon {
                             anchors.centerIn: parent
-                            icon: (overflowDelegate.modelData && overflowDelegate.modelData.icon && String(overflowDelegate.modelData.icon).length > 0) ? String(overflowDelegate.modelData.icon) : ((overflowDelegate.modelData && overflowDelegate.modelData.iconName) || "application-x-executable")
+                            icon: (overflowDelegate.modelData && overflowDelegate.modelData.icon && String(overflowDelegate.modelData.icon).length > 0) ? String(overflowDelegate.modelData.icon) : "application-x-executable"
+                            fallbackIcon: "application-x-executable"
                             size: 20
                         }
 

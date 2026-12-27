@@ -18,6 +18,7 @@ AnchoredPopup {
     property string filterScreenName: ""
     readonly property var appWindows: WindowService.getFilteredWindowsForApp(root.appId, ConfigService.dockWindowFilter, root.filterScreenName)
     readonly property bool isPointerInside: root.anchorHovered || popupHoverHandler.hovered
+    property int _hoverTimerGeneration: 0
 
     function _syncHoverDismiss() {
         if (LivePreviewPolicy.shouldArmHoverDismiss({
@@ -29,9 +30,12 @@ AnchoredPopup {
             // Do not reset an already-running countdown so rapid spurious
             // property notifications never extend the finite grace period.
             if (!hoverCloseTimer.running) {
+                root._hoverTimerGeneration += 1;
+                hoverCloseTimer.armedGeneration = root._hoverTimerGeneration;
                 hoverCloseTimer.restart();
             }
         } else {
+            root._hoverTimerGeneration += 1;
             hoverCloseTimer.stop();
         }
     }
@@ -326,6 +330,8 @@ AnchoredPopup {
         root._syncHoverDismiss();
     }
     onAppIdChanged: {
+        root._hoverTimerGeneration += 1;
+        hoverCloseTimer.stop();
         root.syncWindowListModel();
         root.schedulePreviewActivation();
         root._syncHoverDismiss();
@@ -371,9 +377,11 @@ AnchoredPopup {
     // and closes cleanly once the pointer leaves both surfaces.
     Timer {
         id: hoverCloseTimer
+        property int armedGeneration: 0
         interval: 260
         repeat: false
         onTriggered: {
+            if (hoverCloseTimer.armedGeneration !== root._hoverTimerGeneration) return;
             if (root.hoverMode && root.visible && !root.isPointerInside) {
                 root.close();
             }
