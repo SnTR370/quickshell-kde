@@ -52,18 +52,18 @@ class TestMilestone3A(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"qmllint failed: {res.stderr}")
 
     def test_02_surface_model_defaults_and_zero_struts(self):
-        """Verify default configuration does not reserve struts (reserveSpace: false -> exclusiveZone: 0)."""
+        """Verify daily-driver surface defaults (Bar reserves exact work area; Dock stays zero-strut)."""
         with open(os.path.join(REPO_DIR, "config/bar_config.json")) as f:
             bar_conf = json.load(f)
         with open(os.path.join(REPO_DIR, "config/dock_config.json")) as f:
             dock_conf = json.load(f)
 
-        # Bar surface properties
+        # Bar surface properties (floating daily-driver bar reserves its exact footprint)
         self.assertTrue(bar_conf.get("enabled", False), "Bar must be enabled by default")
         self.assertTrue(bar_conf.get("floating", False), "Bar must be floating by default")
         self.assertEqual(bar_conf.get("edge"), "top")
         self.assertEqual(bar_conf.get("edgeOffset"), 8)
-        self.assertFalse(bar_conf.get("reserveSpace", True), "Bar reserveSpace must be false by default to preserve maximized window area")
+        self.assertTrue(bar_conf.get("reserveSpace", False), "Bar reserveSpace must be true by default so maximized windows do not slide behind the topbar")
 
         # Dock surface properties
         self.assertTrue(dock_conf.get("enabled", False), "Dock must be enabled by default")

@@ -188,7 +188,7 @@ console.log(JSON.stringify(plan));
         self.assertIn("property bool hoverPreviewOpen: false", item)
         self.assertIn("id: hoverPreviewLoader", item)
         self.assertIn("hoverMode: true", item)
-        self.assertIn("anchorHovered: dockItemMouse.containsMouse", item)
+        self.assertIn("anchorHovered: root.isItemHovered", item)
 
         tray = read("modules/bar/TrayModule.qml")
         self.assertIn("PopupService.closeActivePopup()", tray)
@@ -289,6 +289,13 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
             "components/AnchoredPopup.qml",
             "components/Tooltip.qml",
             "modules/bar/Bar.qml",
+            "modules/bar/ClockModule.qml",
+            "modules/bar/AudioModule.qml",
+            "modules/bar/BatteryModule.qml",
+            "modules/bar/BrightnessModule.qml",
+            "modules/bar/NetworkModule.qml",
+            "modules/bar/MediaModule.qml",
+            "modules/bar/WorkspacesModule.qml",
             "modules/bar/TrayModule.qml",
             "modules/bar/AudioPopup.qml",
             "modules/bar/BrightnessPopup.qml",
@@ -322,6 +329,126 @@ console.log(JSON.stringify(M.parseThemeJson(raw, {json.dumps(tid)})));
             timeout=60,
         )
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+
+class TestFinalPolishRegressions(unittest.TestCase):
+    def test_01_topbar_exclusion_order_and_daily_driver_defaults(self):
+        bar = read("modules/bar/Bar.qml")
+        self.assertIn("function _applyExclusionPolicy()", bar)
+        self.assertIn("BarLayout.barExclusionMode(", bar)
+        # In the Ignore branch, exclusiveZone = 0 must strictly precede
+        # exclusionMode = ExclusionMode.Ignore because setting exclusiveZone
+        # resets exclusionMode back to Normal.
+        fn_start = bar.index("function _applyExclusionPolicy()")
+        fn_end = bar.index("Component.onCompleted:", fn_start)
+        fn_body = bar[fn_start:fn_end]
+        zero_idx = fn_body.index("barWindow.exclusiveZone = 0;")
+        ignore_idx = fn_body.index("barWindow.exclusionMode = ExclusionMode.Ignore;")
+        self.assertLess(zero_idx, ignore_idx)
+
+        bar_cfg = json.loads(read("config/bar_config.json"))
+        self.assertTrue(bar_cfg["reserveSpace"])
+        self.assertEqual(bar_cfg["height"], 32)
+
+        presets = run_node_module(
+            "services/config/LayoutPresets.js",
+            """
+console.log(JSON.stringify({
+    everyday: M.getPreset("everyday").bar.reserveSpace,
+    classic: M.getPreset("classic").bar.reserveSpace,
+    minimal: M.getPreset("minimal").bar.reserveSpace,
+}));
+""",
+        )
+        self.assertTrue(presets["everyday"])
+        self.assertTrue(presets["classic"])
+        self.assertFalse(presets["minimal"])
+
+        settings = read("modules/settings/SettingsWindow.qml")
+        self.assertIn("Work Area Policy", settings)
+        self.assertIn("can cover underlying window titlebars", settings)
+
+    def test_02_sticky_live_preview_lifecycle_and_policy(self):
+        out = run_node_module(
+            "modules/dock/LivePreviewPolicy.js",
+            """
+console.log(JSON.stringify({
+    outsideBoth: M.shouldArmHoverDismiss({ hoverMode: true, visible: true, anchorHovered: false, popupHovered: false }),
+    onAnchor: M.shouldArmHoverDismiss({ hoverMode: true, visible: true, anchorHovered: true, popupHovered: false }),
+    onPopup: M.shouldArmHoverDismiss({ hoverMode: true, visible: true, anchorHovered: false, popupHovered: true }),
+    onBoth: M.shouldArmHoverDismiss({ hoverMode: true, visible: true, anchorHovered: true, popupHovered: true }),
+    clickMode: M.shouldArmHoverDismiss({ hoverMode: false, visible: true, anchorHovered: false, popupHovered: false }),
+    hidden: M.shouldArmHoverDismiss({ hoverMode: true, visible: false, anchorHovered: false, popupHovered: false }),
+}));
+""",
+        )
+        self.assertTrue(out["outsideBoth"])
+        self.assertFalse(out["onAnchor"])
+        self.assertFalse(out["onPopup"])
+        self.assertFalse(out["onBoth"])
+        self.assertFalse(out["clickMode"])
+        self.assertFalse(out["hidden"])
+
+        chooser = read("modules/dock/WindowChooserPopup.qml")
+        self.assertIn("LivePreviewPolicy.shouldArmHoverDismiss(", chooser)
+        self.assertIn("if (!hoverCloseTimer.running)", chooser)
+        self.assertIn("onIsPointerInsideChanged: root._syncHoverDismiss()", chooser)
+
+        # teardownPreviewStreams must never stop hoverCloseTimer (which would
+        # abort an in-flight hover dismissal when live previews finish probing).
+        td_start = chooser.index("function teardownPreviewStreams()")
+        td_end = chooser.index("function schedulePreviewActivation()", td_start)
+        self.assertNotIn("hoverCloseTimer.stop()", chooser[td_start:td_end])
+
+        # Component.onCompleted must call _syncHoverDismiss() so a preview
+        # opened right as the pointer leaves the icon still closes cleanly.
+        comp_start = chooser.index("Component.onCompleted:")
+        comp_end = chooser.index("Component.onDestruction:", comp_start)
+        self.assertIn("root._syncHoverDismiss()", chooser[comp_start:comp_end])
+
+        dock = read("modules/dock/Dock.qml")
+        self.assertIn("readonly property bool isSurfaceHovered: dockHoverHandler.hovered", dock)
+        self.assertIn("if (!dockWindow.isRevealed)", dock)
+        self.assertIn("Component.onDestruction:", dock)
+
+        item = read("modules/dock/DockItem.qml")
+        self.assertIn("id: itemHoverHandler", item)
+        self.assertIn("readonly property bool isItemHovered:", item)
+        self.assertIn("item._syncHoverDismiss()", item)
+        destr_start = item.index("Component.onDestruction:")
+        destr_end = item.index("implicitWidth:", destr_start)
+        self.assertIn("root.hoverPreviewOpen = false;", item[destr_start:destr_end])
+
+    def test_03_glass_surface_layering_and_component_polish(self):
+        surface = read("components/Surface.qml")
+        # Decorative glass layers must stay strictly behind foreground content
+        # (never z: 99 / z: 100) and only render on elevated floating surfaces.
+        self.assertNotIn("z: 99", surface)
+        self.assertNotIn("z: 100", surface)
+        self.assertIn("root.elevation >= 2", surface)
+        self.assertNotIn("glassSheenBottom", surface)
+
+        for mod in (
+            "ClockModule.qml",
+            "AudioModule.qml",
+            "BatteryModule.qml",
+            "BrightnessModule.qml",
+            "NetworkModule.qml",
+            "MediaModule.qml",
+            "WorkspacesModule.qml",
+            "TrayModule.qml",
+        ):
+            self.assertIn("elevation: 0", read(f"modules/bar/{mod}"), mod)
+
+        launcher = read("modules/launcher/LauncherWindow.qml")
+        self.assertIn("id: catScroll", launcher)
+        self.assertIn("catScroll.availableWidth", launcher)
+        self.assertNotIn("parent.availableWidth", launcher)
+        self.assertIn("Layout.minimumWidth: 0", launcher)
+
+        settings = read("modules/settings/SettingsWindow.qml")
+        self.assertIn("id: settingsScroll", settings)
+        self.assertIn("settingsScroll.availableWidth", settings)
 
 
 if __name__ == "__main__":

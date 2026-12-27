@@ -41,6 +41,7 @@ def run_bar_layout(payload):
         "console.log(JSON.stringify({\n"
         "  windowThickness: ctx.barWindowThickness(input.thickness, input.floating, input.offset),\n"
         "  exclusiveZone: ctx.barExclusiveZone(input.thickness, input.floating, input.offset, input.reserve),\n"
+        "  exclusionMode: ctx.barExclusionMode(input.visible !== false, input.reserve),\n"
         "  margins: ctx.barSurfaceMargins(input.edge, input.floating, input.offset),\n"
         "}));\n"
     )
@@ -57,27 +58,35 @@ def run_bar_layout(payload):
 
 class TestFloatingBarGeometry(unittest.TestCase):
     def test_01_reservation_independent_from_floating_mode(self):
-        # Floating + reserveSpace=false -> zero strut, overlay only
+        # Floating + reserveSpace=false -> zero strut, physical-edge overlay
         f_no = run_bar_layout({"edge": "top", "thickness": 30, "floating": True, "offset": 8, "reserve": False})
         self.assertEqual(f_no["exclusiveZone"], 0)
+        self.assertEqual(f_no["exclusionMode"], "ignore")
         self.assertEqual(f_no["windowThickness"], 38)
         self.assertEqual(f_no["margins"], {"top": 8, "bottom": 0, "left": 8, "right": 8})
 
-        # Attached + reserveSpace=false -> zero strut
+        # Attached + reserveSpace=false -> zero strut, physical-edge overlay
         a_no = run_bar_layout({"edge": "top", "thickness": 30, "floating": False, "offset": 8, "reserve": False})
         self.assertEqual(a_no["exclusiveZone"], 0)
+        self.assertEqual(a_no["exclusionMode"], "ignore")
         self.assertEqual(a_no["windowThickness"], 30)
         self.assertEqual(a_no["margins"], {"top": 0, "bottom": 0, "left": 0, "right": 0})
 
-        # Floating + reserveSpace=true -> exact thickness + offset, no double-count
+        # Floating + reserveSpace=true -> exact thickness + offset, Normal mode
         f_yes = run_bar_layout({"edge": "top", "thickness": 30, "floating": True, "offset": 8, "reserve": True})
         self.assertEqual(f_yes["exclusiveZone"], 38)
+        self.assertEqual(f_yes["exclusionMode"], "normal")
         self.assertEqual(f_yes["windowThickness"], 38)
 
-        # Attached + reserveSpace=true -> exact thickness only
+        # Attached + reserveSpace=true -> exact thickness only, Normal mode
         a_yes = run_bar_layout({"edge": "top", "thickness": 30, "floating": False, "offset": 8, "reserve": True})
         self.assertEqual(a_yes["exclusiveZone"], 30)
+        self.assertEqual(a_yes["exclusionMode"], "normal")
         self.assertEqual(a_yes["windowThickness"], 30)
+
+        # Hidden bar -> Ignore mode regardless of reserveSpace
+        hidden = run_bar_layout({"edge": "top", "thickness": 30, "floating": True, "offset": 8, "reserve": True, "visible": False})
+        self.assertEqual(hidden["exclusionMode"], "ignore")
 
     def test_02_all_four_edges_inset_margins(self):
         expected = {
