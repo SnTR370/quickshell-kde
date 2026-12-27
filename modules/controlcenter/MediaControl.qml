@@ -11,7 +11,7 @@ Surface {
     implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + 24) : 0
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.44 : 0.68)
     border.color: Theme.glassBorder
 
     ColumnLayout {
@@ -54,9 +54,9 @@ Surface {
 
             // Album Art Thumbnail
             Rectangle {
-                Layout.preferredWidth: 50
-                Layout.preferredHeight: 50
-                radius: Theme.radiusSmall
+                Layout.preferredWidth: 52
+                Layout.preferredHeight: 52
+                radius: Theme.radiusMedium
                 color: Theme.surfaceVariant
                 border.width: 1
                 border.color: Theme.glassBorder

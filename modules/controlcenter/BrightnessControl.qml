@@ -16,7 +16,7 @@ Surface {
     implicitHeight: mainLayout.implicitHeight + 24
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)
     border.color: Theme.glassBorder
 
     ColumnLayout {

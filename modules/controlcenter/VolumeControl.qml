@@ -13,7 +13,7 @@ Surface {
     implicitHeight: mainLayout.implicitHeight + 24
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, 0.68)
+    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)
     border.color: Theme.glassBorder
 
     ColumnLayout {
@@ -71,8 +71,8 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
-                radius: Theme.radiusSmall
-                backgroundColor: AudioService.muted ? Theme.alpha(Theme.error, 0.14) : Theme.subtleFill
+                radius: 14
+                backgroundColor: AudioService.muted ? Theme.alpha(Theme.error, 0.16) : Theme.subtleFill
                 icon: AudioService.muted ? "audio-volume-muted" : (AudioService.volume > 0.5 ? "audio-volume-high" : (AudioService.volume > 0 ? "audio-volume-low" : "audio-volume-muted"))
                 iconSize: 15
                 iconColor: AudioService.muted ? Theme.error : Theme.primary
@@ -120,8 +120,8 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
-                radius: Theme.radiusSmall
-                backgroundColor: AudioService.inputMuted ? Theme.alpha(Theme.error, 0.14) : Theme.subtleFill
+                radius: 14
+                backgroundColor: AudioService.inputMuted ? Theme.alpha(Theme.error, 0.16) : Theme.subtleFill
                 icon: AudioService.inputMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 iconSize: 15
                 iconColor: AudioService.inputMuted ? Theme.error : Theme.accent

@@ -38,15 +38,50 @@ Variants {
 
         BackgroundEffect.blurRegion: Region {
             item: (ConfigService.blurEnabled && launcherWin.visible) ? mainContainer : null
+            radius: mainContainer.radius
         }
 
         property string selectedCategory: "all"
         property var searchResults: ApplicationService.search(searchInput.text, selectedCategory)
+        property int selectedIndex: 0
+
+        onSearchResultsChanged: {
+            if (!launcherWin.searchResults || launcherWin.searchResults.length === 0) {
+                launcherWin.selectedIndex = 0;
+            } else if (launcherWin.selectedIndex >= launcherWin.searchResults.length) {
+                launcherWin.selectedIndex = 0;
+            }
+        }
+        onSelectedCategoryChanged: {
+            launcherWin.selectedIndex = 0;
+        }
+        onVisibleChanged: {
+            if (launcherWin.visible) {
+                launcherWin.selectedIndex = 0;
+                searchInput.forceActiveFocus();
+            }
+        }
+
+        function moveSelection(delta) {
+            const count = launcherWin.searchResults ? launcherWin.searchResults.length : 0;
+            if (count <= 0) return;
+            launcherWin.selectedIndex = Math.max(0, Math.min(count - 1, launcherWin.selectedIndex + delta));
+            appGrid.positionViewAtIndex(launcherWin.selectedIndex, GridView.Contain);
+        }
+
+        function launchSelected() {
+            const list = launcherWin.searchResults || [];
+            if (list.length === 0) return;
+            const idx = Math.max(0, Math.min(list.length - 1, launcherWin.selectedIndex));
+            ApplicationService.launch(list[idx]);
+            launcherWin.closeLauncher();
+        }
 
         function closeLauncher() {
             ConfigService.launcherVisible = false;
             ConfigService.launcherScreenName = "";
             searchInput.text = "";
+            launcherWin.selectedIndex = 0;
         }
 
         function dispatchSessionAction(action) {
@@ -55,22 +90,33 @@ Variants {
             return SessionService.dispatch(action, root.dryRun);
         }
 
-        // Backdrop click to close
-        MouseArea {
+        // Subtle translucent backdrop scrim — click outside to dismiss
+        Rectangle {
             anchors.fill: parent
-            onClicked: launcherWin.closeLauncher()
+            color: Theme.glassBackdrop
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: launcherWin.closeLauncher()
+            }
         }
 
-        // Centered Card Container
+        // Centered Glass Card Container
         Surface {
             id: mainContainer
             anchors.centerIn: parent
-            width: Math.min(760, parent.width - 40)
-            height: Math.min(540, parent.height - 60)
+            width: Math.min(780, parent.width - 48)
+            height: Math.min(560, parent.height - 72)
+            elevation: 2
             radius: Theme.radiusLarge
             color: Theme.alpha(Theme.background, Theme.popupOpacity)
-            border.color: Theme.primary
+            border.color: Theme.glassBorder
             border.width: 1
+            Keys.onEscapePressed: launcherWin.closeLauncher()
+            opacity: (Theme.reducedMotion || launcherWin.visible) ? 1.0 : 0.0
+            scale: (Theme.reducedMotion || launcherWin.visible) ? 1.0 : 0.97
+            Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
+            Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
 
             // Prevent backdrop click inside the card
             MouseArea {
@@ -88,53 +134,80 @@ Variants {
                     Layout.fillWidth: true
                     spacing: 10
 
-                    Surface {
+                    Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 44
                         radius: Theme.radiusMedium
-                        color: Theme.surfaceVariant
+                        color: Theme.subtleFill
+                        border.width: 1
+                        border.color: searchInput.activeFocus ? Theme.alpha(Theme.primary, 0.72) : Theme.glassBorder
+                        Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 8
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 10
+                            spacing: 10
 
                             SvgIcon {
                                 icon: "search"
-                                size: 20
-                                color: Theme.primary
+                                size: 18
+                                color: searchInput.activeFocus ? Theme.primary : Theme.foregroundMuted
                             }
 
                             TextInput {
                                 id: searchInput
                                 Layout.fillWidth: true
                                 color: Theme.foreground
+                                selectionColor: Theme.alpha(Theme.primary, 0.35)
+                                selectedTextColor: Theme.foreground
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSizeLarge
+                                font.pixelSize: Theme.fontSizeMedium + 2
                                 selectByMouse: true
                                 focus: launcherWin.visible
+                                onTextChanged: launcherWin.selectedIndex = 0
 
                                 Text {
-                                    text: "Type to search applications..."
+                                    text: "Search applications..."
                                     color: Theme.foregroundMuted
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSizeLarge
-                                    visible: !searchInput.text && !searchInput.activeFocus
+                                    font.pixelSize: Theme.fontSizeMedium + 2
+                                    visible: searchInput.text.length === 0
                                 }
 
                                 Keys.onEscapePressed: launcherWin.closeLauncher()
-                                Keys.onReturnPressed: {
-                                    if (launcherWin.searchResults.length > 0) {
-                                        ApplicationService.launch(launcherWin.searchResults[0]);
-                                        launcherWin.closeLauncher();
+                                Keys.onReturnPressed: launcherWin.launchSelected()
+                                Keys.onEnterPressed: launcherWin.launchSelected()
+                                Keys.onRightPressed: event => {
+                                    if (searchInput.cursorPosition >= searchInput.text.length) {
+                                        launcherWin.moveSelection(1);
+                                        event.accepted = true;
                                     }
+                                }
+                                Keys.onLeftPressed: event => {
+                                    if (searchInput.cursorPosition === 0) {
+                                        launcherWin.moveSelection(-1);
+                                        event.accepted = true;
+                                    }
+                                }
+                                Keys.onDownPressed: event => {
+                                    const cols = Math.max(1, Math.floor(appGrid.width / appGrid.cellWidth));
+                                    launcherWin.moveSelection(cols);
+                                    event.accepted = true;
+                                }
+                                Keys.onUpPressed: event => {
+                                    const cols = Math.max(1, Math.floor(appGrid.width / appGrid.cellWidth));
+                                    launcherWin.moveSelection(-cols);
+                                    event.accepted = true;
                                 }
                             }
 
                             IconButton {
                                 size: 28
+                                radius: 14
+                                backgroundColor: Theme.subtleFill
                                 icon: "edit-clear"
+                                iconSize: 14
                                 visible: searchInput.text.length > 0
                                 onClicked: searchInput.text = ""
                             }
@@ -142,35 +215,41 @@ Variants {
                     }
 
                     IconButton {
-                        size: 40
+                        size: 36
+                        radius: 18
+                        backgroundColor: Theme.subtleFill
                         icon: "window-close"
-                        iconColor: Theme.error
+                        iconSize: 15
+                        iconColor: Theme.foregroundMuted
                         tooltip: "Close (Esc)"
                         onClicked: launcherWin.closeLauncher()
                     }
                 }
 
-                // Main Content (Category Sidebar + App Grid)
+                // Main Content (Airy Category Sidebar + Divider + App Grid)
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 12
 
                     // Category Sidebar
-                    Surface {
-                        Layout.preferredWidth: 160
+                    Rectangle {
+                        Layout.preferredWidth: 156
                         Layout.fillHeight: true
                         radius: Theme.radiusMedium
-                        color: Theme.alpha(Theme.surface, 0.6)
+                        color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.34 : 0.56)
+                        border.width: 1
+                        border.color: Theme.glassBorder
 
                         ScrollView {
                             anchors.fill: parent
                             anchors.margins: 6
                             clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                             ColumnLayout {
-                                width: parent.width - 8
-                                spacing: 4
+                                width: parent.availableWidth
+                                spacing: 3
 
                                 Repeater {
                                     model: ApplicationService.categories
@@ -178,28 +257,37 @@ Variants {
                                     Rectangle {
                                         id: catItem
                                         required property var modelData
+                                        readonly property bool isCurrent: launcherWin.selectedCategory === modelData.id
                                         Layout.fillWidth: true
                                         implicitHeight: 34
                                         radius: Theme.radiusSmall
-                                        color: (launcherWin.selectedCategory === modelData.id) ? Theme.primary : (catMouse.containsMouse ? Theme.hover : "transparent")
+                                        color: catItem.isCurrent
+                                            ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                                            : (catMouse.pressed ? Theme.pressFill : (catMouse.containsMouse ? Theme.hoverFill : "transparent"))
+                                        border.width: catItem.isCurrent ? 1 : 0
+                                        border.color: Theme.alpha(Theme.primary, 0.45)
+                                        Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
+                                            anchors.rightMargin: 8
                                             spacing: 8
 
                                             SvgIcon {
                                                 icon: catItem.modelData.icon || "folder"
                                                 size: 16
-                                                color: (launcherWin.selectedCategory === catItem.modelData.id) ? Theme.contrastColor(Theme.primary) : Theme.foreground
+                                                color: catItem.isCurrent ? Theme.primary : Theme.foregroundMuted
                                             }
 
                                             Text {
                                                 text: catItem.modelData.name
-                                                color: (launcherWin.selectedCategory === catItem.modelData.id) ? Theme.contrastColor(Theme.primary) : Theme.foreground
+                                                color: catItem.isCurrent ? Theme.foreground : Theme.foregroundMuted
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: Theme.fontSizeSmall
-                                                font.bold: launcherWin.selectedCategory === catItem.modelData.id
+                                                font.weight: catItem.isCurrent ? Font.DemiBold : Font.Medium
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
                                             }
                                         }
 
@@ -208,7 +296,10 @@ Variants {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: launcherWin.selectedCategory = catItem.modelData.id
+                                            onClicked: {
+                                                launcherWin.selectedCategory = catItem.modelData.id;
+                                                searchInput.forceActiveFocus();
+                                            }
                                         }
                                     }
                                 }
@@ -216,39 +307,59 @@ Variants {
                         }
                     }
 
-                    // Applications Grid
-                    Surface {
+                    // Applications Grid (open translucent surface, no heavy nested card)
+                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Theme.radiusMedium
-                        color: Theme.alpha(Theme.surface, 0.4)
 
                         GridView {
                             id: appGrid
                             anchors.fill: parent
-                            anchors.margins: 10
-                            cellWidth: 110
-                            cellHeight: 115
+                            anchors.margins: 4
+                            cellWidth: 112
+                            cellHeight: 114
                             clip: true
                             model: launcherWin.searchResults
 
                             delegate: AppGridItem {
                                 required property var modelData
+                                required property int index
+                                width: appGrid.cellWidth - 8
+                                height: appGrid.cellHeight - 8
                                 app: modelData
+                                isSelected: index === launcherWin.selectedIndex
                                 onLaunched: launcherWin.closeLauncher()
                             }
                         }
 
                         // Empty search state
-                        Text {
+                        ColumnLayout {
                             anchors.centerIn: parent
                             visible: launcherWin.searchResults.length === 0
-                            text: "No applications found"
-                            color: Theme.foregroundMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeMedium
+                            spacing: 6
+
+                            SvgIcon {
+                                Layout.alignment: Qt.AlignHCenter
+                                icon: "edit-find"
+                                size: 28
+                                color: Theme.foregroundMuted
+                            }
+
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "No matching applications"
+                                color: Theme.foregroundMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeMedium
+                            }
                         }
                     }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.divider
                 }
 
                 // Footer / Power session row
@@ -257,10 +368,10 @@ Variants {
                     spacing: 8
 
                     Text {
-                        text: launcherWin.searchResults.length + " applications"
+                        text: launcherWin.searchResults.length + (launcherWin.searchResults.length === 1 ? " application" : " applications") + "  •  Enter to launch, Right-click to pin"
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
+                        font.pixelSize: Theme.fontSizeCaption
                     }
 
                     Item { Layout.fillWidth: true }
@@ -269,6 +380,8 @@ Variants {
                         icon: "system-lock-screen"
                         tooltip: "Lock Screen"
                         size: 32
+                        radius: Theme.radiusMedium
+                        backgroundColor: Theme.subtleFill
                         onClicked: launcherWin.dispatchSessionAction("lock")
                     }
 
@@ -276,6 +389,8 @@ Variants {
                         icon: "system-log-out"
                         tooltip: "Log Out"
                         size: 32
+                        radius: Theme.radiusMedium
+                        backgroundColor: Theme.subtleFill
                         onClicked: launcherWin.dispatchSessionAction("logout")
                     }
 
@@ -283,6 +398,10 @@ Variants {
                         icon: "system-reboot"
                         tooltip: "Restart"
                         size: 32
+                        radius: Theme.radiusMedium
+                        backgroundColor: Theme.alpha(Theme.warning, 0.13)
+                        hoverColor: Theme.alpha(Theme.warning, 0.24)
+                        iconColor: Theme.warning
                         onClicked: launcherWin.dispatchSessionAction("reboot")
                     }
 
@@ -290,6 +409,9 @@ Variants {
                         icon: "system-shutdown"
                         tooltip: "Shut Down"
                         size: 32
+                        radius: Theme.radiusMedium
+                        backgroundColor: Theme.alpha(Theme.error, 0.14)
+                        hoverColor: Theme.alpha(Theme.error, 0.25)
                         iconColor: Theme.error
                         onClicked: launcherWin.dispatchSessionAction("shutdown")
                     }

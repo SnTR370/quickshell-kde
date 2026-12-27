@@ -21,20 +21,20 @@ Rectangle {
     signal clicked()
 
     Layout.fillWidth: true
-    implicitHeight: 58
+    implicitHeight: 62
     radius: Theme.radiusMedium
     color: root.active
         ? (mouseArea.pressed
             ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.30 : 0.24)
             : (mouseArea.containsMouse
                 ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.24 : 0.19)
-                : Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.17 : 0.13)))
+                : Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.18 : 0.13)))
         : (mouseArea.pressed
             ? Theme.pressFill
-            : (mouseArea.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.surfaceElevated, 0.68)))
+            : (mouseArea.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)))
     border.color: root.active
-        ? Theme.alpha(root.activeColor, mouseArea.containsMouse ? 0.78 : 0.52)
-        : (mouseArea.containsMouse ? Theme.alpha(Theme.foregroundMuted, 0.35) : Theme.glassBorder)
+        ? Theme.alpha(root.activeColor, mouseArea.containsMouse ? 0.78 : 0.48)
+        : (mouseArea.containsMouse ? Theme.alpha(Theme.foregroundMuted, 0.34) : Theme.glassBorder)
     border.width: 1
 
     scale: Theme.reducedMotion ? 1.0 : (mouseArea.pressed ? 0.97 : 1.0)

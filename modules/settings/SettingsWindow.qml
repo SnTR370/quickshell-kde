@@ -151,6 +151,7 @@ Variants {
 
         BackgroundEffect.blurRegion: Region {
             item: (ConfigService.blurEnabled && settingsWin.visible) ? mainContainer : null
+            radius: mainContainer.radius
         }
 
         function closeSettings() {
@@ -158,19 +159,25 @@ Variants {
             ConfigService.settingsScreenName = "";
         }
 
-        MouseArea {
+        Rectangle {
             anchors.fill: parent
-            onClicked: settingsWin.closeSettings()
+            color: Theme.glassBackdrop
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: settingsWin.closeSettings()
+            }
         }
 
         Surface {
             id: mainContainer
             anchors.centerIn: parent
-            width: Math.min(700, parent.width - 40)
-            height: Math.min(640, parent.height - 60)
+            width: Math.min(740, parent.width - 48)
+            height: Math.min(660, parent.height - 72)
+            elevation: 2
             radius: Theme.radiusLarge
             color: Theme.alpha(Theme.background, Theme.popupOpacity)
-            border.color: Theme.border
+            border.color: Theme.glassBorder
             border.width: 1
             focus: settingsWin.visible
             Keys.onEscapePressed: settingsWin.closeSettings()
@@ -190,10 +197,20 @@ Variants {
                     Layout.fillWidth: true
                     spacing: 10
 
-                    SvgIcon {
-                        icon: "preferences-system"
-                        size: 24
-                        color: Theme.primary
+                    Rectangle {
+                        implicitWidth: 32
+                        implicitHeight: 32
+                        radius: 16
+                        color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.13)
+                        border.width: 1
+                        border.color: Theme.alpha(Theme.primary, 0.34)
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            icon: "preferences-system"
+                            size: 16
+                            color: Theme.primary
+                        }
                     }
 
                     Text {
@@ -201,15 +218,18 @@ Variants {
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeHeading
-                        font.bold: true
+                        font.weight: Font.DemiBold
                     }
 
                     Item { Layout.fillWidth: true }
 
                     IconButton {
-                        size: 28
+                        size: 30
+                        radius: 15
+                        backgroundColor: Theme.subtleFill
                         icon: "window-close"
-                        iconColor: Theme.error
+                        iconSize: 14
+                        iconColor: Theme.foregroundMuted
                         onClicked: settingsWin.closeSettings()
                     }
                 }
@@ -229,8 +249,9 @@ Variants {
                             id: presetCard
                             Layout.fillWidth: true
                             implicitHeight: presetCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: presetCol
@@ -340,7 +361,7 @@ Variants {
                                     Layout.fillWidth: true
                                     implicitHeight: previewCol.implicitHeight + 16
                                     radius: Theme.radiusSmall
-                                    color: Theme.alpha(Theme.surface, 0.6)
+                                    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
                                     border.color: Theme.border
                                     border.width: 1
 
@@ -468,8 +489,9 @@ Variants {
                         Surface {
                             Layout.fillWidth: true
                             implicitHeight: themeCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: themeCol
@@ -485,7 +507,7 @@ Variants {
                                     font.bold: true
                                 }
 
-                                RowLayout {
+                                Flow {
                                     Layout.fillWidth: true
                                     spacing: 8
 
@@ -495,18 +517,39 @@ Variants {
                                         Rectangle {
                                             id: themeBtn
                                             required property var modelData
-                                            Layout.fillWidth: true
+                                            readonly property bool isCurrent: Theme.activeThemeId === modelData.id
+                                            implicitWidth: themeBtnRow.implicitWidth + 20
                                             implicitHeight: 34
                                             radius: Theme.radiusSmall
-                                            color: (Theme.activeThemeId === modelData.id) ? Theme.primary : (tMouse.containsMouse ? Theme.hover : Theme.surfaceVariant)
+                                            color: themeBtn.isCurrent
+                                                ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                                                : (tMouse.pressed ? Theme.pressFill : (tMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
+                                            border.width: 1
+                                            border.color: themeBtn.isCurrent ? Theme.alpha(Theme.primary, 0.72) : Theme.glassBorder
+                                            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
+                                            Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
 
-                                            Text {
+                                            RowLayout {
+                                                id: themeBtnRow
                                                 anchors.centerIn: parent
-                                                text: themeBtn.modelData.name
-                                                color: (Theme.activeThemeId === themeBtn.modelData.id) ? Theme.contrastColor(Theme.primary) : Theme.foreground
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fontSizeSmall
-                                                font.bold: Theme.activeThemeId === themeBtn.modelData.id
+                                                spacing: 7
+
+                                                Rectangle {
+                                                    implicitWidth: 14
+                                                    implicitHeight: 14
+                                                    radius: 7
+                                                    color: themeBtn.modelData.swatchBg || Theme.background
+                                                    border.width: 2
+                                                    border.color: themeBtn.modelData.swatchAccent || Theme.primary
+                                                }
+
+                                                Text {
+                                                    text: themeBtn.modelData.name
+                                                    color: Theme.foreground
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: Theme.fontSizeSmall
+                                                    font.weight: themeBtn.isCurrent ? Font.DemiBold : Font.Medium
+                                                }
                                             }
 
                                             MouseArea {
@@ -546,8 +589,9 @@ Variants {
                         Surface {
                             Layout.fillWidth: true
                             implicitHeight: barCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: barCol
@@ -676,7 +720,7 @@ Variants {
                                     }
 
                                     IconButton {
-                                        text: ConfigService.barReserveSpace ? "Reserved (Shrinks Apps)" : "Zero Strut (Maximized Apps Fill Screen)"
+                                        text: ConfigService.barReserveSpace ? "Reserved (Apps Tile Below Bar)" : "Overlay (Apps Fill Behind Bar)"
                                         size: 28
                                         backgroundColor: ConfigService.barReserveSpace ? Theme.primary : Theme.surfaceVariant
                                         iconColor: ConfigService.barReserveSpace ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
@@ -801,8 +845,9 @@ Variants {
                             id: traySettingsCard
                             Layout.fillWidth: true
                             implicitHeight: traySettingsCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             readonly property var trayEntries: {
                                 const _policies = ConfigService.trayItemPolicies || {};
@@ -964,8 +1009,9 @@ Variants {
                         Surface {
                             Layout.fillWidth: true
                             implicitHeight: dockCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: dockCol
@@ -1094,7 +1140,7 @@ Variants {
                                     }
 
                                     IconButton {
-                                        text: ConfigService.dockReserveSpace ? "Reserved (Shrinks Apps)" : "Zero Strut (Maximized Apps Fill Screen)"
+                                        text: ConfigService.dockReserveSpace ? "Reserved (Apps Tile Above Dock)" : "Overlay (Apps Fill Behind Dock)"
                                         size: 28
                                         backgroundColor: ConfigService.dockReserveSpace ? Theme.primary : Theme.surfaceVariant
                                         iconColor: ConfigService.dockReserveSpace ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
@@ -1491,8 +1537,9 @@ Variants {
                             id: stacksCard
                             Layout.fillWidth: true
                             implicitHeight: stacksCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: stacksCol
@@ -1827,8 +1874,9 @@ Variants {
                             id: profilesCard
                             Layout.fillWidth: true
                             implicitHeight: profilesCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: profilesCol
@@ -2119,8 +2167,9 @@ Variants {
                         Surface {
                             Layout.fillWidth: true
                             implicitHeight: notifCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: notifCol
@@ -2236,8 +2285,9 @@ Variants {
                         Surface {
                             Layout.fillWidth: true
                             implicitHeight: kwinCol.implicitHeight + 20
+                            elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surface, 0.6)
+                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
 
                             ColumnLayout {
                                 id: kwinCol

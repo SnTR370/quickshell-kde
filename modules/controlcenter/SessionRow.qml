@@ -23,8 +23,8 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 32
-        radius: Theme.radiusSmall
+        size: 34
+        radius: Theme.radiusMedium
         backgroundColor: Theme.subtleFill
         icon: "preferences-system"
         iconSize: 16
@@ -39,8 +39,8 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 32
-        radius: Theme.radiusSmall
+        size: 34
+        radius: Theme.radiusMedium
         backgroundColor: Theme.subtleFill
         icon: "system-lock-screen"
         iconSize: 16
@@ -51,8 +51,8 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 32
-        radius: Theme.radiusSmall
+        size: 34
+        radius: Theme.radiusMedium
         backgroundColor: Theme.subtleFill
         icon: "system-log-out"
         iconSize: 16
@@ -63,10 +63,10 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 32
-        radius: Theme.radiusSmall
-        backgroundColor: Theme.alpha(Theme.warning, 0.12)
-        hoverColor: Theme.alpha(Theme.warning, 0.22)
+        size: 34
+        radius: Theme.radiusMedium
+        backgroundColor: Theme.alpha(Theme.warning, 0.13)
+        hoverColor: Theme.alpha(Theme.warning, 0.24)
         icon: "system-reboot"
         iconSize: 16
         iconColor: Theme.warning
@@ -76,10 +76,10 @@ RowLayout {
 
     IconButton {
         parentWindow: root.parentWindow
-        size: 32
-        radius: Theme.radiusSmall
+        size: 34
+        radius: Theme.radiusMedium
         backgroundColor: Theme.alpha(Theme.error, 0.14)
-        hoverColor: Theme.alpha(Theme.error, 0.24)
+        hoverColor: Theme.alpha(Theme.error, 0.25)
         icon: "system-shutdown"
         iconSize: 16
         iconColor: Theme.error

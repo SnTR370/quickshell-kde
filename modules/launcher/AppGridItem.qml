@@ -11,18 +11,39 @@ Item {
 
     signal launched()
 
-    implicitWidth: 100
-    implicitHeight: 105
+    implicitWidth: 104
+    implicitHeight: 106
+
+    readonly property bool isPinned: (root.app && root.app.id) ? ApplicationService.isPinned(root.app.id) : false
 
     Rectangle {
         id: bgRect
         anchors.fill: parent
         radius: Theme.radiusMedium
-        color: root.isSelected ? Theme.primary : (appMouse.containsMouse ? Theme.hover : "transparent")
-        scale: appMouse.pressed ? 0.95 : (appMouse.containsMouse ? 1.05 : 1.0)
+        color: appMouse.pressed
+            ? Theme.pressFill
+            : (root.isSelected
+                ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                : (appMouse.containsMouse ? Theme.hoverFill : "transparent"))
+        border.width: (root.isSelected || appMouse.containsMouse) ? 1 : 0
+        border.color: root.isSelected ? Theme.alpha(Theme.primary, 0.55) : Theme.glassBorder
+        scale: Theme.reducedMotion ? 1.0 : (appMouse.pressed ? 0.95 : (appMouse.containsMouse ? 1.03 : 1.0))
 
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
-        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutBack } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
+
+        Rectangle {
+            visible: root.isPinned
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 7
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.primary
+            opacity: 0.85
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -31,16 +52,16 @@ Item {
 
             SvgIcon {
                 icon: (root.app && root.app.icon) ? root.app.icon : "application-x-executable"
-                size: 44
+                size: 42
                 Layout.alignment: Qt.AlignHCenter
             }
 
             Text {
                 text: (root.app && root.app.name) ? root.app.name : ""
-                color: root.isSelected ? Theme.contrastColor(Theme.primary) : Theme.foreground
+                color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.weight: root.isSelected ? Font.DemiBold : Font.Medium
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 Layout.fillWidth: true

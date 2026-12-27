@@ -13,7 +13,7 @@ Surface {
     property real maxHeight: 0
     signal closeRequested()
 
-    implicitWidth: 380
+    implicitWidth: 386
     readonly property real naturalHeight: headerRow.implicitHeight + mainCol.implicitHeight + 44
     implicitHeight: maxHeight > 0 ? Math.min(naturalHeight, maxHeight) : naturalHeight
     elevation: embeddedInPopup ? 0 : 2
@@ -34,12 +34,12 @@ Surface {
             spacing: 10
 
             Rectangle {
-                implicitWidth: 30
-                implicitHeight: 30
-                radius: Theme.radiusSmall
-                color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.16 : 0.12)
+                implicitWidth: 32
+                implicitHeight: 32
+                radius: 16
+                color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.13)
                 border.width: 1
-                border.color: Theme.alpha(Theme.primary, 0.30)
+                border.color: Theme.alpha(Theme.primary, 0.34)
 
                 SvgIcon {
                     anchors.centerIn: parent
@@ -51,7 +51,7 @@ Surface {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: 1
 
                 Text {
                     text: "Control Center"
@@ -74,7 +74,7 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
-                radius: Theme.radiusSmall
+                radius: 14
                 backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
                 iconSize: 14
@@ -92,7 +92,7 @@ Surface {
             IconButton {
                 parentWindow: root.parentWindow
                 size: 28
-                radius: Theme.radiusSmall
+                radius: 14
                 backgroundColor: Theme.subtleFill
                 icon: "window-close"
                 iconSize: 14
@@ -214,22 +214,13 @@ Surface {
                     color: Theme.divider
                 }
 
-                // Session and Power Controls inside cohesive footer capsule
-                Rectangle {
+                // Clean unboxed session & power toolbar
+                SessionRow {
+                    id: sessionRowItem
                     Layout.fillWidth: true
-                    implicitHeight: sessionRowItem.implicitHeight + 12
-                    radius: Theme.radiusMedium
-                    color: Theme.alpha(Theme.surfaceElevated, 0.58)
-                    border.width: 1
-                    border.color: Theme.glassBorder
-
-                    SessionRow {
-                        id: sessionRowItem
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        parentWindow: root.parentWindow
-                        onActionTriggered: root.closeRequested()
-                    }
+                    Layout.topMargin: 2
+                    parentWindow: root.parentWindow
+                    onActionTriggered: root.closeRequested()
                 }
             }
         }
