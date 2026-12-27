@@ -17,20 +17,23 @@ Rectangle {
     radius: 1
 
     // Transform-only displacement: rest layout geometry never changes.
+    // Phase-locked SmoothedAnimation avoids restart storms during pointer sweeps.
     transform: Translate {
         id: sepTranslate
         x: root.isVertical ? 0 : root.magnifiedOffset
         y: root.isVertical ? root.magnifiedOffset : 0
         Behavior on x {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
         Behavior on y {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
     }

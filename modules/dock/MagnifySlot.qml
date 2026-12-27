@@ -32,15 +32,17 @@ Item {
         x: root.isVerticalDock ? 0 : root.magnifiedOffset
         y: root.isVerticalDock ? root.magnifiedOffset : 0
         Behavior on x {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
         Behavior on y {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
     }

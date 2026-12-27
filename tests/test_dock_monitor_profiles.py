@@ -349,7 +349,8 @@ class TestStaticContracts(unittest.TestCase):
         # per-monitor profile; bare items fall back to the global settings.
         self.assertIn("root.parentWindowRef.iconSize : ConfigService.dockIconSize", src)
         self.assertIn("readonly property string dockEdge:", src)
-        self.assertEqual(src.count("edge: root.dockEdge"), 5)
+        # Tooltip + hoverPreviewLoader + chooserLoader + stackLoader + appMenu + stackMenu
+        self.assertEqual(src.count("edge: root.dockEdge"), 6)
 
     def test_window_service_bridge_decoupled_from_intellihide(self):
         # 2026-12-06: the KWin event bridge used to be gated on

@@ -23,6 +23,7 @@ Item {
 
     readonly property bool available: tasksModel.count > 0
     property var _uuidRowMap: ({})
+    property string _uuidMapSig: ""
 
     signal modelUpdated()
 
@@ -43,6 +44,7 @@ Item {
 
     function _rebuildUuidMap() {
         const map = {};
+        const sigParts = [];
         const total = tasksModel.count;
         for (let r = 0; r < total; r++) {
             const idx = tasksModel.makeModelIndex(r);
@@ -50,10 +52,18 @@ Item {
             const uuids = IconGeometry.extractWinIds(rawIds);
             for (let j = 0; j < uuids.length; j++) {
                 map[uuids[j]] = r;
+                sigParts.push(uuids[j] + ":" + r);
             }
         }
+        const nextSig = sigParts.join("|");
         root._uuidRowMap = map;
-        root.modelUpdated();
+        // Skip noisy modelUpdated broadcasts when unrelated roles (e.g. window
+        // title or attention state) triggered onDataChanged without altering
+        // UUID-to-row membership.
+        if (nextSig !== root._uuidMapSig) {
+            root._uuidMapSig = nextSig;
+            root.modelUpdated();
+        }
     }
 
     function publishForUuids(uuids, globalRect, delegateItem) {
@@ -73,8 +83,21 @@ Item {
     }
 
     function clearForUuids(uuids, delegateItem) {
-        if (!root.available || !delegateItem || !uuids || uuids.length === 0) return 0;
-        return root.publishForUuids(uuids, Qt.rect(0, 0, 0, 0), delegateItem);
+        if (!root.available || !uuids || uuids.length === 0) return 0;
+        // Passing null delegate + empty rect clears minimized geometry cleanly
+        // in WaylandTasksModel without re-sampling a still-visible delegate.
+        let cleared = 0;
+        const emptyRect = Qt.rect(0, 0, 0, 0);
+        for (let i = 0; i < uuids.length; i++) {
+            const clean = IconGeometry.normalizeUuid(uuids[i]);
+            if (!clean) continue;
+            const row = root._uuidRowMap[clean];
+            if (row === undefined || row < 0 || row >= tasksModel.count) continue;
+            const idx = tasksModel.makeModelIndex(row);
+            tasksModel.requestPublishDelegateGeometry(idx, emptyRect, null);
+            cleared += 1;
+        }
+        return cleared;
     }
 
     Component.onCompleted: root._rebuildUuidMap()

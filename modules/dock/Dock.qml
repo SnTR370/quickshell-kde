@@ -50,6 +50,8 @@ Variants {
         property bool hoverRevealed: false
         property var activePopupItem: null
         readonly property bool hasActivePopup: activePopupItem !== null
+        property var activeHoverPreviewItem: null
+        readonly property bool hasActiveHoverPreview: activeHoverPreviewItem !== null
         property var activeDragItem: null
         readonly property bool isDragging: activeDragItem !== null
 
@@ -57,22 +59,77 @@ Variants {
         // Uses one shared TasksModel per Dock PanelWindow; silently stays
         // inactive when org.kde.taskmanager is missing or KWin withholds
         // org_kde_plasma_window_management from an unprivileged client.
+        // When a compositor exposes zwlr_foreign_toplevel_manager_v1 (not
+        // exposed by KWin 6.8.4), also supports Quickshell Toplevel.setRectangle.
         property int iconGeometryEpoch: 0
         readonly property bool nativeIconGeometryAvailable: taskGeometryLoader.item !== null
             && taskGeometryLoader.item.available === true
+        readonly property bool toplevelGeometryAvailable: ToplevelManager.toplevels !== null
+            && ToplevelManager.toplevels.values !== undefined
+            && ToplevelManager.toplevels.values.length > 0
+        readonly property bool anyIconGeometryAvailable: dockWindow.nativeIconGeometryAvailable
+            || dockWindow.toplevelGeometryAvailable
 
         function bumpIconGeometryEpoch() {
             dockWindow.iconGeometryEpoch += 1;
         }
 
-        function publishIconGeometry(uuids, globalRect, delegateItem) {
-            if (!dockWindow.nativeIconGeometryAvailable) return 0;
-            return taskGeometryLoader.item.publishForUuids(uuids, globalRect, delegateItem);
+        function _matchingToplevels(appId, appWindows) {
+            if (!dockWindow.toplevelGeometryAvailable) return [];
+            const vals = ToplevelManager.toplevels.values || [];
+            if (vals.length === 0) return [];
+            const appKey = String(appId || "").toLowerCase().replace(/\.desktop$/, "");
+            const titles = {};
+            if (appWindows && appWindows.length) {
+                for (let i = 0; i < appWindows.length; i++) {
+                    const t = appWindows[i] && appWindows[i].title ? String(appWindows[i].title) : "";
+                    if (t) titles[t] = true;
+                }
+            }
+            const out = [];
+            for (let j = 0; j < vals.length; j++) {
+                const tl = vals[j];
+                if (!tl) continue;
+                const tlApp = String(tl.appId || "").toLowerCase().replace(/\.desktop$/, "");
+                if ((appKey && tlApp === appKey) || (tl.title && titles[tl.title])) {
+                    out.push(tl);
+                }
+            }
+            return out;
         }
 
-        function clearIconGeometry(uuids, delegateItem) {
-            if (!dockWindow.nativeIconGeometryAvailable) return 0;
-            return taskGeometryLoader.item.clearForUuids(uuids, delegateItem);
+        function publishIconGeometry(uuids, globalRect, delegateItem, localRect, appId, appWindows) {
+            let published = 0;
+            if (dockWindow.nativeIconGeometryAvailable && taskGeometryLoader.item) {
+                published += taskGeometryLoader.item.publishForUuids(uuids, globalRect, delegateItem);
+            }
+            if (published === 0 && dockWindow.toplevelGeometryAvailable && localRect) {
+                const tls = dockWindow._matchingToplevels(appId, appWindows);
+                for (let i = 0; i < tls.length; i++) {
+                    if (typeof tls[i].setRectangle === "function") {
+                        tls[i].setRectangle(dockWindow, localRect);
+                        published += 1;
+                    }
+                }
+            }
+            return published;
+        }
+
+        function clearIconGeometry(uuids, delegateItem, appId, appWindows) {
+            let cleared = 0;
+            if (dockWindow.nativeIconGeometryAvailable && taskGeometryLoader.item) {
+                cleared += taskGeometryLoader.item.clearForUuids(uuids, delegateItem);
+            }
+            if (dockWindow.toplevelGeometryAvailable) {
+                const tls = dockWindow._matchingToplevels(appId, appWindows);
+                for (let i = 0; i < tls.length; i++) {
+                    if (typeof tls[i].unsetRectangle === "function") {
+                        tls[i].unsetRectangle();
+                        cleared += 1;
+                    }
+                }
+            }
+            return cleared;
         }
 
         Loader {
@@ -94,12 +151,41 @@ Variants {
         // displacement). Pure math lives in Magnification.js; this controller
         // only measures rest geometry, resolves, and assigns imperatively.
         // Driven exclusively by the surface HoverHandler's point updates -
-        // no timers, no polling. magnifiedGrowth widens the surface so the
-        // displaced icons stay inside the dock background; the surface grows
-        // symmetrically around its (anchored) center, so the layout's rest
-        // positions and the dock's centering never jump.
+        // no timers, no polling.
+        // PanelWindow pre-allocates static transparent headroom
+        // (`magnifyAxisHeadroom` / `magnifyLiftHeadroom`) so continuous pointer
+        // sweeps NEVER resize the Wayland layer surface (eliminating compositor
+        // configure/realloc jitter and coordinate feedback loops), while
+        // `magnifiedGrowth` smoothly animates dockSurface inside that envelope
+        // phase-locked with item SmoothedAnimations.
         property real magnifiedGrowth: 0
+        readonly property bool isMagnifying: dockWindow.magnifiedGrowth > 0.5
+        onIsMagnifyingChanged: {
+            if (!isMagnifying) dockWindow.bumpIconGeometryEpoch();
+        }
         property var lastMagnifyPoint: null
+        property real _lastMagnifyAxisPos: NaN
+
+        Behavior on magnifiedGrowth {
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
+            }
+        }
+
+        readonly property int _magnifyEntryCount: (ApplicationService.dockEntries ? ApplicationService.dockEntries.length : 0)
+            + (dockWindow.unpinnedRunningApps ? dockWindow.unpinnedRunningApps.length : 0)
+        readonly property real magnifyAxisHeadroom: ConfigService.dockMagnification
+            ? Math.min(
+                Math.max(0, (dockWindow.modelData ? (dockWindow.isVertical ? dockWindow.modelData.height : dockWindow.modelData.width) : 1920)
+                    - (dockWindow.isVertical ? colLayout.implicitHeight : rowLayout.implicitWidth) - 48),
+                Magnification.maxGrowth(dockWindow._magnifyEntryCount, dockWindow.iconSize + 8,
+                    ConfigService.dockMagnifyRadius, ConfigService.dockMagnifyMaxScale, Theme.spacingSmall))
+            : 0
+        readonly property real magnifyLiftHeadroom: (ConfigService.dockMagnification && !Theme.reducedMotion)
+            ? Math.ceil(Math.max(0, ConfigService.dockMagnifyMaxScale - 1.0) * dockWindow.iconSize * 1.1 + 12)
+            : 0
 
         function magnificationEntries() {
             const layout = dockWindow.isVertical ? colLayout : rowLayout;
@@ -113,6 +199,7 @@ Variants {
         }
 
         function resetMagnification() {
+            dockWindow._lastMagnifyAxisPos = NaN;
             const entries = dockWindow.magnificationEntries();
             for (let i = 0; i < entries.length; i++) {
                 const e = entries[i];
@@ -135,6 +222,12 @@ Variants {
             }
             const vert = dockWindow.isVertical;
             const pointer = surfacePos ? (vert ? surfacePos.y : surfacePos.x) : NaN;
+            // Ignore sub-pixel micro-jitter from high-DPI pointer streams.
+            if (isFinite(pointer) && isFinite(dockWindow._lastMagnifyAxisPos)
+                    && Math.abs(pointer - dockWindow._lastMagnifyAxisPos) < 0.5) {
+                return;
+            }
+            dockWindow._lastMagnifyAxisPos = pointer;
             const centers = [];
             const extents = [];
             const magnifiable = [];
@@ -166,7 +259,7 @@ Variants {
             if (focusedDockItem) dockNav.lastItem = focusedDockItem;
         }
         onKeyboardNavActiveChanged: {
-            if (!keyboardNavActive && autoHide && !hasActivePopup && !isDragging && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered) {
+            if (!keyboardNavActive && autoHide && !hasActivePopup && !hasActiveHoverPreview && !isDragging && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered) {
                 hideTimer.restart();
             }
         }
@@ -209,13 +302,23 @@ Variants {
             function release(): bool { dockWindow.releaseKeyboardFocus(); return true; }
         }
         onHasActivePopupChanged: {
-            if (!hasActivePopup && !isDragging && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && autoHide) {
+            if (hasActivePopup) {
+                dockWindow.activeHoverPreviewItem = null;
+            } else if (!hasActiveHoverPreview && !isDragging && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && autoHide) {
+                hideTimer.restart();
+            }
+        }
+        onHasActiveHoverPreviewChanged: {
+            if (hasActiveHoverPreview) {
+                hideTimer.stop();
+            } else if (!hasActivePopup && !isDragging && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && autoHide) {
                 hideTimer.restart();
             }
         }
         onIsDraggingChanged: {
             if (isDragging) {
                 hideTimer.stop();
+                dockWindow.activeHoverPreviewItem = null;
                 dockWindow.resetMagnification();
             } else {
                 // Drop finished with the pointer still over the dock: restore
@@ -223,13 +326,14 @@ Variants {
                 if (dockHoverHandler.hovered && dockWindow.lastMagnifyPoint) {
                     dockWindow.updateMagnification(dockWindow.lastMagnifyPoint);
                 }
-                if (!hasActivePopup && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && autoHide) {
+                if (!hasActivePopup && !hasActiveHoverPreview && !dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && autoHide) {
                     hideTimer.restart();
                 }
             }
         }
         onEdgeChanged: {
             // Layout axis switched (horizontal <-> vertical): clear stale state.
+            dockWindow.activeHoverPreviewItem = null;
             dockWindow.resetMagnification();
             dockWindow.bumpIconGeometryEpoch();
         }
@@ -244,6 +348,7 @@ Variants {
                 }
                 dockWindow.activeDragItem = null;
                 dockWindow.activePopupItem = null;
+                dockWindow.activeHoverPreviewItem = null;
                 dockWindow.hoverRevealed = false;
                 dockWindow.keyboardNavActive = false;
                 dockWindow.focusedDockItem = null;
@@ -253,17 +358,31 @@ Variants {
         Connections {
             target: ConfigService
             function onLauncherVisibleChanged() {
-                if (ConfigService.launcherVisible) dockWindow.activePopupItem = null;
+                if (ConfigService.launcherVisible) {
+                    dockWindow.activePopupItem = null;
+                    dockWindow.activeHoverPreviewItem = null;
+                }
             }
             function onSettingsVisibleChanged() {
-                if (ConfigService.settingsVisible) dockWindow.activePopupItem = null;
+                if (ConfigService.settingsVisible) {
+                    dockWindow.activePopupItem = null;
+                    dockWindow.activeHoverPreviewItem = null;
+                }
             }
             function onDockMagnificationChanged() {
                 if (!ConfigService.dockMagnification) dockWindow.resetMagnification();
             }
         }
+        Connections {
+            target: PopupService
+            function onHasActivePopupChanged() {
+                if (PopupService.hasActivePopup) {
+                    dockWindow.activeHoverPreviewItem = null;
+                }
+            }
+        }
         readonly property bool isRevealed: Intellihide.isRevealed(dockWindow.autoHide, intellihide, intellihideObstructed,
-            hoverRevealed || dockAreaHover.hovered || dockHoverHandler.hovered || hasActivePopup || isDragging || keyboardNavActive)
+            hoverRevealed || dockAreaHover.hovered || dockHoverHandler.hovered || hasActivePopup || hasActiveHoverPreview || isDragging || keyboardNavActive)
 
         readonly property var unpinnedRunningApps: {
             const pinned = ApplicationService.pinnedApps || [];
@@ -312,10 +431,18 @@ Variants {
             right: 0
         }
 
-        implicitHeight: isVertical ? (dockSurface.implicitHeight + 24) : (dockSurface.implicitHeight + (isFloating ? offset : 0))
-        implicitWidth: isVertical ? (dockSurface.implicitWidth + (isFloating ? offset : 0)) : (dockSurface.implicitWidth + 24)
+        // Static magnification envelope: PanelWindow size never mutates during
+        // pointer movement, while exclusiveZone and mask stay strictly bound to
+        // the rest dock surface so transparent headroom is click-through and
+        // never reserved as work-area strut.
+        implicitHeight: isVertical
+            ? (colLayout.implicitHeight + 16 + dockWindow.magnifyAxisHeadroom + 24)
+            : (dockWindow.iconSize + 16 + (isFloating ? offset : 0) + dockWindow.magnifyLiftHeadroom)
+        implicitWidth: isVertical
+            ? (dockWindow.iconSize + 16 + (isFloating ? offset : 0) + dockWindow.magnifyLiftHeadroom)
+            : (rowLayout.implicitWidth + 16 + dockWindow.magnifyAxisHeadroom + 24)
         exclusionMode: ExclusionMode.Normal
-        exclusiveZone: (autoHide || !ConfigService.dockReserveSpace) ? 0 : (dockWindow.iconSize + 16 + (isFloating ? offset : 0))
+        exclusiveZone: (!dockWindow.visible || autoHide || !ConfigService.dockReserveSpace) ? 0 : (dockWindow.iconSize + 16 + (isFloating ? offset : 0))
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:dock"
@@ -360,7 +487,7 @@ Variants {
             interval: Math.max(50, ConfigService.dockHideDelay)
             repeat: false
             onTriggered: {
-                if (!dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && !dockWindow.hasActivePopup && !dockWindow.isDragging) {
+                if (!dockAreaHover.hovered && !dockHoverHandler.hovered && !edgeTriggerHover.hovered && !dockWindow.hasActivePopup && !dockWindow.hasActiveHoverPreview && !dockWindow.isDragging) {
                     dockWindow.hoverRevealed = false;
                 }
             }
@@ -389,7 +516,7 @@ Variants {
                         revealTimer.restart();
                     } else {
                         revealTimer.stop();
-                        if (!dockAreaHover.hovered && !dockHoverHandler.hovered && !dockWindow.hasActivePopup && !dockWindow.isDragging) {
+                        if (!dockAreaHover.hovered && !dockHoverHandler.hovered && !dockWindow.hasActivePopup && !dockWindow.hasActiveHoverPreview && !dockWindow.isDragging) {
                             hideTimer.restart();
                         }
                     }
@@ -423,7 +550,7 @@ Variants {
                         hideTimer.stop();
                         dockWindow.hoverRevealed = true;
                     } else {
-                        if (dockWindow.autoHide && !dockWindow.hasActivePopup && !dockWindow.isDragging && !dockHoverHandler.hovered && !edgeTriggerHover.hovered) {
+                        if (dockWindow.autoHide && !dockWindow.hasActivePopup && !dockWindow.hasActiveHoverPreview && !dockWindow.isDragging && !dockHoverHandler.hovered && !edgeTriggerHover.hovered) {
                             hideTimer.restart();
                         }
                     }
@@ -487,12 +614,14 @@ Variants {
                 }
 
                 Behavior on y {
+                    enabled: !Theme.reducedMotion
                     NumberAnimation {
                         duration: dockWindow.isRevealed ? 180 : 220
                         easing.type: dockWindow.isRevealed ? Easing.OutCubic : Easing.InOutQuad
                     }
                 }
                 Behavior on x {
+                    enabled: !Theme.reducedMotion
                     NumberAnimation {
                         duration: dockWindow.isRevealed ? 180 : 220
                         easing.type: dockWindow.isRevealed ? Easing.OutCubic : Easing.InOutQuad
@@ -502,6 +631,7 @@ Variants {
 
             opacity: (!dockWindow.autoHide || dockWindow.isRevealed) ? 1.0 : 0.0
             Behavior on opacity {
+                enabled: !Theme.reducedMotion
                 NumberAnimation {
                     duration: dockWindow.isRevealed ? 160 : 200
                     easing.type: Easing.OutQuad
@@ -524,7 +654,7 @@ Variants {
                         dockWindow.hoverRevealed = true;
                     } else {
                         dockWindow.resetMagnification();
-                        if (dockWindow.autoHide && !dockWindow.hasActivePopup && !dockWindow.isDragging && !dockAreaHover.hovered && !edgeTriggerHover.hovered) {
+                        if (dockWindow.autoHide && !dockWindow.hasActivePopup && !dockWindow.hasActiveHoverPreview && !dockWindow.isDragging && !dockAreaHover.hovered && !edgeTriggerHover.hovered) {
                             hideTimer.restart();
                         }
                     }
@@ -708,10 +838,10 @@ Variants {
             y: dockSurface.y
             width: dockSurface.width
             height: dockSurface.height
-            onXChanged: dockWindow.bumpIconGeometryEpoch()
-            onYChanged: dockWindow.bumpIconGeometryEpoch()
-            onWidthChanged: dockWindow.bumpIconGeometryEpoch()
-            onHeightChanged: dockWindow.bumpIconGeometryEpoch()
+            onXChanged: { if (!dockWindow.isMagnifying) dockWindow.bumpIconGeometryEpoch(); }
+            onYChanged: { if (!dockWindow.isMagnifying) dockWindow.bumpIconGeometryEpoch(); }
+            onWidthChanged: { if (!dockWindow.isMagnifying) dockWindow.bumpIconGeometryEpoch(); }
+            onHeightChanged: { if (!dockWindow.isMagnifying) dockWindow.bumpIconGeometryEpoch(); }
         }
     }
 }

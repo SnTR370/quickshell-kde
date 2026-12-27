@@ -85,3 +85,31 @@ function resolve(centers, extents, magnifiable, pointer, radius, maxScale, spaci
     }
     return { scales: scales, offsets: offsets, growth: growth };
 }
+
+// Conservative upper bound on total magnification growth along the layout axis
+// for a dock of `itemCount` icons of rest slot size `slotExtent` separated by
+// `spacing`. Used to pre-allocate transparent PanelWindow headroom so the
+// Wayland layer surface never resizes during continuous pointer movement.
+function maxGrowth(itemCount, slotExtent, radius, maxScale, spacing) {
+    const n = Math.max(0, Math.floor(Number(itemCount) || 0));
+    const ext = Math.max(0, Number(slotExtent) || 0);
+    const rad = Math.max(0, Number(radius) || 0);
+    const m = (isFinite(maxScale) && maxScale > 1) ? maxScale : 1;
+    const gap = Math.max(0, Number(spacing) || 0);
+    if (n === 0 || ext <= 0 || rad <= 0 || m <= 1) return 0;
+
+    // Worst-case pointer centered on an icon in the middle of a run of n items.
+    const stride = ext + gap;
+    let sumBump = 0;
+    const halfSpan = Math.min(n - 1, Math.ceil(rad / Math.max(1, stride)));
+    // Center item (d = 0) contributes bump = 1.0
+    sumBump += 1.0;
+    for (let k = 1; k <= halfSpan; k++) {
+        const b = bump(k * stride, rad);
+        if (b <= 0) break;
+        // Up to two symmetric neighbors at distance k * stride within n items.
+        const countAtK = (2 * k < n) ? 2 : (k < n ? 1 : 0);
+        sumBump += countAtK * b;
+    }
+    return Math.ceil(ext * (m - 1) * sumBump);
+}

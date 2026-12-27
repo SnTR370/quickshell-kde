@@ -35,6 +35,24 @@ function extractWinIds(rawWinIdList) {
     return [];
 }
 
+// Compute dock-window-local logical icon geometry (for Wayland protocols such
+// as zwlr_foreign_toplevel_handle_v1::set_rectangle and KWin surface-relative
+// geometry hints). Coordinates remain logical (DPR-independent).
+function buildLocalGeometryRect(localX, localY, width, height) {
+    var w = Math.round(Number(width) || 0);
+    var h = Math.round(Number(height) || 0);
+    if (w <= 0 || h <= 0) {
+        return { x: 0, y: 0, width: 0, height: 0, valid: false };
+    }
+    return {
+        x: Math.round(Number(localX) || 0),
+        y: Math.round(Number(localY) || 0),
+        width: w,
+        height: h,
+        valid: true
+    };
+}
+
 // Compute logical screen-space icon geometry for native taskbar publication.
 // Qt Quick item coordinates and Wayland surface coordinates are both logical
 // (DPR-independent), so fractional scaling is handled consistently without

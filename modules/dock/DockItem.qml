@@ -66,6 +66,7 @@ Item {
     property bool menuOpen: false
     property bool chooserOpen: false
     property bool stackOpen: false
+    property bool hoverPreviewOpen: false
     readonly property bool isPopupOpen: menuOpen || chooserOpen || stackOpen
     property bool tooltipActive: false
     property real bounceScale: 1.0
@@ -75,21 +76,25 @@ Item {
     property var acceptedDropInfo: null
     property var _publishedGeomUuids: []
     property bool _geomSyncPending: false
+    property bool _destroyed: false
     // DOCK-010: the drop-target highlight reacts to BOTH drop sources:
     // intra-dock item drags (keyed DropArea below) and external file drops.
     readonly property bool dropTargeted: itemDropArea.containsDrag
         || (externalFileDropArea.enabled && externalFileDropArea.containsDrag)
     // DOCK-004 pointer-driven magnification state, assigned imperatively by
     // the Dock controller (see Dock.qml updateMagnification). Defaults keep
-    // the classic single-icon contract when magnification is disabled or no
-    // controller is present (bare-item tests, drag mocks).
+    // the classic single-icon contract when magnification is enabled, and when
+    // ConfigService.dockMagnification is disabled magnification stays 1.0.
     property real magnifiedScale: 1.0
     property real magnifiedOffset: 0.0
     readonly property real appliedMagnifiedOffset: root.isVerticalDock ? magTranslate.y : magTranslate.x
     // Magnified curve scale composes with the preserved single-icon contracts:
-    // pressed (0.92) still wins, hover/popup floor (1.15) still applies, and the
-    // parabolic neighbor curve can only raise the scale above the floor.
-    readonly property real targetScale: (dockItemMouse.pressed ? 0.92 : Math.max(((dockItemMouse.containsMouse || root.isPopupOpen) ? 1.15 : 1.0), root.magnifiedScale)) * root.bounceScale
+    // pressed (0.92) still wins, hover/popup floor (1.15) applies when
+    // magnification is enabled, and the parabolic neighbor curve can only raise
+    // the scale above the floor. When dockMagnification is disabled, icons stay
+    // at 1.0 without unwanted zoom.
+    readonly property real _magnifiedTargetScale: Math.max(((dockItemMouse.containsMouse || root.isPopupOpen) ? 1.15 : 1.0), root.magnifiedScale)
+    readonly property real targetScale: (dockItemMouse.pressed ? 0.92 : (ConfigService.dockMagnification ? root._magnifiedTargetScale : 1.0)) * root.bounceScale
     z: root.dragging ? 10 : (root.dropTargeted ? 5 : 0)
 
     // Keyboard accessibility
@@ -129,7 +134,17 @@ Item {
         interval: 320
         repeat: false
         onTriggered: {
-            if (dockItemMouse.containsMouse && !dockItemMouse.pressed && !root.isPopupOpen && !(root.parentWindowRef && root.parentWindowRef.hasActivePopup)) {
+            if (root._destroyed) return;
+            if (!dockItemMouse.containsMouse || dockItemMouse.pressed || root.dragging || root.isPopupOpen) return;
+            if (PopupService.hasActivePopup || (root.parentWindowRef && root.parentWindowRef.hasActivePopup)) return;
+            if (root.parentWindowRef && root.parentWindowRef.isRevealed === false) return;
+            if (!root.isStack && root.windowCount >= 1) {
+                root.tooltipActive = false;
+                root.hoverPreviewOpen = true;
+            } else {
+                if (root.parentWindowRef && root.parentWindowRef.activeHoverPreviewItem && root.parentWindowRef.activeHoverPreviewItem !== root) {
+                    root.parentWindowRef.activeHoverPreviewItem = null;
+                }
                 root.tooltipActive = true;
             }
         }
@@ -146,6 +161,7 @@ Item {
         if (menuOpen) {
             chooserOpen = false;
             stackOpen = false;
+            hoverPreviewOpen = false;
         }
         if (parentWindowRef && parentWindowRef.activePopupItem !== undefined) {
             if (menuOpen) {
@@ -160,6 +176,7 @@ Item {
         if (chooserOpen) {
             menuOpen = false;
             stackOpen = false;
+            hoverPreviewOpen = false;
         }
         if (parentWindowRef && parentWindowRef.activePopupItem !== undefined) {
             if (chooserOpen) {
@@ -174,6 +191,7 @@ Item {
         if (stackOpen) {
             menuOpen = false;
             chooserOpen = false;
+            hoverPreviewOpen = false;
         }
         if (parentWindowRef && parentWindowRef.activePopupItem !== undefined) {
             if (stackOpen) {
@@ -184,13 +202,35 @@ Item {
         }
     }
 
+    onHoverPreviewOpenChanged: {
+        if (hoverPreviewOpen) {
+            root.tooltipActive = false;
+        }
+        if (parentWindowRef && parentWindowRef.activeHoverPreviewItem !== undefined) {
+            if (hoverPreviewOpen) {
+                parentWindowRef.activeHoverPreviewItem = root;
+            } else if (parentWindowRef.activeHoverPreviewItem === root) {
+                parentWindowRef.activeHoverPreviewItem = null;
+            }
+        }
+    }
+
     Connections {
         target: root.parentWindowRef
+        ignoreUnknownSignals: true
         function onActivePopupItemChanged() {
             if (root.parentWindowRef && root.parentWindowRef.activePopupItem !== root) {
                 root.menuOpen = false;
                 root.chooserOpen = false;
                 root.stackOpen = false;
+            }
+            if (root.parentWindowRef && root.parentWindowRef.activePopupItem !== null) {
+                root.hoverPreviewOpen = false;
+            }
+        }
+        function onActiveHoverPreviewItemChanged() {
+            if (root.parentWindowRef && root.parentWindowRef.activeHoverPreviewItem !== root) {
+                root.hoverPreviewOpen = false;
             }
         }
         function onIconGeometryEpochChanged() {
@@ -198,22 +238,37 @@ Item {
         }
     }
 
+    function _runPendingIconGeometrySync() {
+        if (!root || root._destroyed) return;
+        root._geomSyncPending = false;
+        root.syncIconGeometry();
+    }
+
     function scheduleIconGeometrySync() {
-        if (root._geomSyncPending) return;
+        if (root._destroyed || root._geomSyncPending) return;
+        const win = root.parentWindowRef;
+        if (!win || typeof win.publishIconGeometry !== "function") return;
+        const geomReady = win.anyIconGeometryAvailable !== undefined
+            ? Boolean(win.anyIconGeometryAvailable)
+            : Boolean(win.nativeIconGeometryAvailable);
+        if (!geomReady && root._publishedGeomUuids.length === 0) return;
         root._geomSyncPending = true;
-        Qt.callLater(function() {
-            root._geomSyncPending = false;
-            root.syncIconGeometry();
-        });
+        // Pass the QML method reference (not an anonymous closure) so Qt ties
+        // callback lifetime to this delegate QObject and cancels on destruction.
+        Qt.callLater(root._runPendingIconGeometrySync);
     }
 
     function syncIconGeometry() {
+        if (!root || root._destroyed || !iconContainer) return;
         const win = root.parentWindowRef;
         if (!win || typeof win.publishIconGeometry !== "function") return;
+        const geomReady = win.anyIconGeometryAvailable !== undefined
+            ? Boolean(win.anyIconGeometryAvailable)
+            : Boolean(win.nativeIconGeometryAvailable);
         const nextUuids = root.isStack ? [] : IconGeometry.collectWindowUuids(root.appWindows);
         const diff = IconGeometry.diffUuids(root._publishedGeomUuids, nextUuids);
         if (diff.removed.length > 0 && typeof win.clearIconGeometry === "function") {
-            win.clearIconGeometry(diff.removed, iconContainer);
+            win.clearIconGeometry(diff.removed, iconContainer, root.appId, root.appWindows);
         }
         const ok = IconGeometry.shouldPublish({
             dockVisible: Boolean(win.visible),
@@ -225,19 +280,27 @@ Item {
             width: iconContainer.width,
             height: iconContainer.height
         });
-        if (ok && win.nativeIconGeometryAvailable) {
+        if (ok && geomReady) {
             const pt = iconContainer.mapToItem(null, 0, 0);
             const scrX = (win.modelData && win.modelData.x !== undefined) ? win.modelData.x : 0;
             const scrY = (win.modelData && win.modelData.y !== undefined) ? win.modelData.y : 0;
+            const localRect = IconGeometry.buildLocalGeometryRect(pt.x, pt.y, iconContainer.width, iconContainer.height);
             const rect = IconGeometry.buildGeometryRect(pt.x, pt.y, iconContainer.width, iconContainer.height, scrX, scrY);
-            if (rect.valid) {
-                win.publishIconGeometry(nextUuids, Qt.rect(rect.x, rect.y, rect.width, rect.height), iconContainer);
+            if (rect.valid && localRect.valid) {
+                win.publishIconGeometry(
+                    nextUuids,
+                    Qt.rect(rect.x, rect.y, rect.width, rect.height),
+                    iconContainer,
+                    Qt.rect(localRect.x, localRect.y, localRect.width, localRect.height),
+                    root.appId,
+                    root.appWindows
+                );
                 root._publishedGeomUuids = nextUuids;
                 return;
             }
         }
         if (root._publishedGeomUuids.length > 0 && typeof win.clearIconGeometry === "function") {
-            win.clearIconGeometry(root._publishedGeomUuids, iconContainer);
+            win.clearIconGeometry(root._publishedGeomUuids, iconContainer, root.appId, root.appWindows);
         }
         root._publishedGeomUuids = [];
     }
@@ -248,7 +311,11 @@ Item {
     onHeightChanged: root.scheduleIconGeometrySync()
     onAppWindowsChanged: root.scheduleIconGeometrySync()
     onDraggingChanged: root.scheduleIconGeometrySync()
-    onAppliedMagnifiedOffsetChanged: root.scheduleIconGeometrySync()
+    onAppliedMagnifiedOffsetChanged: {
+        if (!root.parentWindowRef || !root.parentWindowRef.isMagnifying) {
+            root.scheduleIconGeometrySync();
+        }
+    }
 
     onVisibleChanged: {
         if (!root.visible && root.dragging) {
@@ -267,14 +334,18 @@ Item {
         if (!root.isRunning && !root.isPinned && root.dragging) {
             root.cancelDrag();
         }
-        if (!root.isRunning && root.chooserOpen) {
+        if (!root.isRunning) {
             root.chooserOpen = false;
+            root.hoverPreviewOpen = false;
         }
     }
 
     onWindowCountChanged: {
         if (root.windowCount <= 1 && root.chooserOpen) {
             root.chooserOpen = false;
+        }
+        if (root.windowCount === 0 && root.hoverPreviewOpen) {
+            root.hoverPreviewOpen = false;
         }
     }
 
@@ -297,17 +368,22 @@ Item {
     }
 
     Component.onDestruction: {
+        root._destroyed = true;
+        root._geomSyncPending = false;
         if (root.dragging) {
             root.cancelDrag();
         }
         if (root._publishedGeomUuids.length > 0 && root.parentWindowRef && typeof root.parentWindowRef.clearIconGeometry === "function") {
-            root.parentWindowRef.clearIconGeometry(root._publishedGeomUuids, iconContainer);
+            root.parentWindowRef.clearIconGeometry(root._publishedGeomUuids, iconContainer, root.appId, root.appWindows);
             root._publishedGeomUuids = [];
         }
         tooltipDwellTimer.stop();
         clickBounceAnim.stop();
         if (parentWindowRef && parentWindowRef.activePopupItem === root) {
             parentWindowRef.activePopupItem = null;
+        }
+        if (parentWindowRef && parentWindowRef.activeHoverPreviewItem === root) {
+            parentWindowRef.activeHoverPreviewItem = null;
         }
         if (parentWindowRef && parentWindowRef.activeDragItem === root) {
             parentWindowRef.activeDragItem = null;
@@ -321,23 +397,25 @@ Item {
 
     // DOCK-004: lateral displacement along the layout axis, making room for
     // magnified neighbors. Applied as a transform on the WHOLE item (mouse,
-    // drop and popup anchor areas included) so hit targets follow the visual
-    // while the layout's rest geometry - which the magnification math measures
-    // against - stays stable (no feedback loop, no centering jumps).
+    // drop, indicator, and popup anchor areas included) so hit targets and
+    // indicators follow the visual in lockstep while rest geometry stays fixed.
+    // Phase-locked SmoothedAnimation avoids restart storms during pointer sweeps.
     transform: Translate {
         id: magTranslate
         x: root.isVerticalDock ? 0 : root.magnifiedOffset
         y: root.isVerticalDock ? root.magnifiedOffset : 0
         Behavior on x {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
         Behavior on y {
-            NumberAnimation {
-                duration: Theme.animDurationFast
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
     }
@@ -356,6 +434,7 @@ Item {
         root.menuOpen = false;
         root.chooserOpen = false;
         root.stackOpen = false;
+        root.hoverPreviewOpen = false;
         if (root.parentWindowRef) {
             if (root.parentWindowRef.activePopupItem !== undefined) {
                 root.parentWindowRef.activePopupItem = null;
@@ -648,11 +727,13 @@ Item {
         }
     }
 
-    // Subtle visual lift away from the dock edge during parabolic magnification
-    // while keeping DockItem's pointer hitbox anchored to its stable rest slot.
-    readonly property real _magnifyLift: (Theme.reducedMotion || root.dragging)
+    // Outward bloom away from the dock edge during parabolic magnification so
+    // the dock-facing baseline stays anchored cleanly inside the dock while
+    // DockItem's pointer hitbox remains stable. Strictly 0 when magnification
+    // or reduced motion is active.
+    readonly property real _magnifyLift: (Theme.reducedMotion || root.dragging || !ConfigService.dockMagnification)
         ? 0.0
-        : Math.max(0.0, root.targetScale - 1.0) * 9.0
+        : Math.max(0.0, root.targetScale - 1.0) * (root.baseSize * 0.52)
     readonly property real _liftX: root.dockEdge === "left" ? root._magnifyLift : (root.dockEdge === "right" ? -root._magnifyLift : 0.0)
     readonly property real _liftY: root.dockEdge === "bottom" ? -root._magnifyLift : (root.dockEdge === "top" ? root._magnifyLift : 0.0)
 
@@ -664,11 +745,12 @@ Item {
         radius: Theme.radiusMedium
         color: dockItemMouse.pressed ? Theme.alpha(Theme.primary, 0.28)
              : root.isPopupOpen ? Theme.alpha(Theme.primary, 0.22)
-             : dockItemMouse.containsMouse ? Theme.hoverFill
-             : (root.isCurrentAppActive ? Theme.alpha(Theme.primary, 0.10) : "transparent")
-        border.width: (root.isPopupOpen || root.dropTargeted || root.isCurrentAppActive) ? 1 : 0
+             : (dockItemMouse.containsMouse || root.hoverPreviewOpen) ? Theme.hoverFill
+             : (root.isCurrentAppActive ? Theme.alpha(Theme.primary, 0.12) : "transparent")
+        border.width: (root.isPopupOpen || root.dropTargeted || root.isCurrentAppActive || root.hoverPreviewOpen) ? 1 : 0
         border.color: root.dropTargeted ? Theme.primary
-            : (root.isPopupOpen ? Theme.alpha(Theme.primary, 0.55) : Theme.alpha(Theme.primary, 0.28))
+            : (root.isPopupOpen ? Theme.alpha(Theme.primary, 0.58)
+            : (root.hoverPreviewOpen ? Theme.glassBorder : Theme.alpha(Theme.primary, 0.30)))
         scale: root.targetScale
 
         transform: Translate {
@@ -676,19 +758,28 @@ Item {
             y: root.dragging ? dragProxy.y : root._liftY
             Behavior on x {
                 enabled: !root.dragging
-                NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing }
+                SmoothedAnimation {
+                    velocity: -1
+                    duration: Theme.motionDuration(110)
+                    reversingMode: SmoothedAnimation.Immediate
+                }
             }
             Behavior on y {
                 enabled: !root.dragging
-                NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing }
+                SmoothedAnimation {
+                    velocity: -1
+                    duration: Theme.motionDuration(110)
+                    reversingMode: SmoothedAnimation.Immediate
+                }
             }
         }
 
         Behavior on scale {
             enabled: !clickBounceAnim.running
-            NumberAnimation {
-                duration: Theme.motionDuration(iconContainer.scale > 1.0 ? 135 : 115)
-                easing.type: Theme.animEasing
+            SmoothedAnimation {
+                velocity: -1
+                duration: Theme.motionDuration(110)
+                reversingMode: SmoothedAnimation.Immediate
             }
         }
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -804,47 +895,64 @@ Item {
             badgeColor: Theme.primary
         }
 
-        // Multi-window / Running indicator pill cluster
-        Row {
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 2
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 3
-            visible: root.windowCount > 0
-            opacity: root.windowCount > 0 ? 1.0 : 0.0
+    }
+
+    // Running / active indicator cluster anchored to the screen-facing edge of
+    // DockItem so it glides laterally in lockstep with magTranslate while
+    // staying razor-sharp (unbloated by icon magnification scale) across all
+    // four dock edges.
+    Flow {
+        id: runningIndicator
+        flow: root.isVerticalDock ? Flow.TopToBottom : Flow.LeftToRight
+        anchors.bottom: root.dockEdge === "bottom" ? parent.bottom : undefined
+        anchors.top: root.dockEdge === "top" ? parent.top : undefined
+        anchors.left: root.dockEdge === "left" ? parent.left : undefined
+        anchors.right: root.dockEdge === "right" ? parent.right : undefined
+        anchors.horizontalCenter: !root.isVerticalDock ? parent.horizontalCenter : undefined
+        anchors.verticalCenter: root.isVerticalDock ? parent.verticalCenter : undefined
+        anchors.bottomMargin: root.dockEdge === "bottom" ? -1 : 0
+        anchors.topMargin: root.dockEdge === "top" ? -1 : 0
+        anchors.leftMargin: root.dockEdge === "left" ? -1 : 0
+        anchors.rightMargin: root.dockEdge === "right" ? -1 : 0
+        spacing: 3
+        visible: root.windowCount > 0 && !root.dragging
+        opacity: (root.windowCount > 0 && !root.dragging) ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
+
+        readonly property real mainSpan: root.isCurrentAppActive ? 10 : (root.windowCount >= 3 ? 3.5 : (root.windowCount === 2 ? 4.5 : 6))
+        readonly property real dotSpan: root.windowCount >= 3 ? 3.5 : 4.5
+
+        // Primary pill/dot
+        Rectangle {
+            width: root.isVerticalDock ? 3.5 : runningIndicator.mainSpan
+            height: root.isVerticalDock ? runningIndicator.mainSpan : 3.5
+            radius: 1.75
+            color: root.isCurrentAppActive ? Theme.accent : Theme.primary
+            opacity: root.isCurrentAppActive ? 1.0 : 0.82
+            Behavior on width { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
+            Behavior on height { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
             Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
+        }
 
-            // Dot 1 (Single window or first of multi)
-            Rectangle {
-                width: root.isCurrentAppActive ? 10 : (root.windowCount >= 3 ? 3.5 : (root.windowCount === 2 ? 4.5 : 6))
-                height: 3.5
-                radius: 1.75
-                color: root.isCurrentAppActive ? Theme.accent : Theme.primary
-                opacity: root.isCurrentAppActive ? 1.0 : 0.78
-                Behavior on width { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
-                Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
-            }
+        // Secondary dot (2+ windows)
+        Rectangle {
+            width: root.isVerticalDock ? 3.5 : runningIndicator.dotSpan
+            height: root.isVerticalDock ? runningIndicator.dotSpan : 3.5
+            radius: 1.75
+            color: root.isCurrentAppActive ? Theme.accent : Theme.primary
+            opacity: root.isCurrentAppActive ? 0.85 : 0.65
+            visible: root.windowCount >= 2
+        }
 
-            // Dot 2 (for 2+ windows)
-            Rectangle {
-                width: root.windowCount >= 3 ? 3.5 : 4.5
-                height: 3.5
-                radius: 1.75
-                color: root.isCurrentAppActive ? Theme.accent : Theme.primary
-                opacity: root.isCurrentAppActive ? 0.85 : 0.65
-                visible: root.windowCount >= 2
-            }
-
-            // Dot 3 (for 3+ windows)
-            Rectangle {
-                width: 3.5
-                height: 3.5
-                radius: 1.75
-                color: root.isCurrentAppActive ? Theme.accent : Theme.primary
-                opacity: root.isCurrentAppActive ? 0.7 : 0.55
-                visible: root.windowCount >= 3
-            }
+        // Tertiary dot (3+ windows)
+        Rectangle {
+            width: root.isVerticalDock ? 3.5 : 4
+            height: root.isVerticalDock ? 4 : 3.5
+            radius: 1.75
+            color: root.isCurrentAppActive ? Theme.accent : Theme.primary
+            opacity: root.isCurrentAppActive ? 0.72 : 0.55
+            visible: root.windowCount >= 3
         }
     }
 
@@ -852,15 +960,38 @@ Item {
         parentWindow: root.parentWindowRef
         anchorItem: iconContainer
         edge: root.dockEdge
-        offset: 4
+        offset: 6
         text: root.isStack
             ? (root.appName + (root.isAppsStack && root.stack.appIds && root.stack.appIds.length > 0
                 ? (" (" + root.stack.appIds.length + " Apps)") : ""))
             : (root.appName + (root.windowCount > 1 ? (" (" + root.windowCount + " Windows)") : ""))
-        show: root.tooltipActive && dockItemMouse.containsMouse && !dockItemMouse.pressed && !root.dragging && !root.isPopupOpen && !(root.parentWindowRef && root.parentWindowRef.hasActivePopup) && !(root.parentWindowRef && root.parentWindowRef.isDragging) && (root.parentWindowRef ? root.parentWindowRef.isRevealed : true)
+        show: root.tooltipActive && dockItemMouse.containsMouse && !dockItemMouse.pressed && !root.dragging && !root.isPopupOpen && !root.hoverPreviewOpen && !(root.parentWindowRef && root.parentWindowRef.hasActivePopup) && !(root.parentWindowRef && root.parentWindowRef.isDragging) && (root.parentWindowRef ? root.parentWindowRef.isRevealed : true)
     }
 
-    // Lazy-loaded Multi-Window Chooser Popup
+    // Lazy-loaded Passive Hover Window Preview (single-window & multi-window).
+    // Uses a dedicated non-grabbing PopupWindow instance (hoverMode: true ->
+    // grabFocus: false) so hover previews never steal keyboard focus and never
+    // mutate grabFocus on an already-mapped PopupWindow.
+    Loader {
+        id: hoverPreviewLoader
+        active: root.hoverPreviewOpen && !root.isPopupOpen && !root.dragging && !root.isStack && root.windowCount >= 1 && !PopupService.hasActivePopup
+        sourceComponent: WindowChooserPopup {
+            parentWindow: root.parentWindowRef || root.Window.window
+            anchorItem: iconContainer
+            edge: root.dockEdge
+            offset: 6
+            popupKind: "hover-preview"
+            hoverMode: true
+            anchorHovered: dockItemMouse.containsMouse
+            appId: root.appId
+            filterScreenName: root.filterScreenName
+            app: root.app
+            onWindowSelected: root.hoverPreviewOpen = false
+            onClosed: root.hoverPreviewOpen = false
+        }
+    }
+
+    // Lazy-loaded Interactive Multi-Window Chooser Popup (click-triggered, grabFocus: true)
     Loader {
         id: chooserLoader
         active: root.chooserOpen && root.windowCount > 1
@@ -869,6 +1000,7 @@ Item {
             anchorItem: iconContainer
             edge: root.dockEdge
             popupKind: "chooser"
+            hoverMode: false
             appId: root.appId
             filterScreenName: root.filterScreenName
             app: root.app
@@ -945,6 +1077,7 @@ Item {
     // Stacks toggle their popup (app grid / folder listing).
     function activateItem() {
         if (root.dragging) return false;
+        root.hoverPreviewOpen = false;
         clickBounceAnim.restart();
         root.attendToNotifications();
         if (root.isStack) {
@@ -1000,12 +1133,14 @@ Item {
 
     function toggleContextMenu() {
         if (root.dragging) return false;
+        root.hoverPreviewOpen = false;
         PopupService.toggle(iconContainer, root.menuOpen, v => { root.menuOpen = v; }, "menu");
         return true;
     }
 
     function launchNewInstance() {
         clickBounceAnim.restart();
+        root.hoverPreviewOpen = false;
         root.chooserOpen = false;
         root.menuOpen = false;
         root.attendToNotifications();
@@ -1023,12 +1158,16 @@ Item {
         return null;
     }
 
+    function _focusCurrentPopupFirstAction() {
+        if (!root || root._destroyed) return;
+        const popup = root.currentPopupItem();
+        if (popup && popup.focusFirstKeyboardAction) popup.focusFirstKeyboardAction();
+    }
+
     // Popups are xdg_popups without keyboard grab, so the focused Dock item forwards keys to them.
     function startPopupKeyboardNav() {
-        Qt.callLater(function() {
-            const popup = root.currentPopupItem();
-            if (popup && popup.focusFirstKeyboardAction) popup.focusFirstKeyboardAction();
-        });
+        if (root._destroyed) return;
+        Qt.callLater(root._focusCurrentPopupFirstAction);
     }
 
     function handleKeyEvent(event) {
@@ -1141,8 +1280,8 @@ Item {
         }
 
         onEntered: {
-            WindowService.refreshActiveWindow();
-            if (!root.dragging && !root.isPopupOpen && !(root.parentWindowRef && root.parentWindowRef.hasActivePopup) && !(root.parentWindowRef && root.parentWindowRef.isDragging)) {
+            if (!root.dragging && !root.isPopupOpen && !PopupService.hasActivePopup && !(root.parentWindowRef && root.parentWindowRef.hasActivePopup) && !(root.parentWindowRef && root.parentWindowRef.isDragging)) {
+                tooltipDwellTimer.interval = (root.parentWindowRef && root.parentWindowRef.hasActiveHoverPreview && !root.hoverPreviewOpen) ? 140 : 320;
                 tooltipDwellTimer.restart();
             }
         }
