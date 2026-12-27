@@ -5,3 +5,6 @@ VolumeControl 1.0 VolumeControl.qml
 BrightnessControl 1.0 BrightnessControl.qml
 MediaControl 1.0 MediaControl.qml
 SessionRow 1.0 SessionRow.qml
+NetworkPanel 1.0 NetworkPanel.qml
+AudioDevicePanel 1.0 AudioDevicePanel.qml
+PowerPanel 1.0 PowerPanel.qml

@@ -9,6 +9,7 @@ Surface {
 
     property var barWindowRef: null
     property string surfaceEdge: "top"
+    property bool popupOpen: false
 
     readonly property bool isVertical: surfaceEdge === "left" || surfaceEdge === "right"
     // Very thin vertical bars cannot fit "hh:mm" horizontally; stack the
@@ -20,10 +21,13 @@ Surface {
     elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
-    readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_clock"
     color: clockMouse.pressed ? Theme.pressFill
-        : (root.isSettingsActive ? Theme.alpha(Theme.primary, 0.16)
+        : (root.popupOpen ? Theme.alpha(Theme.primary, 0.18)
         : (clockMouse.containsMouse ? Theme.hoverFill : "transparent"))
+
+    onVisibleChanged: {
+        if (!root.visible && root.popupOpen) root.popupOpen = false;
+    }
 
     property string currentTime: ""
     property string currentDate: ""
@@ -105,11 +109,32 @@ Surface {
         }
     }
 
+    Loader {
+        id: popupLoader
+        active: root.popupOpen
+        sourceComponent: CalendarPopup {
+            parentWindow: root.barWindowRef || root.Window.window
+            anchorItem: root
+            edge: root.surfaceEdge
+            popupKind: "calendar"
+            onClosed: root.popupOpen = false
+        }
+    }
+
     MouseArea {
         id: clockMouse
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: KWinService.toggleKdeSettings("kcm_clock")
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                root.popupOpen = false;
+                PopupService.closeActivePopup();
+                KWinService.toggleKdeSettings("kcm_clock");
+            } else {
+                PopupService.toggle(root, root.popupOpen, v => { root.popupOpen = v; }, "calendar");
+            }
+        }
     }
 }

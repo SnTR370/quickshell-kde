@@ -14,6 +14,7 @@ Rectangle {
     property color activeColor: Theme.primary
     property string badgeText: ""
     property color badgeColor: Theme.primary
+    property bool showChevron: false
     property string tooltip: ""
     property var parentWindow: null
     property string surfaceEdge: "top"
@@ -101,6 +102,14 @@ Rectangle {
             text: root.badgeText
             badgeColor: root.badgeColor
             visible: root.badgeText.length > 0
+        }
+
+        // Subtle inline drill-down indicator
+        SvgIcon {
+            visible: root.showChevron
+            icon: "go-next"
+            size: 13
+            color: root.active ? Theme.alpha(Theme.foreground, 0.72) : Theme.foregroundMuted
         }
     }
 

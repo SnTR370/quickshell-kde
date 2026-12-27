@@ -6,6 +6,8 @@ import "."
 AnchoredPopup {
     id: root
 
+    accessibleName: "Control Center"
+
     readonly property real screenMaxHeight: {
         const scr = (root.parentWindow && root.parentWindow.screen) ? root.parentWindow.screen : null;
         if (scr && scr.height > 0) {
@@ -16,6 +18,11 @@ AnchoredPopup {
 
     implicitWidth: controlCenter.implicitWidth
     implicitHeight: controlCenter.implicitHeight
+
+    onClosed: controlCenter.resetPage()
+    onVisibleChanged: {
+        if (!root.visible) controlCenter.resetPage();
+    }
 
     ControlCenter {
         id: controlCenter
