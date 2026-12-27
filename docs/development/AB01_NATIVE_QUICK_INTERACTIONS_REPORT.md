@@ -96,3 +96,70 @@
 - [ ] KDE System Settings opens only via explicit secondary advanced-settings buttons or right-click shortcuts.
 - [ ] Dock live previews dismiss reliably without sticking; smooth magnification remains intact.
 - [ ] Existing popup dismissal, themes, colors, and saved pilot settings persist across restarts.
+
+---
+
+## 7. Addendum — Final Interaction & Customization (`9198136..HEAD`)
+
+Following the maintainer's physical desktop pilot of `9198136`, topbar quick-interaction indicators, dock live window preview dismissal, and the current theme direction were confirmed working and preserved intact. Three concrete remaining issues were diagnosed and resolved:
+
+- **Starting HEAD (follow-up):** `9198136`
+- **Follow-up Implementation Commits (`9198136..bba7c89`):**
+  - `000ac59` — `fix(controlcenter): stabilize mapped popup height and single-scroller page layout`
+  - `6437828` — `fix(brightness): stabilize multi-display delegates and isolate per-display control`
+  - `01f15a3` — `feat(settings,dock): add tabbed bar and dock size/opacity controls with defaults reset`
+  - `bba7c89` — `test(ux): add behavioral regressions for Control Center geometry, dual-display brightness, and appearance controls`
+
+### 7.1 Physical-Runtime Findings & Root Causes
+
+1. **P0 — Control Center Vertical Compression & Unclickability on Network Tile Click:**
+   - `ControlCenter.qml` dynamically changed `implicitHeight` based on `activePage` (`activeBodyHeight` switched between `mainCol.implicitHeight` and `detailCol.implicitHeight`), causing `ControlCenterPopup` (a mapped Wayland `xdg_popup`) to shrink/resize mid-session when clicking Network and again as Wi-Fi scan results updated or on Back navigation. On Wayland/KWin, resizing a mapped `PopupWindow` desynchronizes buffer geometry vs. input geometry, producing vertical squashing/flattening and displaced hit targets.
+   - `ControlCenter.qml`'s `ScrollView` also wrapped a plain `Item` with no explicit `height` and no `contentWidth: availableWidth`, stacked all 4 detail pages inside one `detailCol` `ColumnLayout`, and nested inner `ScrollView`s inside `NetworkPanel` and `AudioDevicePanel`.
+2. **P0 — Multi-Display Brightness Cross-Talk / Mid-Drag Delegate Destruction:**
+   - Both `BrightnessControl.qml` and `BrightnessPopup.qml` bound `Repeater { model: BrightnessService.displays }` directly to the JS array. Because `BrightnessService.setBrightnessForDisplay()` and `handleBrightnessChanged()` immutably replace `root.displays` on every step, Qt Quick destroyed and recreated **all** display delegates and `Slider`s synchronously mid-drag (dropping the active `MouseArea` grab and destabilizing stacked rows in Control Center overview).
+   - `BrightnessService.qml` also left `controlledDisplay` stale after updates, lacked `BrightnessRangeChanged` handling, lacked per-display echo tracking, and neither `Slider.qml` nor `BrightnessControl.qml` / `BrightnessPopup.qml` disabled individual unsupported displays (`maxBrightness <= 0` / `controllable === false`).
+3. **P1 — Inconvenient Top Bar & Dock Size/Opacity Customization:**
+   - `SettingsWindow.qml` was a single ~2,373-line continuous scroll page with no category navigation; Bar and Dock sizing/opacity controls were buried deep down without reset-to-default actions, had opacity floored at 40%, and `Dock.qml` did not explicitly call `resetMagnification()` + `bumpIconGeometryEpoch()` on `iconSizeChanged`.
+
+### 7.2 Actual Fixes Implemented
+
+- **Control Center Stable Popup Geometry (`ControlCenterPolicy.js`, `ControlCenter.qml`, `ControlCenterPopup.qml`, `NetworkPanel.qml`, `AudioDevicePanel.qml`):**
+  - Computed `ControlCenter.implicitHeight` strictly from overview natural height via `ControlCenterPolicy.stablePopupHeight` (page-independent, minimum 420px, clamped to `maxHeight`).
+  - Locked `ControlCenterPopup.implicitHeight` while mapped (`_lockedHeight` latched in both `Component.onCompleted` and `onVisibleChanged`, reset on close) so mapped `xdg_popup` geometry never mutates on page switches or background MPRIS/Wi-Fi updates.
+  - Fixed `ScrollView` with `contentWidth: availableWidth`, explicit viewport `height: ControlCenterPolicy.viewportContentHeight(...)`, independent sibling detail pages (zero hidden-sibling spacing interference), scroll reset on page switch, and `useInternalScroll: false` on embedded `NetworkPanel` / `AudioDevicePanel` (keeping internal list scrollbars active in standalone topbar popups).
+- **Independent Multi-Display Brightness (`BrightnessPolicy.js`, `BrightnessService.qml`, `discover_displays.py`, `Slider.qml`, `BrightnessControl.qml`, `BrightnessPopup.qml`):**
+  - Added stable `BrightnessService.displayIds` (only mutated on display discovery/hotplug, never on brightness changes) and switched both `BrightnessControl` and `BrightnessPopup` `Repeater`s to `model: BrightnessService.displayIds` + reactive `BrightnessService.displayForName(id, BrightnessService.displays)` lookup — eliminating mid-drag delegate destruction completely.
+  - Enforced strict canonical per-display paths (`/org/kde/ScreenBrightness/<dbusName>`), deduplication in `discover_displays.py` and `BrightnessPolicy.normalizeDisplays()`, immutable single-element updates preserving sibling object references (`===`), `BrightnessRangeChanged` handling, `controlledDisplay` synchronization, and qualified `org.kde.ScreenBrightness.Display.SetBrightness` dispatch with zero global fallback.
+  - Added honest `enabled: false` + `"Unsupported"` badge state for non-controllable displays (`maxBrightness <= 0`) and proper disabled interaction/cursor handling in `Slider.qml`.
+- **User-Controllable Top Bar & Dock Appearance (`ConfigService.qml`, `SettingsWindow.qml`, `Dock.qml`, `DockSeparator.qml`):**
+  - Added `defaultBar*` / `defaultDock*` constants and independent `ConfigService.resetBarAppearance()` / `ConfigService.resetDockAppearance()` helpers reusing existing persisted keys (`height`, `opacity`, `edgeOffset`, `iconSize` — zero duplicate keys) and marking `_dockOpacityExplicit = true` on dock opacity edits.
+  - Added 4-tab category navigation (`Appearance`, `Top Bar`, `Dock`, `System`) to `SettingsWindow.qml` and placed a dedicated **Top Bar & Dock Size & Opacity** card at the top of `Appearance` (as well as upgraded controls in `Top Bar` and `Dock` tabs) with live preview, crisp monospace readouts (`px` / `%`), `24..64 px` bar height, `28..72 px` dock icon size, `20%..100%` background-only opacity, `0..32 px` floating edge offsets, and independent Reset buttons.
+  - Wired `Dock.qml` `onIconSizeChanged` -> `resetMagnification()` + `bumpIconGeometryEpoch()` (updating minimization target rects, magnification headroom, blur, input mask, and exclusive zone live) and scaled `DockSeparator` length proportionally to `dockWindow.iconSize`.
+
+### 7.3 Follow-up Files Changed (`9198136..HEAD`)
+
+- **Added (3):** `modules/controlcenter/ControlCenterPolicy.js`, `services/brightness/BrightnessPolicy.js`, `tests/test_final_customization.py`.
+- **Modified (14):** `components/Slider.qml`, `modules/bar/BrightnessPopup.qml`, `modules/controlcenter/AudioDevicePanel.qml`, `modules/controlcenter/BrightnessControl.qml`, `modules/controlcenter/ControlCenter.qml`, `modules/controlcenter/ControlCenterPopup.qml`, `modules/controlcenter/NetworkPanel.qml`, `modules/dock/Dock.qml`, `modules/dock/DockSeparator.qml`, `modules/settings/SettingsWindow.qml`, `services/brightness/BrightnessService.qml`, `services/brightness/discover_displays.py`, `services/config/ConfigService.qml`, `docs/development/AB01_NATIVE_QUICK_INTERACTIONS_REPORT.md`.
+
+### 7.4 Follow-up Validation Evidence (Safe-by-Default per `AGENTS.md`)
+
+- **Verified behavioral & contract tests:**
+  - `python3 -m unittest tests.test_final_customization -v` -> **Ran 9 tests — OK**
+  - `python3 -m unittest discover -s tests` -> **Ran 736 tests in 84.645s — OK (`skipped=48` opt-in runtime tests)**
+  - `python3 -m unittest tests.test_dock_window_filter` -> **Ran 27 tests in 1.612s — OK**
+  - `python3 -m unittest modules/controlcenter/test_controlcenter.py` -> **Ran 9 tests in 0.009s — OK (`skipped=1` opt-in test)**
+  - `python3 -m unittest discover -s tools/rush/tests` -> **Ran 42 tests in 0.021s — OK**
+- **Verified static validation:**
+  - `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I . shell.qml components/*.qml modules/*/*.qml services/*/*.qml` -> **Exit 0**
+  - `/usr/bin/qmllint shell.qml components/*.qml modules/*/*.qml services/*/*.qml` -> **Exit 0**
+  - `git diff --check` -> **Exit 0**
+- **Unverified live compositor / hardware behavior (requires maintainer pilot):**
+  - Live KWin Wayland Control Center page transitions (Overview <-> Network/Audio/Display/Power) on both displays.
+  - Physical hardware backlight/DDC response of internal vs. external displays on NVIDIA RTX 3050 Ti + Plasma 6.8.4 PowerDevil: QS-KDE is verified to target strictly `/org/kde/ScreenBrightness/<dbusName>` via `org.kde.ScreenBrightness.Display.SetBrightness` without cross-mutating sibling display state or destroying sliders mid-drag; if both physical panels still dim simultaneously under direct single-display `SetBrightness`, the coupling would be inside KDE PowerDevil / KWin / GPU driver backlight handling (startup logs now print the exact discovered `dbusName`, internal/external flag, and range per display to verify immediately).
+  - Live visual inspection of Top Bar height/opacity and Dock icon size/opacity sliders, reset controls, blur/input regions, and restart persistence.
+
+### 7.5 Follow-up Manual Acceptance Checklist
+
+- [ ] Control Center: clicking Network, Audio, Display, and Power tiles keeps popup geometry undistorted and all controls clickable; Back returns cleanly to an undistorted Overview; tall lists scroll smoothly.
+- [ ] Dual-Display Brightness: dragging Display 1's slider in Control Center overview smoothly adjusts only Display 1 without snapping, losing drag grab, or reducing Display 2; dragging Display 2 affects only Display 2.
+- [ ] Bar & Dock Customization: opening Settings shows **Top Bar & Dock Size & Opacity** immediately on the Appearance tab (plus dedicated Top Bar / Dock tabs); live height, icon size, background-only opacity (`20%..100%`), floating edge offset, and Reset buttons work cleanly and persist after restarting QS-KDE.
