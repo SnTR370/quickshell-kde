@@ -12,11 +12,12 @@ Surface {
     // notification, so its dock badge persists until attended (DOCK-009).
     signal dismissed(var id, bool byUser)
 
-    implicitWidth: 320
-    implicitHeight: layout.implicitHeight + 20
-    radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.card, 0.95)
-    border.color: root.notification && root.notification.urgency === 2 ? Theme.error : Theme.border
+    implicitWidth: 328
+    implicitHeight: layout.implicitHeight + 22
+    elevation: 2
+    radius: Theme.radiusLarge
+    color: Theme.alpha(Theme.background, Theme.popupOpacity)
+    border.color: root.notification && root.notification.urgency === 2 ? Theme.alpha(Theme.error, 0.75) : Theme.glassBorder
     border.width: 1
 
     Timer {

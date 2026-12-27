@@ -136,7 +136,7 @@ class TestDockOpacityWiring(unittest.TestCase):
 
     def test_config_service_wiring(self):
         cfg = read("services/config/ConfigService.qml")
-        self.assertIn("property real dockOpacity: 0.92", cfg)
+        self.assertIn("property real dockOpacity: 0.76", cfg)
         self.assertIn("function setDockOpacity(op)", cfg)
         self.assertIn('"opacity": root.dockOpacity', cfg)
         # Load path clamps and marks the value explicit.

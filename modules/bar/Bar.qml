@@ -97,13 +97,13 @@ Variants {
         implicitHeight: barWindow.isVertical ? 0 : BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset)
         implicitWidth: barWindow.isVertical ? BarLayout.barWindowThickness(ConfigService.barHeight, barWindow.isFloating, barWindow.offset) : 0
         exclusionMode: ExclusionMode.Normal
-        exclusiveZone: BarLayout.barExclusiveZone(ConfigService.barHeight, barWindow.isFloating, barWindow.offset, ConfigService.barReserveSpace)
+        exclusiveZone: barWindow.visible ? BarLayout.barExclusiveZone(ConfigService.barHeight, barWindow.isFloating, barWindow.offset, ConfigService.barReserveSpace) : 0
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:bar"
 
         BackgroundEffect.blurRegion: Region {
-            item: ConfigService.blurEnabled ? barSurface : null
+            item: (ConfigService.blurEnabled && barWindow.visible) ? barSurface : null
             radius: barWindow.isFloating ? Theme.radiusMedium : 0
         }
 

@@ -38,33 +38,43 @@ AnchoredPopup {
     }
 
     implicitWidth: 240
-    implicitHeight: menuLayout.implicitHeight + 16
+    implicitHeight: menuLayout.implicitHeight + 20
 
     ColumnLayout {
         id: menuLayout
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        anchors.margins: 10
+        spacing: 5
 
         // Header
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            Layout.bottomMargin: 4
+            Layout.leftMargin: 2
+            Layout.rightMargin: 2
+            Layout.bottomMargin: 2
             spacing: 8
 
-            SvgIcon {
-                icon: DockStacks.stackIcon(root.stack)
-                size: 20
+            Rectangle {
+                implicitWidth: 26
+                implicitHeight: 26
+                radius: Theme.radiusSmall
+                color: Theme.subtleFill
+                border.width: 1
+                border.color: Theme.glassBorder
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: DockStacks.stackIcon(root.stack)
+                    size: 16
+                }
             }
 
             Text {
                 text: root.stack ? root.stack.title : ""
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -73,8 +83,7 @@ AnchoredPopup {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.border
-            opacity: 0.5
+            color: Theme.divider
         }
 
         // Open folder in file manager (folder stacks only)
@@ -83,7 +92,7 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 28
             radius: Theme.radiusSmall
-            color: openFmMouse.containsMouse ? Theme.hover : "transparent"
+            color: openFmMouse.containsMouse ? Theme.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
             RowLayout {

@@ -54,9 +54,9 @@ AnchoredPopup {
         // Track info card
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 68
+            implicitHeight: 70
             radius: Theme.radiusMedium
-            color: Theme.alpha(Theme.surfaceElevated, 0.65)
+            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.44 : 0.68)
             border.width: 1
             border.color: Theme.glassBorder
 

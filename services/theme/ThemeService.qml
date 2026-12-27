@@ -20,11 +20,13 @@ Singleton {
     readonly property string themeConfigFile: configDir + "/theme_config.json"
 
     property var availableThemes: [
-        { id: "breeze-dark", name: "Breeze Dark" },
-        { id: "breeze-light", name: "Breeze Light" },
-        { id: "catppuccin-mocha", name: "Catppuccin Mocha" },
-        { id: "nord", name: "Nord" },
-        { id: "tokyo-night", name: "Tokyo Night" }
+        { id: "aether-glass", name: "Aether Glass", swatchBg: "#111622", swatchAccent: "#5cb8ff" },
+        { id: "aether-light", name: "Aether Light", swatchBg: "#ebf1f8", swatchAccent: "#1a7fe8" },
+        { id: "breeze-dark", name: "Breeze Dark", swatchBg: "#232629", swatchAccent: "#3daee9" },
+        { id: "breeze-light", name: "Breeze Light", swatchBg: "#eff2f6", swatchAccent: "#1d8fe1" },
+        { id: "catppuccin-mocha", name: "Catppuccin Mocha", swatchBg: "#1e1e2e", swatchAccent: "#cba6f7" },
+        { id: "nord", name: "Nord", swatchBg: "#2e3440", swatchAccent: "#88c0d0" },
+        { id: "tokyo-night", name: "Tokyo Night", swatchBg: "#1a1b26", swatchAccent: "#7aa2f7" }
     ]
 
     // Separated lifecycle states:

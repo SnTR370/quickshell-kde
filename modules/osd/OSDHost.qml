@@ -36,14 +36,20 @@ Variants {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "quickshell:osd"
 
+        BackgroundEffect.blurRegion: Region {
+            item: (ConfigService.blurEnabled && osdWindow.visible) ? osdCard : null
+            radius: osdCard.radius
+        }
+
         BrightnessOSD {
+            id: osdCard
             anchors.centerIn: parent
             visible: osdWindow.visible
             opacity: osdWindow.visible ? 1.0 : 0.0
-            scale: osdWindow.visible ? 1.0 : 0.9
+            scale: (Theme.reducedMotion || osdWindow.visible) ? 1.0 : 0.94
 
             Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
-            Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Easing.OutBack } }
+            Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
         }
 
         Timer {

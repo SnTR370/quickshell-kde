@@ -19,17 +19,27 @@ AnchoredPopup {
         // Output Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            SvgIcon {
-                icon: AudioService.isHeadphone ? "audio-headphones" : "audio-speakers"
-                size: 20
-                color: AudioService.muted ? Theme.error : Theme.primary
+            Rectangle {
+                implicitWidth: 30
+                implicitHeight: 30
+                radius: 15
+                color: AudioService.muted ? Theme.alpha(Theme.error, 0.16) : Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.13)
+                border.width: 1
+                border.color: AudioService.muted ? Theme.alpha(Theme.error, 0.4) : Theme.alpha(Theme.primary, 0.34)
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: AudioService.isHeadphone ? "audio-headphones" : "audio-speakers"
+                    size: 16
+                    color: AudioService.muted ? Theme.error : Theme.primary
+                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 1
 
                 Text {
                     text: "Playback Device"
@@ -43,7 +53,7 @@ AnchoredPopup {
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -51,8 +61,10 @@ AnchoredPopup {
 
             IconButton {
                 size: 28
+                radius: 14
+                backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
-                iconSize: 16
+                iconSize: 15
                 tooltip: "Audio Settings"
                 onClicked: {
                     AudioService.openVolumeControl();

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import "../services"
 import "TooltipGeometry.js" as TooltipGeometry
 
@@ -66,12 +67,17 @@ Item {
             grabFocus: false
             color: "transparent"
 
+            BackgroundEffect.blurRegion: Region {
+                item: (ConfigService.blurEnabled && pop.visible) ? popupBubble : null
+                radius: popupBubble.radius
+            }
+
             Rectangle {
                 id: popupBubble
                 width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
                 height: popupLabel.implicitHeight + 8
                 radius: Theme.radiusMedium
-                color: Theme.alpha(Theme.card, 0.96)
+                color: Theme.alpha(Theme.card, Math.min(0.92, Theme.popupOpacity + 0.06))
                 border.color: Theme.glassBorder
                 border.width: 1
 
@@ -114,7 +120,7 @@ Item {
             width: Math.min(label.implicitWidth + 16, 360)
             height: label.implicitHeight + 8
             radius: Theme.radiusMedium
-            color: Theme.alpha(Theme.card, 0.96)
+            color: Theme.alpha(Theme.card, Math.min(0.92, Theme.popupOpacity + 0.06))
             border.color: Theme.glassBorder
             border.width: 1
             opacity: inlineBubbleHost.visible ? 1.0 : 0.0

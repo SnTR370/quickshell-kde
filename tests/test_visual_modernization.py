@@ -68,7 +68,9 @@ process.stdout.write(JSON.stringify(res));
         self.assertGreater(lum, 0.7, f"breeze-light background luminance unexpectedly low: {lum}")
 
         ts = read("services/theme/ThemeService.qml")
-        self.assertIn('{ id: "breeze-light", name: "Breeze Light" }', ts)
+        self.assertIn('{ id: "breeze-light", name: "Breeze Light"', ts)
+        self.assertIn('{ id: "aether-glass", name: "Aether Glass"', ts)
+        self.assertIn('{ id: "aether-light", name: "Aether Light"', ts)
 
     def test_02_theme_adaptive_tokens_and_reduced_motion(self):
         theme = read("services/theme/Theme.qml")

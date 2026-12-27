@@ -19,27 +19,39 @@ AnchoredPopup {
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            SvgIcon {
-                icon: "brightness-high"
-                size: 20
-                color: Theme.warning
+            Rectangle {
+                implicitWidth: 30
+                implicitHeight: 30
+                radius: 15
+                color: Theme.alpha(Theme.warning, Theme.isDarkTheme ? 0.18 : 0.13)
+                border.width: 1
+                border.color: Theme.alpha(Theme.warning, 0.36)
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    icon: "brightness-high"
+                    size: 16
+                    color: Theme.warning
+                }
             }
 
             Text {
                 text: "Display Brightness"
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Font.DemiBold
                 Layout.fillWidth: true
             }
 
             IconButton {
                 size: 28
+                radius: 14
+                backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
-                iconSize: 16
+                iconSize: 15
                 tooltip: "Display Settings"
                 onClicked: {
                     root.close();

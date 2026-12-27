@@ -14,9 +14,10 @@ Surface {
 
     implicitWidth: Math.max(220, Math.min(340, 140 + displayLabel.length * 7))
     implicitHeight: 64
+    elevation: 2
     radius: Theme.radiusLarge
-    color: Theme.alpha(Theme.card, 0.95)
-    border.color: Theme.border
+    color: Theme.alpha(Theme.background, Theme.popupOpacity)
+    border.color: Theme.glassBorder
     border.width: 1
 
     readonly property string iconName: {
