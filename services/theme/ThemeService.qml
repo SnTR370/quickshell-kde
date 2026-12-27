@@ -20,8 +20,8 @@ Singleton {
     readonly property string themeConfigFile: configDir + "/theme_config.json"
 
     property var availableThemes: [
-        { id: "aether-glass", name: "Aether Glass", swatchBg: "#111622", swatchAccent: "#5cb8ff" },
-        { id: "aether-light", name: "Aether Light", swatchBg: "#ebf1f8", swatchAccent: "#1a7fe8" },
+        { id: "aether-glass", name: "Aether Glass", swatchBg: "#0c1220", swatchAccent: "#4da8ff" },
+        { id: "aether-light", name: "Aether Light", swatchBg: "#eaf1fa", swatchAccent: "#1677e6" },
         { id: "breeze-dark", name: "Breeze Dark", swatchBg: "#232629", swatchAccent: "#3daee9" },
         { id: "breeze-light", name: "Breeze Light", swatchBg: "#eff2f6", swatchAccent: "#1d8fe1" },
         { id: "catppuccin-mocha", name: "Catppuccin Mocha", swatchBg: "#1e1e2e", swatchAccent: "#cba6f7" },

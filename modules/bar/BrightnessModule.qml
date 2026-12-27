@@ -15,6 +15,7 @@ Surface {
 
     implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_kscreen"

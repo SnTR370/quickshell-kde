@@ -17,6 +17,7 @@ Surface {
 
     implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_clock"
@@ -50,7 +51,7 @@ Surface {
         SvgIcon {
             icon: "preferences-system-time"
             size: BarStyle.iconSize
-            color: Theme.accent
+            color: Theme.primary
             visible: !root.isVertical
         }
 
@@ -91,12 +92,12 @@ Surface {
             implicitWidth: 3
             implicitHeight: 3
             radius: 1.5
-            color: Theme.alpha(Theme.foregroundMuted, 0.55)
+            color: Theme.alpha(Theme.foreground, 0.42)
         }
 
         Text {
             text: root.currentDate
-            color: Theme.foregroundMuted
+            color: Theme.alpha(Theme.foreground, 0.80)
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.captionSize
             font.weight: Font.Medium

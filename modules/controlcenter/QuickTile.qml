@@ -25,16 +25,16 @@ Rectangle {
     radius: Theme.radiusMedium
     color: root.active
         ? (mouseArea.pressed
-            ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.30 : 0.24)
+            ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.30 : 0.22)
             : (mouseArea.containsMouse
-                ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.24 : 0.19)
-                : Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.18 : 0.13)))
+                ? Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.25 : 0.18)
+                : Theme.alpha(root.activeColor, Theme.isDarkTheme ? 0.19 : 0.13)))
         : (mouseArea.pressed
             ? Theme.pressFill
-            : (mouseArea.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)))
+            : (mouseArea.containsMouse ? Theme.hoverFill : Theme.subtleFill))
     border.color: root.active
-        ? Theme.alpha(root.activeColor, mouseArea.containsMouse ? 0.78 : 0.48)
-        : (mouseArea.containsMouse ? Theme.alpha(Theme.foregroundMuted, 0.34) : Theme.glassBorder)
+        ? Theme.alpha(root.activeColor, mouseArea.containsMouse ? 0.75 : 0.45)
+        : (mouseArea.containsMouse ? Theme.glassBorder : Theme.divider)
     border.width: 1
 
     scale: Theme.reducedMotion ? 1.0 : (mouseArea.pressed ? 0.97 : 1.0)
@@ -87,7 +87,7 @@ Rectangle {
 
             Text {
                 text: root.subtitle
-                color: root.active ? Theme.alpha(Theme.foreground, 0.80) : Theme.foregroundMuted
+                color: root.active ? Theme.alpha(Theme.foreground, 0.86) : Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall - 1
                 elide: Text.ElideRight

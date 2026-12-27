@@ -16,8 +16,8 @@ Surface {
     implicitHeight: mainLayout.implicitHeight + 24
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)
-    border.color: Theme.glassBorder
+    color: Theme.subtleFill
+    border.color: Theme.divider
 
     ColumnLayout {
         id: mainLayout
@@ -64,6 +64,7 @@ Surface {
                 size: 24
                 icon: "preferences-system"
                 iconSize: 14
+                iconColor: Theme.foreground
                 tooltip: "Display Settings"
                 onClicked: {
                     root.actionTriggered();
@@ -128,10 +129,10 @@ Surface {
 
                         Text {
                             text: Math.round((dispItem.modelData.maxBrightness > 0 ? (dispItem.modelData.brightness / dispItem.modelData.maxBrightness) : 0) * 100) + "%"
-                            color: Theme.foregroundMuted
+                            color: Theme.foreground
                             font.family: Theme.fontFamilyMono
                             font.pixelSize: Theme.fontSizeSmall
-                            font.bold: true
+                            font.weight: Font.DemiBold
                             Layout.preferredWidth: 38
                             horizontalAlignment: Text.AlignRight
                         }
@@ -237,10 +238,10 @@ Surface {
 
                 Text {
                     text: BrightnessService.percentage + "%"
-                    color: Theme.foregroundMuted
+                    color: Theme.foreground
                     font.family: Theme.fontFamilyMono
                     font.pixelSize: Theme.fontSizeSmall
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     Layout.preferredWidth: 38
                     horizontalAlignment: Text.AlignRight
                 }

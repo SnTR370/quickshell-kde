@@ -46,7 +46,7 @@ AnchoredPopup {
                 icon: "window-close"
                 iconSize: 13
                 backgroundColor: Theme.subtleFill
-                iconColor: Theme.foregroundMuted
+                iconColor: Theme.foreground
                 onClicked: root.close()
             }
         }
@@ -56,9 +56,9 @@ AnchoredPopup {
             Layout.fillWidth: true
             implicitHeight: 70
             radius: Theme.radiusMedium
-            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.44 : 0.68)
+            color: Theme.subtleFill
             border.width: 1
-            border.color: Theme.glassBorder
+            border.color: Theme.divider
 
             RowLayout {
                 anchors.fill: parent

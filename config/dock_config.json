@@ -13,7 +13,7 @@
   "magnifyMaxScale": 1.5,
   "magnifyRadius": 80,
   "monitors": "all",
-  "opacity": 0.76,
+  "opacity": 0.70,
   "pinned": [
     "org.kde.dolphin",
     "org.kde.konsole",

@@ -229,19 +229,21 @@ Variants {
                         backgroundColor: Theme.subtleFill
                         icon: "window-close"
                         iconSize: 14
-                        iconColor: Theme.foregroundMuted
+                        iconColor: Theme.foreground
                         onClicked: settingsWin.closeSettings()
                     }
                 }
 
                 // Scrollable Settings Sections
                 ScrollView {
+                    id: settingsScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     ColumnLayout {
-                        width: parent.width - 16
+                        width: Math.max(0, settingsScroll.availableWidth - 10)
                         spacing: 14
 
                         // 0. Layout Presets
@@ -251,7 +253,8 @@ Variants {
                             implicitHeight: presetCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: presetCol
@@ -361,8 +364,8 @@ Variants {
                                     Layout.fillWidth: true
                                     implicitHeight: previewCol.implicitHeight + 16
                                     radius: Theme.radiusSmall
-                                    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
-                                    border.color: Theme.border
+                                    color: Theme.subtleFill
+                                    border.color: Theme.divider
                                     border.width: 1
 
                                     readonly property var pendingChanges: settingsWin.pendingPresetId !== ""
@@ -491,7 +494,8 @@ Variants {
                             implicitHeight: themeCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: themeCol
@@ -591,7 +595,8 @@ Variants {
                             implicitHeight: barCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: barCol
@@ -712,7 +717,7 @@ Variants {
                                     Layout.fillWidth: true
 
                                     Text {
-                                        text: "Reserve Screen Space (Struts)"
+                                        text: "Work Area Policy (Space Reservation)"
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -720,12 +725,23 @@ Variants {
                                     }
 
                                     IconButton {
-                                        text: ConfigService.barReserveSpace ? "Reserved (Apps Tile Below Bar)" : "Overlay (Apps Fill Behind Bar)"
+                                        text: ConfigService.barReserveSpace ? "Reserve Space (Recommended)" : "Overlay (Covers Windows)"
                                         size: 28
-                                        backgroundColor: ConfigService.barReserveSpace ? Theme.primary : Theme.surfaceVariant
-                                        iconColor: ConfigService.barReserveSpace ? Theme.contrastColor(Theme.primary) : Theme.foregroundMuted
+                                        backgroundColor: ConfigService.barReserveSpace ? Theme.primary : Theme.alpha(Theme.warning, 0.22)
+                                        iconColor: ConfigService.barReserveSpace ? Theme.contrastColor(Theme.primary) : Theme.warning
                                         onClicked: ConfigService.setBarReserveSpace(!ConfigService.barReserveSpace)
                                     }
+                                }
+
+                                Text {
+                                    text: ConfigService.barReserveSpace
+                                        ? "Reserves exact bar space (including any floating gap) so maximized windows and desktop icons stay clear of the bar. Existing Plasma panels are left untouched."
+                                        : "Overlay mode reserves zero work area and anchors to the physical screen edge — the bar can cover underlying window titlebars and desktop icons."
+                                    color: ConfigService.barReserveSpace ? Theme.foregroundMuted : Theme.warning
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeCaption
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
                                 }
 
                                 RowLayout {
@@ -847,7 +863,8 @@ Variants {
                             implicitHeight: traySettingsCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             readonly property var trayEntries: {
                                 const _policies = ConfigService.trayItemPolicies || {};
@@ -1011,7 +1028,8 @@ Variants {
                             implicitHeight: dockCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: dockCol
@@ -1539,7 +1557,8 @@ Variants {
                             implicitHeight: stacksCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: stacksCol
@@ -1575,8 +1594,10 @@ Variants {
                                         readonly property bool expanded: settingsWin.expandedStackId === modelData.id
                                         Layout.fillWidth: true
                                         implicitHeight: stackRowCol.implicitHeight + 16
+                                        elevation: 0
+                                        borderVisible: false
                                         radius: Theme.radiusSmall
-                                        color: Theme.alpha(Theme.background, 0.5)
+                                        color: Theme.subtleFill
 
                                         ColumnLayout {
                                             id: stackRowCol
@@ -1876,7 +1897,8 @@ Variants {
                             implicitHeight: profilesCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: profilesCol
@@ -1915,8 +1937,10 @@ Variants {
                                         readonly property bool expanded: settingsWin.expandedProfileScreen === profRow.screenName
                                         Layout.fillWidth: true
                                         implicitHeight: profRowCol.implicitHeight + 16
+                                        elevation: 0
+                                        borderVisible: false
                                         radius: Theme.radiusSmall
-                                        color: Theme.alpha(Theme.background, 0.5)
+                                        color: Theme.subtleFill
 
                                         ColumnLayout {
                                             id: profRowCol
@@ -2169,7 +2193,8 @@ Variants {
                             implicitHeight: notifCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: notifCol
@@ -2287,7 +2312,8 @@ Variants {
                             implicitHeight: kwinCol.implicitHeight + 20
                             elevation: 0
                             radius: Theme.radiusMedium
-                            color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.36 : 0.62)
+                            color: Theme.subtleFill
+                            border.color: Theme.divider
 
                             ColumnLayout {
                                 id: kwinCol

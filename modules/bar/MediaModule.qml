@@ -17,6 +17,7 @@ Surface {
     visible: MprisService.hasPlayers
     implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     color: mediaMouse.pressed ? Theme.pressFill

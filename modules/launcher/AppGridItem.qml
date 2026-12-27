@@ -23,11 +23,11 @@ Item {
         color: appMouse.pressed
             ? Theme.pressFill
             : (root.isSelected
-                ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
                 : (appMouse.containsMouse ? Theme.hoverFill : "transparent"))
         border.width: (root.isSelected || appMouse.containsMouse) ? 1 : 0
-        border.color: root.isSelected ? Theme.alpha(Theme.primary, 0.55) : Theme.glassBorder
-        scale: Theme.reducedMotion ? 1.0 : (appMouse.pressed ? 0.95 : (appMouse.containsMouse ? 1.03 : 1.0))
+        border.color: root.isSelected ? Theme.alpha(Theme.primary, 0.58) : Theme.glassBorder
+        scale: Theme.reducedMotion ? 1.0 : (appMouse.pressed ? 0.96 : (appMouse.containsMouse ? 1.02 : 1.0))
 
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
         Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -42,17 +42,19 @@ Item {
             height: 5
             radius: 2.5
             color: Theme.primary
-            opacity: 0.85
+            opacity: 0.90
         }
 
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 8
-            spacing: 6
+            spacing: 7
 
             SvgIcon {
                 icon: (root.app && root.app.icon) ? root.app.icon : "application-x-executable"
                 size: 42
+                Layout.preferredWidth: 42
+                Layout.preferredHeight: 42
                 Layout.alignment: Qt.AlignHCenter
             }
 
@@ -65,6 +67,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 maximumLineCount: 2
                 wrapMode: Text.Wrap
             }

@@ -14,6 +14,7 @@ Surface {
 
     implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: layout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     readonly property bool isSettingsActive: KWinService.activeKdeSettingsModule === "kcm_networkmanagement"
@@ -50,7 +51,7 @@ Surface {
 
         Text {
             text: NetworkService.connected ? (NetworkService.connectionType === "ethernet" ? "Wired" : (NetworkService.ssid || "Connected")) : "Offline"
-            color: NetworkService.connected ? Theme.foreground : Theme.foregroundMuted
+            color: NetworkService.connected ? Theme.foreground : Theme.alpha(Theme.foreground, 0.72)
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.fontSize
             font.weight: Font.Medium

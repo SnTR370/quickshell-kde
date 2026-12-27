@@ -11,8 +11,8 @@ Surface {
     implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + 24) : 0
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.44 : 0.68)
-    border.color: Theme.glassBorder
+    color: Theme.subtleFill
+    border.color: Theme.divider
 
     ColumnLayout {
         id: mediaLayout

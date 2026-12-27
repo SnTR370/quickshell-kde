@@ -12,26 +12,25 @@ Rectangle {
     border.color: Theme.glassBorder
     border.width: borderVisible ? 1 : 0
 
-    // Subtle top-to-bottom optical sheen on elevated translucent glass surfaces
-    // (pure Qt Quick Gradient, zero shader cost) for material depth over any
-    // wallpaper without muddy gradients or heavy box borders.
+    // Subtle top ambient glass luminosity on elevated floating translucent
+    // surfaces (elevation >= 2). Declared first at z: 0 so material lighting
+    // always paints above Surface's tinted background fill and strictly BEHIND
+    // all foreground text, icons, and interactive controls.
     Rectangle {
         id: glassSheen
         anchors.fill: parent
         anchors.margins: root.borderVisible ? 1 : 0
         radius: Math.max(0, root.radius - (root.borderVisible ? 1 : 0))
-        visible: root.elevation >= 1 && root.width > 4 && root.height > 4
+        visible: root.elevation >= 2 && root.width > 4 && root.height > 4
         gradient: Gradient {
             GradientStop { position: 0.0; color: Theme.glassSheenTop }
-            GradientStop { position: 0.36; color: "transparent" }
-            GradientStop { position: 1.0; color: Theme.glassSheenBottom }
+            GradientStop { position: 0.45; color: "transparent" }
         }
-        z: 99
+        z: 0
     }
 
-    // Subtle 1px inner specular highlight on elevated bordered glass surfaces.
-    // Lightweight rectangle outline (no shader pass) that gives floating bars,
-    // docks, and popups crisp edge definition in both dark and light themes.
+    // Restrained 1px inner rim lighting on elevated bordered glass panels,
+    // docks, and popups (elevation >= 2), strictly behind interactive content.
     Rectangle {
         id: innerRim
         anchors.fill: parent
@@ -40,8 +39,8 @@ Rectangle {
         color: "transparent"
         border.width: 1
         border.color: Theme.glassHighlight
-        visible: root.borderVisible && root.elevation >= 1 && root.width > 4 && root.height > 4
-        z: 100
+        visible: root.borderVisible && root.elevation >= 2 && root.width > 4 && root.height > 4
+        z: 0
     }
 
     Behavior on color { ColorAnimation { duration: Theme.animDurationNormal } }

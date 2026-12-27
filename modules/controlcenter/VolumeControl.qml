@@ -13,8 +13,8 @@ Surface {
     implicitHeight: mainLayout.implicitHeight + 24
     elevation: 0
     radius: Theme.radiusMedium
-    color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.38 : 0.65)
-    border.color: Theme.glassBorder
+    color: Theme.subtleFill
+    border.color: Theme.divider
 
     ColumnLayout {
         id: mainLayout
@@ -55,6 +55,7 @@ Surface {
                 size: 24
                 icon: "preferences-system"
                 iconSize: 14
+                iconColor: Theme.foreground
                 tooltip: "Audio Settings"
                 onClicked: {
                     root.actionTriggered();
@@ -95,10 +96,10 @@ Surface {
 
             Text {
                 text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
-                color: AudioService.muted ? Theme.error : Theme.foregroundMuted
+                color: AudioService.muted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.weight: Font.DemiBold
                 Layout.preferredWidth: 42
                 horizontalAlignment: Text.AlignRight
             }
@@ -144,10 +145,10 @@ Surface {
 
             Text {
                 text: AudioService.inputMuted ? "Muted" : (Math.round(AudioService.inputVolume * 100) + "%")
-                color: AudioService.inputMuted ? Theme.error : Theme.foregroundMuted
+                color: AudioService.inputMuted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
+                font.weight: Font.DemiBold
                 Layout.preferredWidth: 42
                 horizontalAlignment: Text.AlignRight
             }

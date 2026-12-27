@@ -73,6 +73,7 @@ Surface {
     visible: root.visibleItems.length > 0 || root.hasHiddenItems
     implicitHeight: root.isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: trayLayout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     color: "transparent"

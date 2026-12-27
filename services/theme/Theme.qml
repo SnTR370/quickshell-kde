@@ -51,51 +51,49 @@ Singleton {
     property real iconLarge: 32
     property real iconXLarge: 48
 
-    // Transparency, Shadows & Blur — balanced translucent defaults that pair
-    // with KWin BackgroundEffect blur while preserving text legibility across
-    // varied wallpapers.
-    property real barOpacity: 0.74
-    property real dockOpacity: 0.76
-    property real popupOpacity: 0.84
-    property real borderOpacity: 0.16
+    // Transparency, Shadows & Blur — clean translucent colored glass paired
+    // with KWin BackgroundEffect blur while preserving crisp text legibility.
+    property real barOpacity: 0.68
+    property real dockOpacity: 0.70
+    property real popupOpacity: 0.80
+    property real borderOpacity: 0.14
     property color shadowColor: "#000000"
-    property real shadowOpacity: 0.35
+    property real shadowOpacity: 0.32
     property bool blurEnabled: true
     property bool reducedMotion: false
 
     // Adaptive light/dark glass & elevation tokens derived from active theme
-    // so both dark/light presets and custom user themes keep consistent depth.
+    // so both dark/light presets and custom user themes keep clean depth
+    // without metallic glare or white haze.
     readonly property bool isDarkTheme: isDark(root.background)
     readonly property color glassHighlight: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.12)
-        : Qt.rgba(1.0, 1.0, 1.0, 0.78)
+        ? Qt.rgba(0.92, 0.96, 1.0, 0.075)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.44)
     readonly property color glassSheenTop: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.085)
-        : Qt.rgba(1.0, 1.0, 1.0, 0.56)
-    readonly property color glassSheenBottom: root.isDarkTheme
-        ? Qt.rgba(0.0, 0.0, 0.0, 0.06)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.025)
+        ? Qt.rgba(0.92, 0.96, 1.0, 0.042)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.28)
+    readonly property color glassSheenBottom: "transparent"
     readonly property color glassBackdrop: root.isDarkTheme
-        ? Qt.rgba(0.02, 0.04, 0.08, 0.34)
-        : Qt.rgba(0.08, 0.12, 0.20, 0.16)
+        ? Qt.rgba(0.02, 0.04, 0.08, 0.30)
+        : Qt.rgba(0.06, 0.10, 0.18, 0.14)
     readonly property color glassBorder: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.15)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.11)
+        ? Qt.rgba(0.90, 0.95, 1.0, 0.13)
+        : Qt.rgba(0.08, 0.14, 0.24, 0.11)
     readonly property color surfaceElevated: root.isDarkTheme
-        ? lighten(root.surface, 0.09)
+        ? lighten(root.surface, 0.08)
         : darken(root.surface, 0.03)
     readonly property color subtleFill: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.06)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.045)
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.055)
+        : Qt.rgba(0.06, 0.12, 0.24, 0.045)
     readonly property color hoverFill: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.115)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.075)
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.105)
+        : Qt.rgba(0.06, 0.12, 0.24, 0.08)
     readonly property color pressFill: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.17)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.12)
+        ? Qt.rgba(1.0, 1.0, 1.0, 0.16)
+        : Qt.rgba(0.06, 0.12, 0.24, 0.13)
     readonly property color divider: root.isDarkTheme
-        ? Qt.rgba(1.0, 1.0, 1.0, 0.10)
-        : Qt.rgba(0.0, 0.0, 0.0, 0.09)
+        ? Qt.rgba(0.88, 0.94, 1.0, 0.09)
+        : Qt.rgba(0.08, 0.14, 0.24, 0.085)
 
     // Typography
     property string fontFamily: "Noto Sans, sans-serif"

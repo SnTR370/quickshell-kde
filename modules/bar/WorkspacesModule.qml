@@ -14,6 +14,7 @@ Surface {
 
     implicitHeight: isVertical ? BarStyle.verticalItemHeight : BarStyle.itemHeight
     implicitWidth: rowLayout.implicitWidth + BarStyle.horizontalPadding
+    elevation: 0
     radius: Theme.radiusSmall
     borderVisible: false
     color: "transparent"

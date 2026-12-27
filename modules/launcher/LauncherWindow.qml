@@ -220,35 +220,35 @@ Variants {
                         backgroundColor: Theme.subtleFill
                         icon: "window-close"
                         iconSize: 15
-                        iconColor: Theme.foregroundMuted
+                        iconColor: Theme.foreground
                         tooltip: "Close (Esc)"
                         onClicked: launcherWin.closeLauncher()
                     }
                 }
 
-                // Main Content (Airy Category Sidebar + Divider + App Grid)
+                // Main Content (Clean Category Sidebar + Hairline Divider + App Grid)
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 12
 
-                    // Category Sidebar
+                    // Category Sidebar (tonal glass strip without heavy nested card border)
                     Rectangle {
-                        Layout.preferredWidth: 156
+                        Layout.preferredWidth: 168
                         Layout.fillHeight: true
                         radius: Theme.radiusMedium
-                        color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.34 : 0.56)
-                        border.width: 1
-                        border.color: Theme.glassBorder
+                        color: Theme.subtleFill
+                        border.width: 0
 
                         ScrollView {
+                            id: catScroll
                             anchors.fill: parent
                             anchors.margins: 6
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                             ColumnLayout {
-                                width: parent.availableWidth
+                                width: Math.max(0, catScroll.availableWidth)
                                 spacing: 3
 
                                 Repeater {
@@ -262,7 +262,7 @@ Variants {
                                         implicitHeight: 34
                                         radius: Theme.radiusSmall
                                         color: catItem.isCurrent
-                                            ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                                            ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
                                             : (catMouse.pressed ? Theme.pressFill : (catMouse.containsMouse ? Theme.hoverFill : "transparent"))
                                         border.width: catItem.isCurrent ? 1 : 0
                                         border.color: Theme.alpha(Theme.primary, 0.45)
@@ -271,23 +271,29 @@ Variants {
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
-                                            anchors.rightMargin: 8
-                                            spacing: 8
+                                            anchors.rightMargin: 10
+                                            spacing: 10
 
                                             SvgIcon {
+                                                Layout.preferredWidth: 16
+                                                Layout.preferredHeight: 16
+                                                Layout.alignment: Qt.AlignVCenter
                                                 icon: catItem.modelData.icon || "folder"
                                                 size: 16
-                                                color: catItem.isCurrent ? Theme.primary : Theme.foregroundMuted
+                                                color: catItem.isCurrent ? Theme.primary : Theme.foreground
                                             }
 
                                             Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                Layout.alignment: Qt.AlignVCenter
                                                 text: catItem.modelData.name
-                                                color: catItem.isCurrent ? Theme.foreground : Theme.foregroundMuted
+                                                color: catItem.isCurrent ? Theme.foreground : Theme.alpha(Theme.foreground, 0.84)
                                                 font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.pixelSize: Theme.fontSizeSmall + 1
                                                 font.weight: catItem.isCurrent ? Font.DemiBold : Font.Medium
                                                 elide: Text.ElideRight
-                                                Layout.fillWidth: true
+                                                maximumLineCount: 1
                                             }
                                         }
 
@@ -307,6 +313,14 @@ Variants {
                         }
                     }
 
+                    Rectangle {
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 4
+                        color: Theme.divider
+                    }
+
                     // Applications Grid (open translucent surface, no heavy nested card)
                     Item {
                         Layout.fillWidth: true
@@ -316,8 +330,8 @@ Variants {
                             id: appGrid
                             anchors.fill: parent
                             anchors.margins: 4
-                            cellWidth: 112
-                            cellHeight: 114
+                            cellWidth: 114
+                            cellHeight: 116
                             clip: true
                             model: launcherWin.searchResults
 

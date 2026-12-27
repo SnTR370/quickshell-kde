@@ -78,7 +78,7 @@ Surface {
                 backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
                 iconSize: 14
-                iconColor: Theme.foregroundMuted
+                iconColor: Theme.foreground
                 tooltip: "Shell Settings"
                 onClicked: {
                     // Second Settings entry point besides the Dock button,
@@ -96,7 +96,7 @@ Surface {
                 backgroundColor: Theme.subtleFill
                 icon: "window-close"
                 iconSize: 14
-                iconColor: Theme.foregroundMuted
+                iconColor: Theme.foreground
                 tooltip: "Close"
                 onClicked: root.closeRequested()
             }
