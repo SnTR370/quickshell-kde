@@ -296,39 +296,49 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             // Starting from "all" on 2 displays: both included
             const sAll = M.summarizeMonitorSelection("all", two);
             // Exclude HDMI-A-1 -> ["eDP-1"]
-            const r1 = M.toggleMonitorSelection("all", "HDMI-A-1", two);
+            const r1 = M.toggleMonitorSelection("all", "HDMI-A-1", two, false);
             const sOne = M.summarizeMonitorSelection(r1.nextFilter, two);
-            // Attempting to exclude last active eDP-1 must be blocked (no empty list, no surprise "all")
-            const rBlocked = M.toggleMonitorSelection(r1.nextFilter, "eDP-1", two);
-            // Re-including HDMI-A-1 normalizes back to "all"
-            const rReAll = M.toggleMonitorSelection(r1.nextFilter, "HDMI-A-1", two);
+            // Dock (allowZero=false): attempting to exclude last active eDP-1 must be blocked
+            const dockBlocked = M.toggleMonitorSelection(r1.nextFilter, "eDP-1", two, false);
+            // Top Bar (allowZero=true): excluding last active eDP-1 produces explicit "none"
+            const barZero = M.toggleMonitorSelection(r1.nextFilter, "eDP-1", two, true);
+            const sNone = M.summarizeMonitorSelection(barZero.nextFilter, two);
+            // Reselecting HDMI-A-1 from "none" yields ["HDMI-A-1"] (never ["none", "HDMI-A-1"])
+            const barReselectOne = M.toggleMonitorSelection("none", "HDMI-A-1", two, true);
+            // Reselecting eDP-1 then normalizes back to "all"
+            const barReselectAll = M.toggleMonitorSelection(barReselectOne.nextFilter, "eDP-1", two, true);
 
-            // 3 displays partial selection
-            const t1 = M.toggleMonitorSelection("all", "DP-1", three);
-            const t2 = M.toggleMonitorSelection(t1.nextFilter, "HDMI-A-1", three);
-            const tBlocked = M.toggleMonitorSelection(t2.nextFilter, "eDP-1", three);
-            const t3 = M.toggleMonitorSelection(t2.nextFilter, "HDMI-A-1", three);
-            const t4 = M.toggleMonitorSelection(t3.nextFilter, "DP-1", three);
+            // 3 displays partial selection (Dock guard vs Bar allowZero)
+            const t1 = M.toggleMonitorSelection("all", "DP-1", three, false);
+            const t2 = M.toggleMonitorSelection(t1.nextFilter, "HDMI-A-1", three, false);
+            const tDockBlocked = M.toggleMonitorSelection(t2.nextFilter, "eDP-1", three, false);
+            const tBarZero = M.toggleMonitorSelection(t2.nextFilter, "eDP-1", three, true);
+            const t3 = M.toggleMonitorSelection(t2.nextFilter, "HDMI-A-1", three, false);
+            const t4 = M.toggleMonitorSelection(t3.nextFilter, "DP-1", three, false);
 
-            // Single-monitor setup blocks excluding sole screen
-            const singleBlocked = M.toggleMonitorSelection("all", "eDP-1", ["eDP-1"]);
+            // Single-monitor setup: Dock blocks, Bar allows toggling to "none" and back to "all"
+            const singleDockBlocked = M.toggleMonitorSelection("all", "eDP-1", ["eDP-1"], false);
+            const singleBarZero = M.toggleMonitorSelection("all", "eDP-1", ["eDP-1"], true);
+            const singleBarRestore = M.toggleMonitorSelection("none", "eDP-1", ["eDP-1"], true);
 
-            // Legacy/empty compatibility
+            // Legacy/empty compatibility: [] and "primary" remain "all", distinct from "none"
             const sEmpty = M.summarizeMonitorSelection([], two);
             const sPrimary = M.summarizeMonitorSelection("primary", two);
 
             // Saved disconnected output allows enabling a connected output cleanly
             const sDisconn = M.summarizeMonitorSelection(["DP-9"], two);
-            const rDisconnAdd = M.toggleMonitorSelection(["DP-9"], "eDP-1", two);
+            const rDisconnAdd = M.toggleMonitorSelection(["DP-9"], "eDP-1", two, false);
 
             console.log(JSON.stringify({
-                sAll, r1, sOne, rBlocked, rReAll,
-                t1, t2, tBlocked, t3, t4,
-                singleBlocked, sEmpty, sPrimary, sDisconn, rDisconnAdd
+                sAll, r1, sOne, dockBlocked, barZero, sNone, barReselectOne, barReselectAll,
+                t1, t2, tDockBlocked, tBarZero, t3, t4,
+                singleDockBlocked, singleBarZero, singleBarRestore,
+                sEmpty, sPrimary, sDisconn, rDisconnAdd
             }));
             """
         )
         self.assertTrue(out["sAll"]["allSelected"])
+        self.assertFalse(out["sAll"]["noneSelected"])
         self.assertEqual(out["sAll"]["includedCount"], 2)
         self.assertEqual(out["sAll"]["includedNames"], ["eDP-1", "HDMI-A-1"])
 
@@ -337,27 +347,50 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         self.assertEqual(out["r1"]["nextFilter"], ["eDP-1"])
 
         self.assertFalse(out["sOne"]["allSelected"])
+        self.assertFalse(out["sOne"]["noneSelected"])
         self.assertEqual(out["sOne"]["includedCount"], 1)
         self.assertEqual(out["sOne"]["includedNames"], ["eDP-1"])
 
-        self.assertFalse(out["rBlocked"]["changed"])
-        self.assertTrue(out["rBlocked"]["blockedLast"])
-        self.assertEqual(out["rBlocked"]["nextFilter"], ["eDP-1"])
+        # Dock last-monitor guard preserved
+        self.assertFalse(out["dockBlocked"]["changed"])
+        self.assertTrue(out["dockBlocked"]["blockedLast"])
+        self.assertEqual(out["dockBlocked"]["nextFilter"], ["eDP-1"])
 
-        self.assertTrue(out["rReAll"]["changed"])
-        self.assertEqual(out["rReAll"]["nextFilter"], "all")
+        # Top Bar zero-monitor support via explicit "none"
+        self.assertTrue(out["barZero"]["changed"])
+        self.assertFalse(out["barZero"]["blockedLast"])
+        self.assertEqual(out["barZero"]["nextFilter"], "none")
+        self.assertTrue(out["sNone"]["isNoneToken"])
+        self.assertTrue(out["sNone"]["noneSelected"])
+        self.assertFalse(out["sNone"]["allSelected"])
+        self.assertEqual(out["sNone"]["includedCount"], 0)
+        self.assertEqual(out["sNone"]["includedNames"], [])
+
+        # Reselecting monitors from "none"
+        self.assertTrue(out["barReselectOne"]["changed"])
+        self.assertEqual(out["barReselectOne"]["nextFilter"], ["HDMI-A-1"])
+        self.assertTrue(out["barReselectAll"]["changed"])
+        self.assertEqual(out["barReselectAll"]["nextFilter"], "all")
 
         self.assertEqual(out["t1"]["nextFilter"], ["eDP-1", "HDMI-A-1"])
         self.assertEqual(out["t2"]["nextFilter"], ["eDP-1"])
-        self.assertTrue(out["tBlocked"]["blockedLast"])
-        self.assertFalse(out["tBlocked"]["changed"])
+        self.assertTrue(out["tDockBlocked"]["blockedLast"])
+        self.assertFalse(out["tDockBlocked"]["changed"])
+        self.assertTrue(out["tBarZero"]["changed"])
+        self.assertEqual(out["tBarZero"]["nextFilter"], "none")
         self.assertEqual(out["t3"]["nextFilter"], ["eDP-1", "HDMI-A-1"])
         self.assertEqual(out["t4"]["nextFilter"], "all")
 
-        self.assertTrue(out["singleBlocked"]["blockedLast"])
-        self.assertFalse(out["singleBlocked"]["changed"])
+        self.assertTrue(out["singleDockBlocked"]["blockedLast"])
+        self.assertFalse(out["singleDockBlocked"]["changed"])
+        self.assertTrue(out["singleBarZero"]["changed"])
+        self.assertEqual(out["singleBarZero"]["nextFilter"], "none")
+        self.assertTrue(out["singleBarRestore"]["changed"])
+        self.assertEqual(out["singleBarRestore"]["nextFilter"], "all")
 
+        # Legacy [] still means all (unambiguous vs "none")
         self.assertTrue(out["sEmpty"]["allSelected"])
+        self.assertFalse(out["sEmpty"]["noneSelected"])
         self.assertEqual(out["sEmpty"]["includedCount"], 2)
         self.assertTrue(out["sPrimary"]["allSelected"])
 
@@ -389,6 +422,7 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         fns_js = "\n\n".join(
             extract_fn(fn)
             for fn in (
+                "_jsArray",
                 "isScreenAllowed",
                 "setBarMonitors",
                 "_computeToggledMonitors",
@@ -399,10 +433,10 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         )
 
         script = (
-            "const vm = require('vm');\n"
             "let barSaves = 0, dockSaves = 0;\n"
             "const Quickshell = { screens: [{ name: 'eDP-1' }, { name: 'HDMI-A-1' }] };\n"
             "const root = {\n"
+            "  barEnabled: true,\n"
             "  barMonitors: 'all',\n"
             "  dockMonitors: 'all',\n"
             "  _markBarModified() {},\n"
@@ -411,6 +445,7 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             "function saveBarConfig() { barSaves += 1; }\n"
             "function saveDockConfig() { dockSaves += 1; }\n"
             f"{fns_js}\n"
+            "root._jsArray = _jsArray;\n"
             "root.isScreenAllowed = isScreenAllowed;\n"
             "root.setBarMonitors = setBarMonitors;\n"
             "root._computeToggledMonitors = _computeToggledMonitors;\n"
@@ -420,33 +455,46 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             "// 1. Bar excludes HDMI-A-1 -> ['eDP-1']; Dock stays 'all'\n"
             "const barExcludeHdmi = root.toggleBarMonitor('HDMI-A-1');\n"
             "const afterBarExclude = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
-            "// 2. Attempting to exclude sole Bar screen eDP-1 -> strict no-op, no save, never empty or 'all'\n"
-            "const barBlockLast = root.toggleBarMonitor('eDP-1');\n"
-            "const afterBarBlock = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
-            "// 3. Dock independently excludes eDP-1 -> ['HDMI-A-1']; Bar stays ['eDP-1']\n"
+            "// 2. Bar excludes last remaining monitor eDP-1 -> explicit 'none' (barEnabled stays true!)\n"
+            "const barExcludeLast = root.toggleBarMonitor('eDP-1');\n"
+            "const afterBarNone = { bar: root.barMonitors, barEnabled: root.barEnabled, dock: root.dockMonitors, barSaves, dockSaves };\n"
+            "// 3. Restart round-trip of 'none' via barStore.onLoadedValue expression must keep 'none' and hide both screens\n"
+            "const serializedBar = JSON.parse(JSON.stringify({ monitors: root.barMonitors }));\n"
+            "const reloadedBarMonitors = (serializedBar.monitors === 'primary' || serializedBar.monitors === 'default') ? 'all' : root._jsArray(serializedBar.monitors);\n"
+            "const barNoneAllowsEdp = root.isScreenAllowed(Quickshell.screens[0], reloadedBarMonitors);\n"
+            "const barNoneAllowsHdmi = root.isScreenAllowed(Quickshell.screens[1], reloadedBarMonitors);\n"
+            "// 4. Legacy empty array [] still allows both screens and setBarMonitors([]) stays 'all'\n"
+            "const legacyEmptyAllowsBoth = root.isScreenAllowed(Quickshell.screens[0], []) && root.isScreenAllowed(Quickshell.screens[1], []);\n"
+            "// 5. Reselecting HDMI-A-1 from 'none' enables ONLY HDMI-A-1\n"
+            "const barReselectHdmi = root.toggleBarMonitor('HDMI-A-1');\n"
+            "const afterBarReselectHdmi = {\n"
+            "  bar: root.barMonitors,\n"
+            "  edp: root.isScreenAllowed(Quickshell.screens[0], root.barMonitors),\n"
+            "  hdmi: root.isScreenAllowed(Quickshell.screens[1], root.barMonitors),\n"
+            "};\n"
+            "// 6. Dock independently excludes eDP-1 -> ['HDMI-A-1'] and STILL blocks excluding sole HDMI-A-1\n"
             "const dockExcludeEdp = root.toggleDockMonitor('eDP-1');\n"
-            "const afterDockExclude = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
-            "// 4. Dock blocks excluding sole HDMI-A-1\n"
+            "const afterDockExclude = { bar: root.barMonitors, dock: root.dockMonitors, dockSaves };\n"
             "const dockBlockLast = root.toggleDockMonitor('HDMI-A-1');\n"
-            "const afterDockBlock = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
-            "// 5. Re-including HDMI-A-1 on Bar restores 'all' while Dock stays ['HDMI-A-1']\n"
-            "const barReincludeHdmi = root.toggleBarMonitor('HDMI-A-1');\n"
-            "const afterBarReinclude = { bar: root.barMonitors, dock: root.dockMonitors };\n"
-            "// 6. Empty array fallback on setDockMonitors([]) -> 'all'\n"
+            "const afterDockBlock = { bar: root.barMonitors, dock: root.dockMonitors, dockSaves };\n"
+            "// 7. setDockMonitors('none') and setDockMonitors([]) both fall back safely to 'all'\n"
+            "root.setDockMonitors('none');\n"
+            "const dockNoneFallback = root.dockMonitors;\n"
             "root.setDockMonitors([]);\n"
-            "const afterEmptyFallback = root.dockMonitors;\n"
-            "// 7. Explicit setBarMonitors(['HDMI-A-1']) then setBarMonitors('all')\n"
-            "root.setBarMonitors(['HDMI-A-1']);\n"
-            "const barSinglePersisted = JSON.parse(JSON.stringify({ monitors: root.barMonitors }));\n"
-            "const barAllowsEdp = root.isScreenAllowed(Quickshell.screens[0], barSinglePersisted.monitors);\n"
-            "const barAllowsHdmi = root.isScreenAllowed(Quickshell.screens[1], barSinglePersisted.monitors);\n"
+            "const dockEmptyFallback = root.dockMonitors;\n"
+            "// 8. Bar 'All Displays' from 'none' restores both displays\n"
+            "root.setBarMonitors('none');\n"
             "root.setBarMonitors('all');\n"
-            "const barAllAllowsBoth = root.isScreenAllowed(Quickshell.screens[0], root.barMonitors) && root.isScreenAllowed(Quickshell.screens[1], root.barMonitors);\n"
+            "const barAllRestored = root.barMonitors === 'all' && root.isScreenAllowed(Quickshell.screens[0], root.barMonitors) && root.isScreenAllowed(Quickshell.screens[1], root.barMonitors);\n"
+            "// 9. Bar setBarMonitors([]) preserves legacy 'all' fallback\n"
+            "root.setBarMonitors([]);\n"
+            "const barEmptyLegacyFallback = root.barMonitors;\n"
             "console.log(JSON.stringify({\n"
-            "  barExcludeHdmi, afterBarExclude, barBlockLast, afterBarBlock,\n"
+            "  barExcludeHdmi, afterBarExclude, barExcludeLast, afterBarNone,\n"
+            "  reloadedBarMonitors, barNoneAllowsEdp, barNoneAllowsHdmi, legacyEmptyAllowsBoth,\n"
+            "  barReselectHdmi, afterBarReselectHdmi,\n"
             "  dockExcludeEdp, afterDockExclude, dockBlockLast, afterDockBlock,\n"
-            "  barReincludeHdmi, afterBarReinclude, afterEmptyFallback,\n"
-            "  barAllowsEdp, barAllowsHdmi, barAllAllowsBoth\n"
+            "  dockNoneFallback, dockEmptyFallback, barAllRestored, barEmptyLegacyFallback\n"
             "}));\n"
         )
         proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10)
@@ -459,12 +507,24 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         self.assertEqual(res["afterBarExclude"]["barSaves"], 1)
         self.assertEqual(res["afterBarExclude"]["dockSaves"], 0)
 
-        self.assertFalse(res["barBlockLast"])
-        self.assertEqual(res["afterBarBlock"]["bar"], ["eDP-1"])
-        self.assertEqual(res["afterBarBlock"]["barSaves"], 1)
+        self.assertTrue(res["barExcludeLast"])
+        self.assertEqual(res["afterBarNone"]["bar"], "none")
+        self.assertTrue(res["afterBarNone"]["barEnabled"])
+        self.assertEqual(res["afterBarNone"]["dock"], "all")
+        self.assertEqual(res["afterBarNone"]["barSaves"], 2)
+
+        self.assertEqual(res["reloadedBarMonitors"], "none")
+        self.assertFalse(res["barNoneAllowsEdp"])
+        self.assertFalse(res["barNoneAllowsHdmi"])
+        self.assertTrue(res["legacyEmptyAllowsBoth"])
+
+        self.assertTrue(res["barReselectHdmi"])
+        self.assertEqual(res["afterBarReselectHdmi"]["bar"], ["HDMI-A-1"])
+        self.assertFalse(res["afterBarReselectHdmi"]["edp"])
+        self.assertTrue(res["afterBarReselectHdmi"]["hdmi"])
 
         self.assertTrue(res["dockExcludeEdp"])
-        self.assertEqual(res["afterDockExclude"]["bar"], ["eDP-1"])
+        self.assertEqual(res["afterDockExclude"]["bar"], ["HDMI-A-1"])
         self.assertEqual(res["afterDockExclude"]["dock"], ["HDMI-A-1"])
         self.assertEqual(res["afterDockExclude"]["dockSaves"], 1)
 
@@ -472,17 +532,14 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         self.assertEqual(res["afterDockBlock"]["dock"], ["HDMI-A-1"])
         self.assertEqual(res["afterDockBlock"]["dockSaves"], 1)
 
-        self.assertTrue(res["barReincludeHdmi"])
-        self.assertEqual(res["afterBarReinclude"]["bar"], "all")
-        self.assertEqual(res["afterBarReinclude"]["dock"], ["HDMI-A-1"])
-
-        self.assertEqual(res["afterEmptyFallback"], "all")
-        self.assertFalse(res["barAllowsEdp"])
-        self.assertTrue(res["barAllowsHdmi"])
-        self.assertTrue(res["barAllAllowsBoth"])
+        self.assertEqual(res["dockNoneFallback"], "all")
+        self.assertEqual(res["dockEmptyFallback"], "all")
+        self.assertTrue(res["barAllRestored"])
+        self.assertEqual(res["barEmptyLegacyFallback"], "all")
 
     def test_06_displays_page_full_row_hitbox_and_clear_multiselection(self):
         displays = read("modules/settings/DisplaysPage.qml")
+        topbar_page = read("modules/settings/TopBarPage.qml")
         # Circular Flow chip hitbox bug must stay eliminated
         self.assertNotIn("width: parent.width - 16", displays)
         self.assertNotIn("selectedIndividually", displays)
@@ -493,10 +550,14 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         self.assertIn("dockSelectionSummary", displays)
         self.assertIn("isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)", displays)
         self.assertIn("isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)", displays)
-        self.assertIn("isLastActive: isIncluded && root.barSelectionSummary.includedCount <= 1", displays)
+        # Top Bar has NO Last Active guard; Dock preserves its Last Active guard
+        self.assertNotIn("root.barSelectionSummary.includedCount <= 1", displays)
+        self.assertIn("root.barSelectionSummary.noneSelected", displays)
         self.assertIn("isLastActive: isIncluded && root.dockSelectionSummary.includedCount <= 1", displays)
         self.assertIn("id: barRowMouse", displays)
         self.assertIn("id: dockRowMouse", displays)
+        # TopBarPage truthfully reflects explicit "none" output selection
+        self.assertIn('ConfigService.barMonitors === "none"', topbar_page)
 
     def test_07_topbar_navigation_icon_valid_and_installed(self):
         # Missing Breeze icon "view-top-bottom" must not appear anywhere in Settings

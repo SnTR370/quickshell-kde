@@ -82,6 +82,14 @@ console.log(JSON.stringify({
         self.assertIn("right: false", src)
         self.assertIn("mask: Region {\n            item: mainContainer\n        }", src)
         self.assertIn("Window.onActiveChanged:", src)
+        # Window attached property must be on Item-derived mainContainer, not PanelWindow
+        main_idx = src.index("id: mainContainer")
+        win_active_idx = src.index("Window.onActiveChanged:")
+        self.assertGreater(
+            win_active_idx,
+            main_idx,
+            "Window.onActiveChanged must be attached to Item-derived mainContainer, not PanelWindow",
+        )
         self.assertIn("PopupService", src)
         self.assertIn("KWinService", src)
         self.assertIn("Keys.onEscapePressed: launcherWin.closeLauncher()", src)
