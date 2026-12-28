@@ -51,6 +51,16 @@ chmod +x QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
   [installer/packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
   (also included inside the AppImage under
   `usr/share/licenses/qs-kde-arena-manager/`).
+- **Known `v0.1.1` release-selection limitation:** The immutable `arena-manager-v0.1.1`
+  AppImage was built before shell release discovery was decoupled from GitHub's
+  repository-wide `/releases/latest` endpoint and extended with multi-page
+  pagination. Once `arena-manager-v0.1.1` is promoted to repository-level Latest,
+  the `v0.1.1` binary still excludes `arena-manager-*` and selects `ab.0.1` first
+  by `published_at` (with a `"Published"` label), **however** if a newer
+  experimental shell pre-release is published before the next Manager release
+  (`v0.1.2+`), `v0.1.1` would sort that newer pre-release ahead of `ab.0.1`
+  (and `v0.1.1` queries only the first 30 releases). Both limitations are fixed
+  in the repository for future Manager builds.
 
 Every mutating command accepts `--dry-run` (print the plan, change
 nothing). `install`/`update` accept `--version ID`,

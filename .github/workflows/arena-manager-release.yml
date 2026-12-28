@@ -87,7 +87,7 @@ jobs:
           name: QS-KDE-Arena-Manager-${{ steps.ver.outputs.version }}-x86_64
           path: dist-appimage/
 
-      - name: Publish independent GitHub Release (preserving ab.0.1 as Latest)
+      - name: Publish independent GitHub Release (pre-release until physical acceptance)
         if: startsWith(github.ref, 'refs/tags/arena-manager-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,23 +97,7 @@ jobs:
           ASSET="QS-KDE-Arena-Manager-${VER}-x86_64.AppImage"
           SHA_LINE="$(cat "dist-appimage/${ASSET}.sha256")"
           cat > release-notes.md <<EOF
-          ## QS-KDE Arena Manager v${VER} — Standalone Portable AppImage
-
-          Independently packaged graphical installer, updater, and recovery manager for **QS-KDE** (built with Python + PySide6 / Qt Quick, wrapping the transactional Arena Installer CLI).
-
-          > **Important:**
-          > - This is an independent **pre-release** of **Arena Manager**, **pending physical maintainer acceptance** on the freshly downloaded artifact.
-          > - The latest QS-KDE desktop shell release remains **[\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)**.
-
-          ### What Changed in v${VER}
-
-          - **Reliable native Wayland startup:** Defaults to Qt Quick's software rendering backend before scene creation (preserving explicit \`QT_QUICK_BACKEND\` / \`QSG_RHI_BACKEND\` overrides and never forcing X11/XWayland or leaking Manager rendering env vars to host processes / QS-KDE).
-          - **Verified cross-distro TLS CA discovery:** Resolves host system CA bundles (including Arch's \`/etc/ssl/certs/ca-certificates.crt\`) and lazy OpenSSL \`capath\` directories with mandatory certificate and hostname verification, keeping the GUI open with recoverable TLS diagnostics if CA discovery fails.
-          - **Fontconfig packaging fix:** Excludes Ubuntu 22.04's bundled \`libfontconfig.so.1\` so Qt uses the host's matching Fontconfig library for \`/etc/fonts/conf.d/\`.
-          - **Honest host runtime compatibility diagnostics:** Static-first inspection separates required dependency presence from Quickshell/Qt build-vs-runtime alignment (\`Qt version aligned\` vs \`Compatibility warning\` vs \`Not verified\`).
-          - **UX polish:** Safely sanitized Markdown release notes (no remote resource loading), dark/light themed checkboxes, official QS-KDE application icon, explicit confirmation before install/update, and clean \`SIGINT\`/\`SIGTERM\` shutdown.
-
-          ### Download & Verify
+          ### Install & Run (Portable x86_64 AppImage)
 
           \`\`\`sh
           # Verify SHA-256 before running
@@ -123,27 +107,34 @@ jobs:
           \`\`\`
 
           - **SHA-256:** \`${SHA_LINE}\`
+          - **Supported scope:** Linux \`x86_64\` with \`glibc >= 2.35\` and FUSE2/FUSE3 (or pass \`--appimage-extract-and-run\`). Verified on Arch Linux with KDE Plasma 6 and KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
+          - **What it installs:** Official QS-KDE desktop shell releases (currently [\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)), selected independently of GitHub's repository-level Latest marker.
+
+          ---
+
+          ## Arena Manager v${VER}
+
+          Standalone graphical installer, updater, rollback, repair, and uninstall manager for **QS-KDE** (Python + PySide6 / Qt Quick wrapping the transactional Arena Installer CLI). Independent of QS-KDE's active \`current\` symlink and \`shell.qml\`.
+
+          > **Pre-release gate:** Newly built Manager releases start as pre-releases **pending physical maintainer acceptance** before promotion to repository-level Latest.
+
           - **Source commit:** \`${{ steps.ver.outputs.commit }}\`
           - **Build environment:** GitHub Actions \`ubuntu-22.04\` (\`x86_64\`, glibc 2.35, Python 3.12, hash-pinned \`PySide6-Essentials==6.8.3\` / \`shiboken6==6.8.3\` / \`pyinstaller==6.22.3\`, pinned \`appimagetool 1.9.1\`).
-
-          ### Compatibility & Limitations
-
-          - Built for Linux \`x86_64\` systems with glibc >= 2.35 and FUSE2/FUSE3 (or use \`--appimage-extract-and-run\`).
-          - Targeted and verified against Arch Linux with KDE Plasma 6 / KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
-          - Arena Manager remains independent of QS-KDE's active \`current\` symlink and \`shell.qml\`, so it stays usable for rollback, repair, or uninstall even if an installed QS-KDE release fails to start.
 
           ### Bundled Licenses & Redistribution Notices
 
           See the attached \`THIRD_PARTY_NOTICES.md\` (also bundled inside \`usr/share/licenses/qs-kde-arena-manager/\` within the AppImage) for MIT, PSF-2.0, PyInstaller Bootloader Exception, and Qt 6 / PySide6 LGPL-3.0-only relinking/source notices.
           EOF
 
-          # --prerelease keeps the desktop shell release (ab.0.1) as GitHub's Latest release
+          # Keep --prerelease on initial tag build until physical acceptance passes;
+          # promote post-acceptance via:
+          #   gh release edit "${TAG}" --title "Arena Manager v${VER}" --prerelease=false --latest
           gh release create "${TAG}" \
             "dist-appimage/${ASSET}" \
             "dist-appimage/${ASSET}.sha256" \
             "dist-appimage/THIRD_PARTY_NOTICES.md" \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "QS-KDE Arena Manager v${VER}" \
+            --title "Arena Manager v${VER}" \
             --notes-file release-notes.md \
             --prerelease \
             --verify-tag
