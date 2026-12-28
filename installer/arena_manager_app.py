@@ -35,7 +35,15 @@ ARENA_MANAGER_VERSION = "0.1.0"
 
 
 def _dispatch_internal_arena_cli(argv: list) -> int:
-    """Internal entry point for frozen AppImage subprocess delegation."""
+    """Internal entry point for frozen AppImage subprocess delegation.
+
+    Restores clean host environment BEFORE running Arena CLI so host tools
+    invoked by Arena (quickshell, cmake, g++, qmake6, qdbus6, fc-list) never
+    inherit PyInstaller's bundled _MEIPASS LD_LIBRARY_PATH / Qt paths.
+    """
+    clean = core.host_subprocess_env(dict(os.environ))
+    os.environ.clear()
+    os.environ.update(clean)
     return arena.main(argv)
 
 

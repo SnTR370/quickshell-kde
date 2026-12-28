@@ -43,6 +43,8 @@ STRIPPED_BUNDLE_VARS = (
     "OWD",
     "ARGV0",
     "PYINSTALLER_RESET_ENVIRONMENT",
+    "LD_LIBRARY_PATH_ORIG",
+    "_MEIPASS2",
 )
 
 
@@ -64,35 +66,42 @@ def host_subprocess_env(base_env: "dict | None" = None) -> dict:
     out = dict(src)
 
     # Detect whether any AppImage / PyInstaller bundle markers are active
+    meipass = getattr(sys, "_MEIPASS", None)
     bundled = bool(
         getattr(sys, "frozen", False)
+        or meipass
         or src.get("APPIMAGE")
         or src.get("APPDIR")
+        or "LD_LIBRARY_PATH_ORIG" in src
         or any(f"ARENA_ORIG_{k}" in src or f"ARENA_ORIG_{k}_UNSET" in src for k in ISOLATED_ENV_VARS)
     )
     if bundled:
+        prefixes = [p for p in (src.get("APPDIR"), meipass, "/tmp/.mount_") if p]
         for var in ISOLATED_ENV_VARS:
             orig_key = f"ARENA_ORIG_{var}"
             unset_key = f"ARENA_ORIG_{var}_UNSET"
+            pyi_orig_key = f"{var}_ORIG"
             if orig_key in src:
                 out[var] = src[orig_key]
             elif unset_key in src:
                 out.pop(var, None)
+            elif pyi_orig_key in src:
+                if src[pyi_orig_key]:
+                    out[var] = src[pyi_orig_key]
+                else:
+                    out.pop(var, None)
             else:
-                # Fallback: strip any entry pointing inside APPDIR or _MEIPASS
                 val = out.get(var)
-                if val:
-                    prefixes = [p for p in (src.get("APPDIR"), getattr(sys, "_MEIPASS", None)) if p]
-                    if prefixes:
-                        kept = [
-                            part
-                            for part in val.split(os.pathsep)
-                            if part and not any(part.startswith(pref) for pref in prefixes)
-                        ]
-                        if kept:
-                            out[var] = os.pathsep.join(kept)
-                        else:
-                            out.pop(var, None)
+                if val and prefixes:
+                    kept = [
+                        part
+                        for part in val.split(os.pathsep)
+                        if part and not any(part.startswith(pref) for pref in prefixes)
+                    ]
+                    if kept:
+                        out[var] = os.pathsep.join(kept)
+                    else:
+                        out.pop(var, None)
         for var in STRIPPED_BUNDLE_VARS:
             out.pop(var, None)
 

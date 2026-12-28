@@ -94,23 +94,42 @@ def sha256_file(path: Path) -> str:
 
 
 def copy_dist_licenses(pkg_name: str, dest_dir: Path) -> int:
-    """Copy license/notice files shipped inside an installed Python wheel's
-    dist-info directory into AppDir for LGPLv3/MIT redistribution compliance."""
+    """Copy license/notice/metadata files shipped inside an installed Python
+    wheel's dist-info (including PEP 639 `licenses/` subtrees) into AppDir."""
     copied = 0
-    try:
-        dist = importlib.metadata.distribution(pkg_name)
-    except importlib.metadata.PackageNotFoundError:
+    dist = None
+    for candidate in (pkg_name, pkg_name.replace("-", "_")):
+        try:
+            dist = importlib.metadata.distribution(candidate)
+            break
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    if dist is None:
         return 0
     dest_dir.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    dist_path = getattr(dist, "_path", None)
+    if dist_path and Path(dist_path).is_dir():
+        for src in sorted(Path(dist_path).rglob("*")):
+            if not src.is_file():
+                continue
+            low = src.name.lower()
+            if any(tok in low for tok in ("license", "copying", "notice")) or src.name == "METADATA":
+                rel_name = str(src.relative_to(dist_path)).replace(os.sep, "_")
+                if rel_name not in seen:
+                    shutil.copy2(src, dest_dir / rel_name)
+                    seen.add(rel_name)
+                    copied += 1
     for rel in dist.files or []:
         rel_str = str(rel)
-        lower = rel_str.lower()
-        if any(tok in lower for tok in ("license", "copying", "notice")):
+        if any(tok in rel_str.lower() for tok in ("license", "copying", "notice")):
             src = Path(dist.locate_file(rel))
             if src.is_file():
-                out = dest_dir / Path(rel_str).name
-                shutil.copy2(src, out)
-                copied += 1
+                out_name = Path(rel_str).name
+                if out_name not in seen:
+                    shutil.copy2(src, dest_dir / out_name)
+                    seen.add(out_name)
+                    copied += 1
     return copied
 
 
@@ -203,7 +222,26 @@ def build_appimage(
         shutil.copy2(pkg_dir / "THIRD_PARTY_NOTICES.md", lic_dir / "THIRD_PARTY_NOTICES.md")
         ps_count = copy_dist_licenses("PySide6-Essentials", lic_dir / "pyside6")
         sh_count = copy_dist_licenses("shiboken6", lic_dir / "shiboken6")
-        print(f"Bundled license files: PySide6-Essentials={ps_count}, shiboken6={sh_count}")
+        pyi_count = copy_dist_licenses("pyinstaller", lic_dir / "pyinstaller")
+        # Include verbatim LGPL-3.0 / GPL-3.0 texts when provided by build OS (Ubuntu /usr/share/common-licenses)
+        sys_lic_count = 0
+        for src_lic, dst_name in (
+            (Path("/usr/share/common-licenses/LGPL-3"), "LGPL-3.0.txt"),
+            (Path("/usr/share/common-licenses/GPL-3"), "GPL-3.0.txt"),
+        ):
+            if src_lic.is_file():
+                shutil.copy2(src_lic, lic_dir / dst_name)
+                sys_lic_count += 1
+        (lic_dir / "PYTHON-PSF-NOTICE.txt").write_text(
+            "Python Software Foundation License Version 2 (PSF-2.0)\n\n" + sys.copyright + "\n",
+            encoding="utf-8",
+        )
+        print(
+            f"Bundled license files: PySide6-Essentials={ps_count}, "
+            f"shiboken6={sh_count}, pyinstaller={pyi_count}, system_lgpl_gpl={sys_lic_count}"
+        )
+        if ps_count == 0 or sh_count == 0:
+            raise RuntimeError("Expected PySide6-Essentials and shiboken6 license/metadata notices in AppDir")
 
         artifact_name = f"QS-KDE-Arena-Manager-{version}-x86_64.AppImage"
         artifact_path = output_dir / artifact_name

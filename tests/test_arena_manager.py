@@ -417,6 +417,18 @@ class TestArenaManagerControllerAndIsolation(unittest.TestCase):
         self.assertNotIn("APPIMAGE", cleaned)
         self.assertFalse(any(k.startswith("ARENA_ORIG_") for k in cleaned))
 
+        # Also verify PyInstaller LD_LIBRARY_PATH_ORIG restoration when AppRun vars absent
+        pyi_env = {
+            "HOME": "/tmp/fakehome",
+            "LD_LIBRARY_PATH": "/tmp/.mount_arena/usr/bin/_internal",
+            "LD_LIBRARY_PATH_ORIG": "",
+            "QT_PLUGIN_PATH": "/tmp/.mount_arena/usr/bin/_internal/PySide6/Qt/plugins",
+        }
+        cleaned_pyi = core.host_subprocess_env(pyi_env)
+        self.assertNotIn("LD_LIBRARY_PATH", cleaned_pyi)
+        self.assertNotIn("LD_LIBRARY_PATH_ORIG", cleaned_pyi)
+        self.assertNotIn("QT_PLUGIN_PATH", cleaned_pyi)
+
     def test_02_full_lifecycle_in_isolated_temp_home_real_home_untouched(self):
         real_home = os.environ.get("HOME", "")
         real_data = os.path.join(real_home, ".local", "share", "quickshell-kde")
