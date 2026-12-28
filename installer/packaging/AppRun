@@ -1,8 +1,9 @@
 #!/bin/sh
 # AppRun for QS-KDE Arena Manager portable x86_64 AppImage.
-# Saves original host library/Qt/Python environment under ARENA_ORIG_* before
-# launching the bundled binary so host_subprocess_env() can restore clean host
-# paths when invoking ~/.local/bin/quickshell-kde, quickshell, or cmake.
+# Saves original host library/Qt/rendering/TLS/Fontconfig/Python environment
+# under ARENA_ORIG_* BEFORE setting Manager-only defaults so
+# host_subprocess_env() restores the user's clean host environment when
+# invoking ~/.local/bin/quickshell-kde, quickshell, cmake, or other host tools.
 set -eu
 
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -17,9 +18,34 @@ save_orig() {
     fi
 }
 
-for v in PATH LD_LIBRARY_PATH LD_PRELOAD QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH PYTHONHOME PYTHONPATH; do
+for v in \
+    PATH \
+    LD_LIBRARY_PATH \
+    LD_PRELOAD \
+    QT_PLUGIN_PATH \
+    QT_QPA_PLATFORM_PLUGIN_PATH \
+    QML_IMPORT_PATH \
+    QML2_IMPORT_PATH \
+    QT_QUICK_BACKEND \
+    QSG_RHI_BACKEND \
+    QT_QUICK_CONTROLS_STYLE \
+    SSL_CERT_FILE \
+    SSL_CERT_DIR \
+    FONTCONFIG_FILE \
+    FONTCONFIG_PATH \
+    PYTHONHOME \
+    PYTHONPATH
+do
     save_orig "$v"
 done
 
 export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-Basic}"
+
+# Prefer Qt Quick's software rendering backend for reliable native Wayland
+# startup without GPU/EGL driver conflicts, while preserving explicit user
+# QT_QUICK_BACKEND or QSG_RHI_BACKEND overrides. Never forces X11/XWayland.
+if [ -z "${QT_QUICK_BACKEND:-}" ] && [ -z "${QSG_RHI_BACKEND:-}" ]; then
+    export QT_QUICK_BACKEND="software"
+fi
+
 exec "$HERE/usr/bin/qs-kde-arena-manager" "$@"

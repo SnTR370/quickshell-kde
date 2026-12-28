@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Arena Manager version (e.g. 0.1.0)"
+        description: "Arena Manager version (e.g. 0.1.1)"
         required: false
-        default: "0.1.0"
+        default: "0.1.1"
 
 permissions:
   contents: write
@@ -65,7 +65,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == arena-manager-v* ]]; then
             VERSION="${GITHUB_REF_NAME#arena-manager-v}"
           else
-            VERSION="${{ github.event.inputs.version || '0.1.0' }}"
+            VERSION="${{ github.event.inputs.version || '0.1.1' }}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
@@ -101,7 +101,17 @@ jobs:
 
           Independently packaged graphical installer, updater, and recovery manager for **QS-KDE** (built with Python + PySide6 / Qt Quick, wrapping the transactional Arena Installer CLI).
 
-          > **Important:** This is an independent tooling release for **Arena Manager**. The latest QS-KDE desktop shell release remains **[\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)**.
+          > **Important:**
+          > - This is an independent **pre-release** of **Arena Manager**, **pending physical maintainer acceptance** on the freshly downloaded artifact.
+          > - The latest QS-KDE desktop shell release remains **[\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)**.
+
+          ### What Changed in v${VER}
+
+          - **Reliable native Wayland startup:** Defaults to Qt Quick's software rendering backend before scene creation (preserving explicit \`QT_QUICK_BACKEND\` / \`QSG_RHI_BACKEND\` overrides and never forcing X11/XWayland or leaking Manager rendering env vars to host processes / QS-KDE).
+          - **Verified cross-distro TLS CA discovery:** Resolves host system CA bundles (including Arch's \`/etc/ssl/certs/ca-certificates.crt\`) and lazy OpenSSL \`capath\` directories with mandatory certificate and hostname verification, keeping the GUI open with recoverable TLS diagnostics if CA discovery fails.
+          - **Fontconfig packaging fix:** Excludes Ubuntu 22.04's bundled \`libfontconfig.so.1\` so Qt uses the host's matching Fontconfig library for \`/etc/fonts/conf.d/\`.
+          - **Honest host runtime compatibility diagnostics:** Static-first inspection separates required dependency presence from Quickshell/Qt build-vs-runtime alignment (\`Qt version aligned\` vs \`Compatibility warning\` vs \`Not verified\`).
+          - **UX polish:** Safely sanitized Markdown release notes (no remote resource loading), dark/light themed checkboxes, official QS-KDE application icon, explicit confirmation before install/update, and clean \`SIGINT\`/\`SIGTERM\` shutdown.
 
           ### Download & Verify
 
@@ -119,7 +129,7 @@ jobs:
           ### Compatibility & Limitations
 
           - Built for Linux \`x86_64\` systems with glibc >= 2.35 and FUSE2/FUSE3 (or use \`--appimage-extract-and-run\`).
-          - Validated on Arch Linux with KDE Plasma 6 / KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
+          - Targeted and verified against Arch Linux with KDE Plasma 6 / KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
           - Arena Manager remains independent of QS-KDE's active \`current\` symlink and \`shell.qml\`, so it stays usable for rollback, repair, or uninstall even if an installed QS-KDE release fails to start.
 
           ### Bundled Licenses & Redistribution Notices

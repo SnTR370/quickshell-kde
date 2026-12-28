@@ -30,9 +30,9 @@ Manager** portable `x86_64` AppImage from the independent `arena-manager-v*`
 release on GitHub Releases:
 
 ```sh
-sha256sum -c QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage.sha256
-chmod +x QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
-./QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
+sha256sum -c QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage.sha256
+chmod +x QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
+./QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
 ```
 
 - **Independent of QS-KDE:** Arena Manager bundles PySide6/Qt Quick and the

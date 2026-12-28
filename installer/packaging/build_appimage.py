@@ -36,6 +36,15 @@ APPIMAGETOOL_URL = (
 )
 APPIMAGETOOL_SHA256 = "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
 
+# Host system libraries excluded from PyInstaller's `_internal/` directory per
+# the AppImage excludelist and verified symbol compatibility audit:
+# - `libfontconfig.so.1`: Must match the host's `/etc/fonts/conf.d/` XML syntax
+#   (e.g. Arch Fontconfig 2.18+ uses `xsi:nil` / genericfamily constants that
+#   Ubuntu 22.04's bundled Fontconfig 2.13.1 rejects). `libQt6Gui.so.6` uses
+#   only classic unversioned `Fc*` symbols, and host `libfontconfig.so.1`
+#   imports only `FT_*`/`XML_*` symbols satisfied by bundled FreeType/Expat.
+EXCLUDED_HOST_SYSTEM_LIBS = ("libfontconfig.so.1",)
+
 # Unused Qt modules trimmed from the PyInstaller bundle to keep the AppImage lean
 EXCLUDED_QT_MODULES = (
     "PySide6.Qt3DAnimation",
@@ -133,6 +142,55 @@ def copy_dist_licenses(pkg_name: str, dest_dir: Path) -> int:
     return copied
 
 
+def prune_host_system_libs(root_dir: Path) -> list:
+    """Remove specifically audited host-matched libraries (such as
+    `libfontconfig.so.1*`) from the PyInstaller bundle so Qt resolves the host
+    library matching host `/etc/fonts` configuration."""
+    removed = []
+    for path in sorted(root_dir.rglob("*.so*")):
+        if not (path.is_file() or path.is_symlink()):
+            continue
+        if any(
+            path.name == base or path.name.startswith(base + ".")
+            for base in EXCLUDED_HOST_SYSTEM_LIBS
+        ):
+            path.unlink()
+            removed.append(str(path.relative_to(root_dir)))
+    return removed
+
+
+def render_icon_png(svg_path: Path, png_path: Path, size: int = 256) -> bool:
+    """Render a crisp raster PNG fallback from the official SVG icon using
+    PySide6 offscreen (ensures desktop launchers, AppImageLauncher, and QIcon
+    always display the official QS-KDE icon even without SVG icon engines)."""
+    helper = (
+        "import os, sys\n"
+        "os.environ['QT_QPA_PLATFORM'] = 'offscreen'\n"
+        "from PySide6.QtCore import Qt\n"
+        "from PySide6.QtGui import QGuiApplication, QImage, QPainter\n"
+        "from PySide6.QtSvg import QSvgRenderer\n"
+        "app = QGuiApplication(['icon-render'])\n"
+        "ren = QSvgRenderer(sys.argv[1])\n"
+        "assert ren.isValid(), 'Invalid SVG icon'\n"
+        "sz = int(sys.argv[3])\n"
+        "img = QImage(sz, sz, QImage.Format.Format_ARGB32_Premultiplied)\n"
+        "img.fill(Qt.GlobalColor.transparent)\n"
+        "p = QPainter(img)\n"
+        "ren.render(p)\n"
+        "p.end()\n"
+        "assert img.save(sys.argv[2], 'PNG'), 'Failed to save PNG'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", helper, str(svg_path), str(png_path), str(size)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"Failed to render PNG icon from {svg_path}: {proc.stderr or proc.stdout}")
+    return png_path.is_file() and png_path.stat().st_size > 0
+
+
 def build_appimage(
     version: str,
     output_dir: Path,
@@ -161,6 +219,10 @@ def build_appimage(
         pyi_work = work_dir / "build"
         pyi_spec = work_dir / "spec"
 
+        # Render crisp 256x256 PNG icon from official SVG emblem before PyInstaller
+        png_icon = work_dir / "qs-kde-arena-manager.png"
+        render_icon_png(pkg_dir / "arena-manager.svg", png_icon, size=256)
+
         pyi_cmd = [
             sys.executable,
             "-m",
@@ -188,6 +250,8 @@ def build_appimage(
             f"{installer_dir / 'arena_qml'}:arena_qml",
             "--add-data",
             f"{pkg_dir / 'arena-manager.svg'}:packaging",
+            "--add-data",
+            f"{png_icon}:packaging",
         ]
         for mod in EXCLUDED_QT_MODULES:
             pyi_cmd.extend(["--exclude-module", mod])
@@ -199,24 +263,39 @@ def build_appimage(
         bundle_dir = pyi_dist / "qs-kde-arena-manager"
         assert (bundle_dir / "qs-kde-arena-manager").is_file(), "PyInstaller binary missing"
 
+        removed_sys_libs = prune_host_system_libs(bundle_dir)
+        print("Pruned host-matched system libraries:", removed_sys_libs)
+
         # Assemble AppDir
         appdir = work_dir / "AppDir"
         usr_bin = appdir / "usr" / "bin"
         lic_dir = appdir / "usr" / "share" / "licenses" / "qs-kde-arena-manager"
+        icon_png_dir = appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
+        icon_svg_dir = appdir / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps"
         usr_bin.mkdir(parents=True, exist_ok=True)
         lic_dir.mkdir(parents=True, exist_ok=True)
+        icon_png_dir.mkdir(parents=True, exist_ok=True)
+        icon_svg_dir.mkdir(parents=True, exist_ok=True)
 
         # Place PyInstaller onedir contents cleanly inside usr/bin/
         for item in bundle_dir.iterdir():
             shutil.move(str(item), str(usr_bin / item.name))
 
-        # Copy AppRun, desktop file, icon, and license notices
+        # Verify excluded host libs are completely absent from AppDir
+        leftover_fc = list(appdir.rglob("libfontconfig.so.1*"))
+        if leftover_fc:
+            raise RuntimeError(f"libfontconfig.so.1 must not remain in AppDir: {leftover_fc}")
+
+        # Copy AppRun, desktop file (matching desktopFileName), SVG + PNG icons, and notices
         apprun_dst = appdir / "AppRun"
         shutil.copy2(pkg_dir / "AppRun", apprun_dst)
         os.chmod(apprun_dst, 0o755)
-        shutil.copy2(pkg_dir / "arena-manager.desktop", appdir / "arena-manager.desktop")
-        shutil.copy2(pkg_dir / "arena-manager.svg", appdir / "arena-manager.svg")
-        shutil.copy2(pkg_dir / "arena-manager.svg", appdir / ".DirIcon")
+        shutil.copy2(pkg_dir / "arena-manager.desktop", appdir / "qs-kde-arena-manager.desktop")
+        shutil.copy2(png_icon, appdir / "qs-kde-arena-manager.png")
+        shutil.copy2(pkg_dir / "arena-manager.svg", appdir / "qs-kde-arena-manager.svg")
+        shutil.copy2(png_icon, appdir / ".DirIcon")
+        shutil.copy2(png_icon, icon_png_dir / "qs-kde-arena-manager.png")
+        shutil.copy2(pkg_dir / "arena-manager.svg", icon_svg_dir / "qs-kde-arena-manager.svg")
 
         shutil.copy2(repo_root / "LICENSE", lic_dir / "LICENSE")
         shutil.copy2(pkg_dir / "THIRD_PARTY_NOTICES.md", lic_dir / "THIRD_PARTY_NOTICES.md")
@@ -317,12 +396,13 @@ def smoke_test_appimage(artifact_path: Path) -> None:
             check=True,
             timeout=60,
         )
+        assert "Fontconfig error" not in sc.stderr and "Fontconfig warning" not in sc.stderr, sc.stderr
         print("SMOKE --self-check:", sc.stdout.strip())
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Build QS-KDE Arena Manager x86_64 AppImage")
-    parser.add_argument("--version", default="0.1.0", help="Arena Manager version (e.g. 0.1.0)")
+    parser.add_argument("--version", default="0.1.1", help="Arena Manager version (e.g. 0.1.1)")
     parser.add_argument("--output-dir", default="dist-appimage", help="Output directory")
     parser.add_argument("--appimagetool", required=True, help="Path to pinned appimagetool-x86_64.AppImage")
     parser.add_argument("--skip-smoke-test", action="store_true")
