@@ -104,3 +104,29 @@ Live KWin Wayland compositor rendering and interactive visual inspection were no
 - [ ] Left sidebar displays `PERSONALIZATION` (Appearance, Desktop Layout, Top Bar, Dock, Control Center), `DESKTOP` (Displays, System Tray), and `SYSTEM` (System); Escape closes Settings (or clears active search text first).
 - [ ] Search routes synonyms (`transparency`, `blur`, `brightness osd`, `monitor`, `magnification`, `live preview`, `folder stack`) to the exact canonical page/subpage and highlights the section without modifying config.
 - [ ] Theme selection reflects actual applied theme; Desktop Layout previews diffs before explicit Apply; Top Bar, Dock (4 subpages), Control Center, Displays (outputs + per-monitor profiles), System Tray, and System controls all apply live and persist across restarts.
+
+---
+
+## 6. Post-Pilot Final Fix (Follow-Up from `be1b606`, Maintainer Acceptance 7/7)
+
+Following the maintainer's physical desktop pilot (7/7 acceptance of the Settings Experience Overhaul), two concrete targeted regressions were diagnosed and fixed without redesigning Settings or rewriting the configuration backend:
+
+1. **Displays Page — Shell Output Assignment Hitbox Collapse & Ambiguous Multi-Selection (`DisplaysPage.qml`, `SettingsNavigation.js`, `ConfigService.qml`):**
+   - **Root Cause 1 (Collapsed Hitbox):** Individual monitor chips (`bScrBtn`, `dScrBtn`) inside `Flow` bound `implicitWidth: Math.min(260, label.implicitWidth + 24)` while their child `Text` bound `width: parent.width - 16` with `elide: Text.ElideRight`. Because elided `Text.implicitWidth` caps to `Text.width`, this created a circular layout feedback loop that collapsed the clickable `Rectangle` / `MouseArea` on `eDP-1` and `HDMI-A-1` buttons.
+   - **Root Cause 2 (Confusing `All Displays` Toggle Semantics):** Individual buttons previously highlighted only when `barMonitors !== "all" && isAllowed`, making active monitors appear unselected under `"all"` and causing clicks to silently remove a monitor or unexpectedly flip the last monitor back to `"all"`.
+   - **Fix:**
+     - Replaced the `Flow` chips in `modules/settings/DisplaysPage.qml` with explicit full-width multi-selection monitor rows (`barMonitorRow`, `dockMonitorRow`) inside `ColumnLayout` with zero circular width bindings, a single full-row `MouseArea { anchors.fill: parent }`, keyboard accessibility (`Space`/`Return`/`Enter`), clear visual checked/toggle state for every included display (including when `"all"` is active), independent Bar and Dock summary badges, explicit `All Displays` buttons, and a `"Last Active"` indicator.
+     - Added pure `summarizeMonitorSelection` / `toggleMonitorSelection` helpers in `modules/settings/SettingsNavigation.js` and refined `ConfigService.toggleBarMonitor` / `toggleDockMonitor` (`_computeToggledMonitors`) so excluding the last active connected display is a strict no-op (never creates an empty list hiding all surfaces and never unexpectedly flips excluded displays back on), while re-including all connected displays cleanly normalizes to `"all"`. Preserves full `bar_config.json` / `dock_config.json` (`"all"` vs `string[]`) persistence compatibility.
+2. **Top Bar Navigation Icon Placeholder (`SettingsNavigation.js`, `AppearancePage.qml`, `SettingsWindow.qml`, `DesktopLayoutPage.qml`):**
+   - **Root Cause:** `"view-top-bottom"` does not exist in `/usr/share/icons/breeze`, `breeze-dark`, or `hicolor`, causing Quickshell `IconImage` to paint a magenta/black missing-texture placeholder in the sidebar, search results, and Appearance shortcut.
+   - **Fix:** Switched the Top Bar page and `"Top Bar Appearance"` shortcut to `"view-split-top-bottom"` (verified present at 16/22/24 px in both `breeze` and `breeze-dark`) and added `fallbackIcon: "preferences-desktop"` to Settings navigation, search, and preset icons.
+3. **Validation (Safe-by-Default per `AGENTS.md`):**
+   - `python3 -m unittest tests.test_settings_experience -v` -> **Ran 11 tests — OK** (added Node `vm` behavioral tests for `SettingsNavigation.js` and extracted `ConfigService.qml` monitor toggles, `DisplaysPage.qml` hitbox contract checks, and installed Breeze/Breeze-Dark icon verification).
+   - `python3 -m unittest discover -s tests` -> **Ran 751 tests — OK (`skipped=48` opt-in runtime tiers)**.
+   - `python3 -m unittest modules/controlcenter/test_controlcenter.py` -> **Ran 9 tests — OK (`skipped=1`)**.
+   - `python3 -m unittest discover -s tools/rush/tests` -> **Ran 42 tests — OK**.
+   - Qt6 and Qt5 `qmllint` on all 88 QML files -> **Exit 0** (0 warnings in `modules/settings/*.qml`).
+   - `git diff --check` -> **Exit 0**.
+4. **Focused Manual Pilot Check (Live Compositor):**
+   - [ ] Top Bar sidebar entry and Appearance -> `Top Bar Appearance` shortcut render a crisp Breeze icon (no magenta/black square).
+   - [ ] On **Displays**, clicking anywhere across the full width of `eDP-1` or `HDMI-A-1` rows independently toggles Top Bar or Dock on that monitor, clearly updates switch/badge state, prevents unchecking the sole active monitor (`Last Active`), restores all connected outputs via `All Displays`, and persists across restart.
