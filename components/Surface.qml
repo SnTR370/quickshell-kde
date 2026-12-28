@@ -7,7 +7,7 @@ Rectangle {
     property real elevation: 1
     property bool borderVisible: true
 
-    color: Theme.alpha(Theme.surface, Theme.barOpacity)
+    color: Theme.alpha(Theme.surface, ConfigService.popupOpacity)
     radius: Theme.radiusMedium
     border.color: Theme.glassBorder
     border.width: borderVisible ? 1 : 0

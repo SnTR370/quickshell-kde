@@ -27,7 +27,7 @@ Surface {
         if (!root.visible && root.popupOpen) root.popupOpen = false;
     }
 
-    readonly property string tooltipText: "Battery: " + Math.round(PowerService.percentage * 100) + "% (" + PowerService.stateText + ")"
+    readonly property string tooltipText: I18n.tr("bar.batteryTooltip", { percent: Math.round(PowerService.percentage * 100), state: I18n.powerStateLabel(PowerService.stateText) })
 
     readonly property string iconName: {
         if (PowerService.isCharging) return "battery-charging";

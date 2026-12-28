@@ -20,6 +20,8 @@ ColumnLayout {
     property string expandedStackId: ""
     property string stackQueryText: ""
 
+    readonly property bool hasCustomDockOpacity: ConfigService.hasSurfaceOpacityOverride("dock")
+
     signal subpageSelected(string subId)
     signal navigateRequested(string pageId, string subpageId, string sectionKey)
 
@@ -35,21 +37,21 @@ ColumnLayout {
     function addFolderStack() {
         const id = ConfigService.addDockStack("folder", root.newStackTitle, root.newStackPath);
         if (id) {
-            root.stackMessage = "Folder stack added.";
+            root.stackMessage = I18n.tr("settings.dock.folderAdded");
             root.newStackTitle = "";
             root.newStackPath = "";
         } else {
-            root.stackMessage = "Folder stack needs a title and an absolute folder path.";
+            root.stackMessage = I18n.tr("settings.dock.folderInvalid");
         }
     }
 
     function addAppsStack() {
         const id = ConfigService.addDockStack("apps", root.newStackTitle, "");
         if (id) {
-            root.stackMessage = "App stack added — drag applications onto it, or expand it below to add some.";
+            root.stackMessage = I18n.tr("settings.dock.appsAdded");
             root.newStackTitle = "";
         } else {
-            root.stackMessage = "App stack needs a title.";
+            root.stackMessage = I18n.tr("settings.dock.appsInvalid");
         }
     }
 
@@ -91,7 +93,7 @@ ColumnLayout {
             Text {
                 visible: !ConfigService.dockEnabled
                 anchors.centerIn: parent
-                text: "Dock Disabled"
+                text: I18n.tr("settings.dock.disabled")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -177,34 +179,34 @@ ColumnLayout {
         }
 
         SettingsSection {
-            title: "General"
+            title: I18n.tr("settings.dock.general")
             sectionKey: "dock-general"
             activeHighlightKey: root.highlightKey
 
             SettingsRow {
-                title: "Enable Dock"
-                description: "Show the application launcher and taskbar dock."
+                title: I18n.tr("settings.dock.enableTitle")
+                description: I18n.tr("settings.dock.enableDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockEnabled
-                    accessibleName: "Enable Dock"
+                    accessibleName: I18n.tr("settings.dock.enableTitle")
                     onToggled: ConfigService.setDockEnabled(!ConfigService.dockEnabled)
                 }
             }
         }
 
         SettingsSection {
-            title: "Appearance"
-            description: "Opacity modulates dock background glass material only — app icons and indicators stay at full contrast."
+            title: I18n.tr("settings.dock.appearanceTitle")
+            description: I18n.tr("settings.dock.appearanceDesc")
             sectionKey: "dock-appearance"
             activeHighlightKey: root.highlightKey
-            actionText: "Reset Dock Appearance"
+            actionText: I18n.tr("settings.dock.resetAppearance")
             actionIcon: "edit-undo"
-            actionTooltip: "Reset Dock icon size, opacity, and edge offset to defaults"
+            actionTooltip: I18n.tr("settings.dock.resetAppearanceTooltip")
             onActionClicked: ConfigService.resetDockAppearance()
 
             SettingsSliderRow {
-                title: "Dock Icon Size"
+                title: I18n.tr("settings.dock.iconSize")
                 minimumValue: 28
                 maximumValue: 72
                 stepSize: 2
@@ -215,27 +217,33 @@ ColumnLayout {
 
             SettingsSliderRow {
                 showDivider: true
-                title: "Dock Opacity"
+                title: I18n.tr("settings.dock.opacity")
+                description: root.hasCustomDockOpacity
+                    ? I18n.tr("common.customOverride")
+                    : I18n.tr("common.followingGlobal")
                 minimumValue: 0.20
                 maximumValue: 1.00
                 stepSize: 0.02
                 value: ConfigService.dockOpacity
                 valueText: Math.round(ConfigService.dockOpacity * 100) + "%"
+                showResetAction: root.hasCustomDockOpacity
+                resetActionText: I18n.tr("common.followGlobal")
                 onValueModified: val => ConfigService.setDockOpacity(parseFloat(val.toFixed(2)))
+                onResetRequested: ConfigService.clearSurfaceOpacityOverride("dock")
             }
 
             SettingsRow {
                 showDivider: true
-                title: "Surface Mode"
+                title: I18n.tr("settings.dock.surfaceMode")
                 description: ConfigService.dockFloating
-                    ? "Floating glass island offset from the monitor edge."
-                    : "Flush attached dock resting on the screen edge."
+                    ? I18n.tr("settings.dock.surfaceFloatingDesc")
+                    : I18n.tr("settings.dock.surfaceAttachedDesc")
 
                 SettingsSegmentedControl {
                     currentId: ConfigService.dockFloating ? "floating" : "attached"
                     options: [
-                        { id: "floating", label: "Floating" },
-                        { id: "attached", label: "Attached" }
+                        { id: "floating", label: I18n.tr("common.floating") },
+                        { id: "attached", label: I18n.tr("common.attached") }
                     ]
                     onSelected: optId => ConfigService.setDockFloating(optId === "floating")
                 }
@@ -244,7 +252,7 @@ ColumnLayout {
             SettingsSliderRow {
                 visible: ConfigService.dockFloating
                 showDivider: true
-                title: "Floating Edge Offset"
+                title: I18n.tr("settings.dock.edgeOffset")
                 minimumValue: 0
                 maximumValue: 32
                 stepSize: 1
@@ -255,21 +263,21 @@ ColumnLayout {
         }
 
         SettingsSection {
-            title: "Placement"
+            title: I18n.tr("settings.dock.placementTitle")
             sectionKey: "dock-placement"
             activeHighlightKey: root.highlightKey
 
             SettingsRow {
-                title: "Screen Edge"
-                description: "Global default screen edge (can be overridden per display)."
+                title: I18n.tr("settings.dock.screenEdge")
+                description: I18n.tr("settings.dock.screenEdgeDesc")
 
                 SettingsSegmentedControl {
                     currentId: ConfigService.dockEdge
                     options: [
-                        { id: "bottom", label: "Bottom" },
-                        { id: "top", label: "Top" },
-                        { id: "left", label: "Left" },
-                        { id: "right", label: "Right" }
+                        { id: "bottom", label: I18n.tr("common.bottom") },
+                        { id: "top", label: I18n.tr("common.top") },
+                        { id: "left", label: I18n.tr("common.left") },
+                        { id: "right", label: I18n.tr("common.right") }
                     ]
                     onSelected: edgeId => ConfigService.setDockEdge(edgeId)
                 }
@@ -277,25 +285,25 @@ ColumnLayout {
 
             SettingsRow {
                 showDivider: true
-                title: "Reserve Screen Space (Struts)"
+                title: I18n.tr("settings.dock.reserveSpace")
                 description: ConfigService.dockReserveSpace
-                    ? "Maximized windows tile clear of the dock (ignored while auto-hide or intellihide is active)."
-                    : "Overlay mode: windows may extend behind the dock."
+                    ? I18n.tr("settings.dock.reserveSpaceOnDesc")
+                    : I18n.tr("settings.dock.reserveSpaceOffDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockReserveSpace
-                    accessibleName: "Reserve Screen Space"
+                    accessibleName: I18n.tr("settings.dock.reserveSpace")
                     onToggled: ConfigService.setDockReserveSpace(!ConfigService.dockReserveSpace)
                 }
             }
 
             SettingsRow {
                 showDivider: true
-                title: "Displays & Per-Monitor Overrides"
-                description: "Configure which outputs show the dock or customize layout per monitor."
+                title: I18n.tr("settings.dock.displaysRow")
+                description: I18n.tr("settings.dock.displaysRowDesc")
 
                 IconButton {
-                    text: "Open Displays"
+                    text: I18n.tr("settings.dock.openDisplays")
                     icon: "video-display"
                     size: 28
                     radius: Theme.radiusSmall
@@ -316,49 +324,49 @@ ColumnLayout {
         spacing: 18
 
         SettingsSection {
-            title: "Auto-Hide & Intellihide"
-            description: "Both hiding preferences are preserved independently. When Intellihide is enabled, it takes precedence over Auto-hide."
+            title: I18n.tr("settings.dock.hidingTitle")
+            description: I18n.tr("settings.dock.hidingDesc")
             sectionKey: "dock-hiding"
             activeHighlightKey: root.highlightKey
 
             SettingsRow {
-                title: "Auto-hide Dock on Inactivity"
-                description: "Slide the dock away when the pointer leaves and reveal it at the screen edge."
-                badgeText: (ConfigService.dockAutoHide && ConfigService.dockIntellihide) ? "Overridden by Intellihide" : ""
+                title: I18n.tr("settings.dock.autoHideTitle")
+                description: I18n.tr("settings.dock.autoHideDesc")
+                badgeText: (ConfigService.dockAutoHide && ConfigService.dockIntellihide) ? I18n.tr("settings.dock.overriddenByIntellihide") : ""
                 badgeColor: Theme.accent
 
                 SettingsSwitch {
                     checked: ConfigService.dockAutoHide
-                    accessibleName: "Auto-hide Dock on Inactivity"
+                    accessibleName: I18n.tr("settings.dock.autoHideTitle")
                     onToggled: ConfigService.setDockAutoHide(!ConfigService.dockAutoHide)
                 }
             }
 
             SettingsRow {
                 showDivider: true
-                title: "Intellihide"
-                description: "Hide only when a window on the current desktop overlaps the dock footprint; stays revealed on clear desktops."
+                title: I18n.tr("settings.dock.intellihideTitle")
+                description: I18n.tr("settings.dock.intellihideDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockIntellihide
-                    accessibleName: "Intellihide"
+                    accessibleName: I18n.tr("settings.dock.intellihideTitle")
                     onToggled: ConfigService.setDockIntellihide(!ConfigService.dockIntellihide)
                 }
             }
         }
 
         SettingsSection {
-            title: "Pointer Magnification"
+            title: I18n.tr("settings.dock.magnificationTitle")
             sectionKey: "dock-magnification"
             activeHighlightKey: root.highlightKey
 
             SettingsRow {
-                title: "Magnify Dock Icons"
-                description: "Smooth pointer-follow parabolic zoom and neighbor displacement."
+                title: I18n.tr("settings.dock.magnifyTitle")
+                description: I18n.tr("settings.dock.magnifyDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockMagnification
-                    accessibleName: "Magnify Dock Icons"
+                    accessibleName: I18n.tr("settings.dock.magnifyTitle")
                     onToggled: ConfigService.setDockMagnification(!ConfigService.dockMagnification)
                 }
             }
@@ -366,7 +374,7 @@ ColumnLayout {
             SettingsSliderRow {
                 visible: ConfigService.dockMagnification
                 showDivider: true
-                title: "Magnification Strength"
+                title: I18n.tr("settings.dock.magnifyStrength")
                 minimumValue: 1.1
                 maximumValue: 2.5
                 stepSize: 0.05
@@ -378,7 +386,7 @@ ColumnLayout {
             SettingsSliderRow {
                 visible: ConfigService.dockMagnification
                 showDivider: true
-                title: "Magnification Radius"
+                title: I18n.tr("settings.dock.magnifyRadius")
                 minimumValue: 24
                 maximumValue: 240
                 stepSize: 2
@@ -389,35 +397,35 @@ ColumnLayout {
         }
 
         SettingsSection {
-            title: "Shortcuts & Window Filtering"
+            title: I18n.tr("settings.dock.shortcutsTitle")
             sectionKey: "dock-shortcuts"
             activeHighlightKey: root.highlightKey
 
             SettingsRow {
-                title: "Meta+1..9 Pinned Shortcuts"
+                title: I18n.tr("settings.dock.metaShortcutsTitle")
                 description: ConfigService.dockMetaShortcuts
-                    ? "KWin global shortcuts active: Meta+1..9 launches, activates, or cycles pinned applications."
-                    : "Opt-in KWin global shortcuts to activate or cycle pinned dock applications."
+                    ? I18n.tr("settings.dock.metaShortcutsOnDesc")
+                    : I18n.tr("settings.dock.metaShortcutsOffDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockMetaShortcuts
-                    accessibleName: "Meta+1..9 Pinned Shortcuts"
+                    accessibleName: I18n.tr("settings.dock.metaShortcutsTitle")
                     onToggled: ConfigService.setDockMetaShortcuts(!ConfigService.dockMetaShortcuts)
                 }
             }
 
             SettingsRow {
                 showDivider: true
-                title: "Dock Window Filter"
-                description: "Limit running indicators, previews, and unpinned icons to the active virtual desktop and/or monitor."
+                title: I18n.tr("settings.dock.windowFilterTitle")
+                description: I18n.tr("settings.dock.windowFilterDesc")
 
                 SettingsSegmentedControl {
                     currentId: ConfigService.dockWindowFilter
                     options: [
-                        { id: "all", label: "All" },
-                        { id: "desktop", label: "Desktop" },
-                        { id: "monitor", label: "Monitor" },
-                        { id: "desktop-and-monitor", label: "Both" }
+                        { id: "all", label: I18n.tr("common.all") },
+                        { id: "desktop", label: I18n.tr("settings.dock.filterDesktop") },
+                        { id: "monitor", label: I18n.tr("settings.dock.filterMonitor") },
+                        { id: "desktop-and-monitor", label: I18n.tr("common.both") }
                     ]
                     onSelected: mode => ConfigService.setDockWindowFilter(mode)
                 }
@@ -434,21 +442,21 @@ ColumnLayout {
         spacing: 18
 
         SettingsSection {
-            title: "Live Window Previews"
-            description: "Hovering or choosing a running application displays native KDE/KWin PipeWire thumbnails. Settings never starts capture streams while inspecting capabilities."
+            title: I18n.tr("settings.dock.previewsTitle")
+            description: I18n.tr("settings.dock.previewsDesc")
             sectionKey: "dock-previews"
             activeHighlightKey: root.highlightKey
-            actionText: (ConfigService.dockLivePreviews !== true || ConfigService.dockLivePreviewMaxStreams !== 6) ? "Reset Preview Defaults" : ""
+            actionText: (ConfigService.dockLivePreviews !== true || ConfigService.dockLivePreviewMaxStreams !== 6) ? I18n.tr("settings.dock.resetPreviews") : ""
             actionIcon: "edit-undo"
             onActionClicked: ConfigService.resetDockLivePreviewDefaults()
 
             SettingsRow {
-                title: "Enable Live Window Previews"
-                description: "When disabled or unsupported, falls back cleanly to compact icon + title rows."
+                title: I18n.tr("settings.dock.enablePreviews")
+                description: I18n.tr("settings.dock.enablePreviewsDesc")
 
                 SettingsSwitch {
                     checked: ConfigService.dockLivePreviews
-                    accessibleName: "Enable Live Window Previews"
+                    accessibleName: I18n.tr("settings.dock.enablePreviews")
                     onToggled: ConfigService.setDockLivePreviews(!ConfigService.dockLivePreviews)
                 }
             }
@@ -495,10 +503,10 @@ ColumnLayout {
             SettingsSliderRow {
                 visible: ConfigService.dockLivePreviews
                 showDivider: true
-                title: "Max Concurrent Preview Streams"
+                title: I18n.tr("settings.dock.maxStreams")
                 description: ConfigService.dockLivePreviewMaxStreams > 8
-                    ? "Only visible chooser cards capture while open. Values above 8 may increase GPU memory usage on large displays."
-                    : "Only visible chooser cards capture while open; streams release immediately on close. Default: 6 (range 1–12)."
+                    ? I18n.tr("settings.dock.maxStreamsHighDesc")
+                    : I18n.tr("settings.dock.maxStreamsNormalDesc")
                 descriptionColor: ConfigService.dockLivePreviewMaxStreams > 8 ? Theme.warning : Theme.foregroundMuted
                 minimumValue: 1
                 maximumValue: 12
@@ -510,7 +518,7 @@ ColumnLayout {
 
             Text {
                 visible: !ConfigService.dockLivePreviews
-                text: "Enable live previews to configure the concurrent stream budget (default: 6, range 1–12)."
+                text: I18n.tr("settings.dock.previewsOffHint")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -530,8 +538,8 @@ ColumnLayout {
 
         // Create new stacks
         SettingsSection {
-            title: "Create New Stack"
-            description: "Pin folder shortcuts or grouped application collections directly in the Dock."
+            title: I18n.tr("settings.dock.createStackTitle")
+            description: I18n.tr("settings.dock.createStackDesc")
             sectionKey: "dock-stacks"
             activeHighlightKey: root.highlightKey
 
@@ -541,7 +549,7 @@ ColumnLayout {
 
                 TextField {
                     Layout.fillWidth: true
-                    placeholderText: "Stack title"
+                    placeholderText: I18n.tr("settings.dock.stackTitlePlaceholder")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -551,7 +559,7 @@ ColumnLayout {
 
                 TextField {
                     Layout.fillWidth: true
-                    placeholderText: "Absolute folder path (folder stacks only)"
+                    placeholderText: I18n.tr("settings.dock.stackPathPlaceholder")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -565,7 +573,7 @@ ColumnLayout {
                 spacing: 8
 
                 IconButton {
-                    text: "Add Folder Stack"
+                    text: I18n.tr("settings.dock.addFolderStack")
                     size: 28
                     radius: Theme.radiusSmall
                     icon: "folder-new"
@@ -575,7 +583,7 @@ ColumnLayout {
                 }
 
                 IconButton {
-                    text: "Add App Stack"
+                    text: I18n.tr("settings.dock.addAppStack")
                     size: 28
                     radius: Theme.radiusSmall
                     icon: "list-add"
@@ -600,12 +608,12 @@ ColumnLayout {
 
         // Existing stacks list
         SettingsSection {
-            title: "Dock Stacks"
-            description: "Click a stack in the Dock to open it; drag apps onto an app stack to add them; expand below to manage memberships or folder paths."
+            title: I18n.tr("settings.dock.stacksTitle")
+            description: I18n.tr("settings.dock.stacksDesc")
 
             Text {
                 visible: (ConfigService.dockStacks || []).length === 0
-                text: "No stacks yet. Create a folder or application stack above."
+                text: I18n.tr("settings.dock.noStacks")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -652,7 +660,11 @@ ColumnLayout {
                             }
 
                             Badge {
-                                text: stackRow.isFolderStack ? "Folder" : ((stackRow.modelData.appIds ? stackRow.modelData.appIds.length : 0) + " Apps")
+                                text: stackRow.isFolderStack
+                                    ? I18n.tr("settings.dock.stackFolderBadge")
+                                    : I18n.tr("settings.dock.stackAppsBadge", {
+                                        count: stackRow.modelData.appIds ? stackRow.modelData.appIds.length : 0
+                                    })
                                 badgeColor: stackRow.isFolderStack ? Theme.accent : Theme.primary
                             }
 
@@ -674,7 +686,7 @@ ColumnLayout {
                                 icon: stackRow.expanded ? "arrow-up" : "arrow-down"
                                 backgroundColor: Theme.subtleFill
                                 iconColor: Theme.foreground
-                                tooltip: stackRow.expanded ? "Collapse" : "Edit Stack"
+                                tooltip: stackRow.expanded ? I18n.tr("settings.dock.collapse") : I18n.tr("settings.dock.editStack")
                                 onClicked: root.toggleExpandedStack(stackRow.modelData.id)
                             }
 
@@ -684,10 +696,10 @@ ColumnLayout {
                                 icon: "edit-delete"
                                 backgroundColor: Theme.subtleFill
                                 iconColor: Theme.error
-                                tooltip: "Remove Stack"
+                                tooltip: I18n.tr("dock.removeStack")
                                 onClicked: {
                                     if (ConfigService.removeDockStack(stackRow.modelData.id)) {
-                                        root.stackMessage = "Stack removed.";
+                                        root.stackMessage = I18n.tr("settings.dock.stackRemoved");
                                     }
                                 }
                             }
@@ -747,7 +759,7 @@ ColumnLayout {
                                                 icon: "window-close"
                                                 iconSize: 10
                                                 iconColor: Theme.error
-                                                tooltip: "Remove from stack"
+                                                tooltip: I18n.tr("settings.dock.removeFromStack")
                                                 onClicked: ConfigService.removeAppFromDockStack(stackRow.modelData.id, memberChip.modelData)
                                             }
                                         }
@@ -757,7 +769,7 @@ ColumnLayout {
 
                             Text {
                                 visible: !(stackRow.modelData.appIds && stackRow.modelData.appIds.length > 0)
-                                text: "No applications yet — search below or drag icons onto the stack in the Dock."
+                                text: I18n.tr("settings.dock.stackEmptyApps")
                                 color: Theme.foregroundMuted
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeCaption
@@ -767,7 +779,7 @@ ColumnLayout {
 
                             TextField {
                                 Layout.fillWidth: true
-                                placeholderText: "Search applications to add…"
+                                placeholderText: I18n.tr("settings.dock.searchAppsToAdd")
                                 color: Theme.foreground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeSmall
@@ -853,7 +865,7 @@ ColumnLayout {
                                 TextField {
                                     id: folderPathField
                                     Layout.fillWidth: true
-                                    placeholderText: "Absolute folder path (e.g. /home/user/Downloads)"
+                                    placeholderText: I18n.tr("settings.dock.folderPathExample")
                                     color: Theme.foreground
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSizeSmall
@@ -863,15 +875,15 @@ ColumnLayout {
                                 IconButton {
                                     size: 28
                                     radius: Theme.radiusSmall
-                                    text: "Save Path"
+                                    text: I18n.tr("settings.dock.savePath")
                                     icon: "document-save"
                                     backgroundColor: Theme.subtleFill
                                     iconColor: Theme.foreground
                                     onClicked: {
                                         if (ConfigService.setDockStackPath(stackRow.modelData.id, folderPathField.text)) {
-                                            root.stackMessage = "Stack folder updated.";
+                                            root.stackMessage = I18n.tr("settings.dock.folderPathUpdated");
                                         } else {
-                                            root.stackMessage = "Invalid folder path (must be absolute, no ..).";
+                                            root.stackMessage = I18n.tr("settings.dock.folderPathInvalid");
                                         }
                                     }
                                 }

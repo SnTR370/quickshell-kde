@@ -7,27 +7,30 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    implicitWidth: 336
-    implicitHeight: 196
+    accessibleName: I18n.tr("media.title")
+    implicitWidth: 344
+    implicitHeight: popupLayout.implicitHeight + 28
 
     ColumnLayout {
+        id: popupLayout
         anchors.fill: parent
         anchors.margins: 14
         spacing: 12
 
-        // Header: Player identity, status badge and close button
+        // Header: Player identity, local/remote + status badge and close button
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
             SvgIcon {
-                icon: "media-playback-start"
+                icon: MprisService.isActivePlayerRemote ? "smartphone" : "media-playback-start"
+                fallbackIcon: "media-playback-start"
                 size: 15
                 color: Theme.accent
             }
 
             Text {
-                text: MprisService.playerIdentity || "Media Player"
+                text: MprisService.playerIdentity || I18n.tr("media.title")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -37,7 +40,14 @@ AnchoredPopup {
             }
 
             Badge {
-                text: MprisService.isPlaying ? "Playing" : "Paused"
+                visible: MprisService.hasPlayers && MprisService.isActivePlayerRemote
+                text: I18n.tr("media.remoteSource")
+                badgeColor: Theme.accent
+            }
+
+            Badge {
+                visible: MprisService.hasPlayers
+                text: MprisService.isPlaying ? I18n.tr("media.playing") : I18n.tr("media.paused")
                 badgeColor: MprisService.isPlaying ? Theme.success : Theme.foregroundMuted
             }
 
@@ -47,6 +57,7 @@ AnchoredPopup {
                 iconSize: 13
                 backgroundColor: Theme.subtleFill
                 iconColor: Theme.foreground
+                tooltip: I18n.tr("common.close")
                 onClicked: root.close()
             }
         }
@@ -98,7 +109,7 @@ AnchoredPopup {
                     spacing: 3
 
                     Text {
-                        text: MprisService.trackTitle || "No Track Playing"
+                        text: MprisService.trackTitle || I18n.tr("media.noTrack")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeMedium
@@ -108,7 +119,7 @@ AnchoredPopup {
                     }
 
                     Text {
-                        text: MprisService.trackArtist || "Unknown Artist"
+                        text: MprisService.trackArtist || I18n.tr("media.unknownArtist")
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -155,6 +166,95 @@ AnchoredPopup {
                 iconColor: Theme.foreground
                 enabled: MprisService.canGoNext
                 onClicked: MprisService.next()
+            }
+        }
+
+        // Deterministic shared player source selector (shown when >1 players or remote player exists)
+        ColumnLayout {
+            visible: MprisService.availablePlayers.length > 1 || MprisService.remotePlayerCount > 0
+            Layout.fillWidth: true
+            spacing: 6
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Theme.divider
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Text {
+                    text: I18n.tr("media.sourceLabel")
+                    color: Theme.foregroundMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeCaption
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+
+                IconButton {
+                    visible: MprisService.hasExplicitSelection
+                    text: I18n.tr("media.autoSource")
+                    size: 22
+                    radius: Theme.radiusSmall
+                    backgroundColor: Theme.subtleFill
+                    iconColor: Theme.primary
+                    onClicked: MprisService.clearExplicitSelection()
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Repeater {
+                    model: MprisService.availablePlayers
+
+                    Rectangle {
+                        id: srcChip
+                        required property var modelData
+                        implicitWidth: chipRow.implicitWidth + 14
+                        implicitHeight: 26
+                        radius: Theme.radiusSmall
+                        color: srcChip.modelData.selected
+                            ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                            : (chipMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
+                        border.width: 1
+                        border.color: srcChip.modelData.selected ? Theme.alpha(Theme.primary, 0.55) : Theme.divider
+
+                        RowLayout {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            SvgIcon {
+                                icon: srcChip.modelData.isRemote ? "smartphone" : "audio-x-generic"
+                                fallbackIcon: "media-playback-start"
+                                size: 12
+                                color: srcChip.modelData.selected ? Theme.primary : Theme.foregroundMuted
+                            }
+
+                            Text {
+                                text: (srcChip.modelData.identity || I18n.tr("media.title"))
+                                    + (srcChip.modelData.isRemote ? (" (" + I18n.tr("media.remoteSource") + ")") : "")
+                                color: srcChip.modelData.selected ? Theme.foreground : Theme.foregroundMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeCaption
+                                font.weight: srcChip.modelData.selected ? Font.DemiBold : Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: chipMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: MprisService.selectPlayer(srcChip.modelData.key)
+                        }
+                    }
+                }
             }
         }
     }

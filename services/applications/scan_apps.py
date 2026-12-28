@@ -65,38 +65,55 @@ def generate_aliases(app_id, name, generic_name, icon, startup_wm_class, exec_bi
     return sorted(list(aliases))
 
 def get_locale_candidates(locale_override=None):
-    raw = locale_override if locale_override is not None else (
-        os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or ''
-    )
-    raw = str(raw).strip()
-    if not raw or raw in ('C', 'POSIX') or raw.startswith('C.'):
-        return []
-    no_enc = raw.split('.', 1)[0]
-    base_part = no_enc.split('@', 1)[0]
-    modifier = no_enc.split('@', 1)[1] if '@' in no_enc else ''
-    candidates = []
-    if modifier and '_' in base_part:
-        lang = base_part.split('_', 1)[0]
-        candidates.append(f"{base_part}@{modifier}")
-        candidates.append(base_part)
-        candidates.append(f"{lang}@{modifier}")
-        candidates.append(lang)
-    elif modifier:
-        candidates.append(f"{base_part}@{modifier}")
-        candidates.append(base_part)
-    elif '_' in base_part:
-        lang = base_part.split('_', 1)[0]
-        candidates.append(base_part)
-        candidates.append(lang)
+    if locale_override is not None:
+        raw_sources = [str(locale_override)]
     else:
-        candidates.append(base_part)
+        raw_sources = []
+        lc_all = os.environ.get('LC_ALL', '').strip()
+        lc_msg = os.environ.get('LC_MESSAGES', '').strip()
+        language = os.environ.get('LANGUAGE', '').strip()
+        lang = os.environ.get('LANG', '').strip()
+        if lc_all:
+            raw_sources.append(lc_all)
+        else:
+            if language:
+                raw_sources.extend(p for p in language.split(':') if p.strip())
+            if lc_msg:
+                raw_sources.append(lc_msg)
+            if lang:
+                raw_sources.append(lang)
+
+    candidates = []
     seen = set()
-    res = []
-    for c in candidates:
-        if c and c not in seen:
-            seen.add(c)
-            res.append(c)
-    return res
+    for raw_item in raw_sources:
+        raw = str(raw_item).strip()
+        if not raw:
+            continue
+        if raw in ('C', 'POSIX') or raw.startswith('C.'):
+            # Explicit C/POSIX locale stops fallback to later entries when
+            # nothing more specific preceded it.
+            if not candidates:
+                return []
+            continue
+        no_enc = raw.split('.', 1)[0].replace('-', '_')
+        base_part = no_enc.split('@', 1)[0]
+        modifier = no_enc.split('@', 1)[1] if '@' in no_enc else ''
+        local_list = []
+        if modifier and '_' in base_part:
+            lang_code = base_part.split('_', 1)[0]
+            local_list.extend([f"{base_part}@{modifier}", base_part, f"{lang_code}@{modifier}", lang_code])
+        elif modifier:
+            local_list.extend([f"{base_part}@{modifier}", base_part])
+        elif '_' in base_part:
+            lang_code = base_part.split('_', 1)[0]
+            local_list.extend([base_part, lang_code])
+        else:
+            local_list.append(base_part)
+        for c in local_list:
+            if c and c not in seen:
+                seen.add(c)
+                candidates.append(c)
+    return candidates
 
 def resolve_localized_value(section_data, key, locale_candidates):
     for loc in locale_candidates:
@@ -211,9 +228,8 @@ def parse_desktop_file(filepath, locale=None):
         return None
 
     locale_candidates = get_locale_candidates(locale)
-    name = data.get('Name', '').strip()
-    if not name:
-        name = resolve_localized_value(data, 'Name', locale_candidates)
+    raw_name = data.get('Name', '').strip()
+    name = resolve_localized_value(data, 'Name', locale_candidates) or raw_name
     if not name:
         return None
 
@@ -227,13 +243,31 @@ def parse_desktop_file(filepath, locale=None):
     startup_wm_class = data.get('StartupWMClass', '')
     exec_binary = extract_exec_binary(exec_clean, try_exec)
     categories = [c.strip() for c in data.get('Categories', '').split(';') if c.strip()]
-    keywords = [k.strip() for k in data.get('Keywords', '').split(';') if k.strip()]
-    comment = data.get('Comment', '')
-    generic_name = data.get('GenericName', '')
+    raw_keywords = [k.strip() for k in data.get('Keywords', '').split(';') if k.strip()]
+    loc_keywords_raw = resolve_localized_value(data, 'Keywords', locale_candidates)
+    loc_keywords = [k.strip() for k in loc_keywords_raw.split(';') if k.strip()]
+    keywords = []
+    seen_kw = set()
+    for kw in loc_keywords + raw_keywords:
+        low = kw.lower()
+        if low and low not in seen_kw:
+            seen_kw.add(low)
+            keywords.append(kw)
+    raw_comment = data.get('Comment', '').strip()
+    comment = resolve_localized_value(data, 'Comment', locale_candidates) or raw_comment
+    raw_generic = data.get('GenericName', '').strip()
+    generic_name = resolve_localized_value(data, 'GenericName', locale_candidates) or raw_generic
+    # Keep unlocalized Name/GenericName searchable when localized differs.
+    for extra_search in (raw_name, raw_generic):
+        if extra_search and extra_search.lower() not in seen_kw and extra_search.lower() != name.lower():
+            seen_kw.add(extra_search.lower())
+            keywords.append(extra_search)
     app_id = os.path.splitext(os.path.basename(filepath))[0]
 
-    # Action commands are never added to application identity aliases
-    aliases = generate_aliases(app_id, name, generic_name, icon, startup_wm_class, exec_binary)
+    # Action commands are never added to application identity aliases; derive
+    # aliases from unlocalized metadata first so window matching stays stable
+    # across locale changes.
+    aliases = generate_aliases(app_id, raw_name or name, raw_generic or generic_name, icon, startup_wm_class, exec_binary)
 
     # Parse quick actions in exact declared Actions= order
     declared_action_ids = []

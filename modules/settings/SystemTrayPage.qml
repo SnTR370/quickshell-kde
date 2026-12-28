@@ -11,6 +11,7 @@ ColumnLayout {
     property string highlightKey: ""
 
     readonly property var trayEntries: {
+        void(I18n.language);
         const _policies = ConfigService.trayItemPolicies || {};
         const liveItems = SystemTray.items ? SystemTray.items.values : [];
         const seen = {};
@@ -26,12 +27,15 @@ ColumnLayout {
             const stLower = String(st).toLowerCase();
             const isPassive = (st === Status.Passive || st === 0 || stLower === "passive");
             const isAttention = (st === Status.NeedsAttention || st === 2 || stLower === "needsattention");
-            const stLabel = isPassive ? "Passive" : (isAttention ? "Needs Attention" : "Active");
+            const stLabel = isPassive
+                ? I18n.tr("settings.tray.statusPassive")
+                : (isAttention ? I18n.tr("settings.tray.statusAttention") : I18n.tr("settings.tray.statusActive"));
             list.push({
                 key: key,
                 label: it.tooltipTitle || it.title || key,
                 icon: (it.icon && String(it.icon).length > 0) ? String(it.icon) : "application-x-executable",
                 connected: true,
+                isAttention: isAttention,
                 statusText: stLabel
             });
         }
@@ -44,7 +48,8 @@ ColumnLayout {
                     label: savedKey,
                     icon: "application-x-executable",
                     connected: false,
-                    statusText: "Disconnected"
+                    isAttention: false,
+                    statusText: I18n.tr("settings.tray.statusDisconnected")
                 });
             }
         }
@@ -56,14 +61,14 @@ ColumnLayout {
     spacing: 18
 
     SettingsSection {
-        title: "System Tray Visibility"
-        description: "Configure per-item tray policy. Auto displays Active and Needs Attention items in the bar and keeps Passive items in the overflow drawer."
+        title: I18n.tr("settings.tray.title")
+        description: I18n.tr("settings.tray.desc")
         sectionKey: "tray-items"
         activeHighlightKey: root.highlightKey
 
         Text {
             visible: root.trayEntries.length === 0
-            text: "No system tray items currently registered."
+            text: I18n.tr("settings.tray.empty")
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall
@@ -133,7 +138,7 @@ ColumnLayout {
                             Badge {
                                 text: trayEntryRow.modelData.statusText
                                 badgeColor: trayEntryRow.modelData.connected
-                                    ? (trayEntryRow.modelData.statusText === "Needs Attention" ? Theme.warning : Theme.primary)
+                                    ? (trayEntryRow.modelData.isAttention ? Theme.warning : Theme.primary)
                                     : Theme.foregroundMuted
                             }
                         }
@@ -152,9 +157,9 @@ ColumnLayout {
                         itemHeight: 26
                         currentId: trayEntryRow.activePolicy
                         options: [
-                            { id: "auto", label: "Auto" },
-                            { id: "always", label: "Always Visible" },
-                            { id: "hidden", label: "Hidden" }
+                            { id: "auto", label: I18n.tr("common.auto") },
+                            { id: "always", label: I18n.tr("settings.tray.alwaysVisible") },
+                            { id: "hidden", label: I18n.tr("settings.tray.hidden") }
                         ]
                         onSelected: polId => ConfigService.setTrayItemPolicy(trayEntryRow.modelData.key, polId)
                     }

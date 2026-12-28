@@ -13,62 +13,123 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 18
 
-    // 1. Standalone Session Integrations
+    // 1. KDE Keyboard, Clipboard & Media Integration (Phases 1.2 & 6)
     SettingsSection {
-        title: "Standalone Integration"
-        description: "In a standard KDE Plasma session, Plasma owns desktop notifications and volume/brightness OSDs natively. Keep these disabled under Plasma to avoid duplicate popups; enable only in standalone KWin sessions."
+        title: I18n.tr("settings.system.desktopIntegrationTitle")
+        description: I18n.tr("settings.system.desktopIntegrationDesc")
+        sectionKey: "system-desktop"
+        activeHighlightKey: root.highlightKey
+
+        SettingsRow {
+            title: I18n.tr("settings.system.clipboardTitle")
+            description: {
+                if (ClipboardService.mode === "hosted") return I18n.tr("settings.system.clipboardDescHosted");
+                if (ClipboardService.mode === "external") return I18n.tr("settings.system.clipboardDescExternal");
+                if (ClipboardService.mode === "unavailable") return I18n.tr("settings.system.clipboardDescUnavailable");
+                return I18n.tr("settings.system.clipboardDescDisabled");
+            }
+            badgeText: {
+                if (ClipboardService.mode === "hosted") return I18n.tr("settings.system.clipboardBadgeHosted");
+                if (ClipboardService.mode === "external") return I18n.tr("settings.system.clipboardBadgeExternal");
+                if (ClipboardService.mode === "unavailable") return I18n.tr("settings.system.clipboardBadgeUnavailable");
+                return I18n.tr("common.disabled");
+            }
+            badgeColor: {
+                if (ClipboardService.mode === "hosted" || ClipboardService.mode === "external") return Theme.success;
+                if (ClipboardService.mode === "unavailable") return Theme.warning;
+                return Theme.foregroundMuted;
+            }
+
+            IconButton {
+                visible: ClipboardService.available
+                text: I18n.tr("settings.system.clipboardOpenBtn")
+                icon: "klipper"
+                fallbackIcon: "edit-paste"
+                size: 28
+                radius: Theme.radiusSmall
+                backgroundColor: Theme.subtleFill
+                iconColor: Theme.foreground
+                onClicked: ClipboardService.openClipboardHistory()
+            }
+
+            SettingsSwitch {
+                checked: ConfigService.clipboardHistoryEnabled
+                accessibleName: I18n.tr("settings.system.clipboardTitle")
+                onToggled: ConfigService.setClipboardHistoryEnabled(!ConfigService.clipboardHistoryEnabled)
+            }
+        }
+
+        SettingsRow {
+            showDivider: true
+            title: I18n.tr("settings.system.mediaPolicyTitle")
+            description: ConfigService.mediaAllowRemotePlayers
+                ? I18n.tr("settings.system.mediaPolicyDescOn")
+                : I18n.tr("settings.system.mediaPolicyDescOff")
+
+            SettingsSwitch {
+                checked: ConfigService.mediaAllowRemotePlayers
+                accessibleName: I18n.tr("settings.system.mediaPolicyTitle")
+                onToggled: ConfigService.setMediaAllowRemotePlayers(!ConfigService.mediaAllowRemotePlayers)
+            }
+        }
+    }
+
+    // 2. Standalone Session Integrations
+    SettingsSection {
+        title: I18n.tr("settings.system.standaloneTitle")
+        description: I18n.tr("settings.system.standaloneDesc")
         sectionKey: "system-standalone"
         activeHighlightKey: root.highlightKey
 
         SettingsRow {
-            title: "Desktop Notification Server"
+            title: I18n.tr("settings.system.notificationsTitle")
             description: ConfigService.notificationsEnabled
-                ? "Preference enabled: QS-KDE attempts to claim org.freedesktop.Notifications (if Plasma's notification service already owns the bus name, Plasma remains active)."
-                : "Preference disabled (recommended for KDE Plasma): Plasma handles desktop notifications without conflict."
-            badgeText: ConfigService.notificationsEnabled ? "Opted In" : "Plasma Default"
+                ? I18n.tr("settings.system.notificationsOnDesc")
+                : I18n.tr("settings.system.notificationsOffDesc")
+            badgeText: ConfigService.notificationsEnabled ? I18n.tr("settings.system.optedIn") : I18n.tr("settings.system.plasmaDefault")
             badgeColor: ConfigService.notificationsEnabled ? Theme.warning : Theme.primary
 
             SettingsSwitch {
                 checked: ConfigService.notificationsEnabled
-                accessibleName: "Desktop Notification Server"
+                accessibleName: I18n.tr("settings.system.notificationsTitle")
                 onToggled: ConfigService.setNotificationsEnabled(!ConfigService.notificationsEnabled)
             }
         }
 
         SettingsRow {
             showDivider: true
-            title: "Standalone Brightness OSD"
+            title: I18n.tr("settings.system.osdTitle")
             description: ConfigService.osdEnabled
-                ? "Preference enabled: QS-KDE shows its own brightness OSD overlay (volume feedback remains KDE native)."
-                : "Preference disabled (recommended for KDE Plasma): native KDE OSD handles volume and brightness without duplicate animations."
-            badgeText: ConfigService.osdEnabled ? "Opted In" : "Plasma Native"
+                ? I18n.tr("settings.system.osdOnDesc")
+                : I18n.tr("settings.system.osdOffDesc")
+            badgeText: ConfigService.osdEnabled ? I18n.tr("settings.system.optedIn") : I18n.tr("settings.system.plasmaNative")
             badgeColor: ConfigService.osdEnabled ? Theme.warning : Theme.primary
 
             SettingsSwitch {
                 checked: ConfigService.osdEnabled
-                accessibleName: "Standalone Brightness OSD"
+                accessibleName: I18n.tr("settings.system.osdTitle")
                 onToggled: ConfigService.setOsdEnabled(!ConfigService.osdEnabled)
             }
         }
     }
 
-    // 2. Compositor & Session Telemetry
+    // 3. Compositor & Session Telemetry
     SettingsSection {
-        title: "Compositor & Session"
+        title: I18n.tr("settings.system.compositorTitle")
         sectionKey: "system-session"
         activeHighlightKey: root.highlightKey
 
         SettingsRow {
-            title: "Compositor"
-            description: KWinService.isKWin ? "KWin Wayland (KDE Plasma 6)" : "Wayland Session"
-            badgeText: KWinService.isWayland ? "Wayland" : "Other"
+            title: I18n.tr("settings.system.compositor")
+            description: KWinService.isKWin ? I18n.tr("settings.system.kwinWayland") : I18n.tr("settings.system.waylandSession")
+            badgeText: KWinService.isWayland ? "Wayland" : I18n.tr("common.other")
             badgeColor: Theme.primary
         }
 
         SettingsRow {
             showDivider: true
-            title: "Running Windows"
-            description: "Tracked user application windows across connected outputs."
+            title: I18n.tr("settings.system.runningWindows")
+            description: I18n.tr("settings.system.runningWindowsDesc")
 
             Text {
                 text: String(WindowService.windowCount)
@@ -81,8 +142,10 @@ ColumnLayout {
 
         SettingsRow {
             showDivider: true
-            title: "Connected Displays"
-            description: "Active output: " + (KWinService.activeOutputName || "Default")
+            title: I18n.tr("settings.system.connectedDisplays")
+            description: I18n.tr("settings.system.activeOutputDesc", {
+                output: KWinService.activeOutputName || I18n.tr("common.default")
+            })
 
             Text {
                 text: String(KWinService.screenCount)
@@ -94,17 +157,17 @@ ColumnLayout {
         }
     }
 
-    // 3. Deliberate Secondary KDE System Actions
+    // 4. Deliberate Secondary KDE System Actions
     SettingsSection {
-        title: "Advanced KDE Settings"
-        description: "Open external KDE Plasma system modules for hardware, input, or display arrangement changes outside QS-KDE."
+        title: I18n.tr("settings.system.advancedKdeTitle")
+        description: I18n.tr("settings.system.advancedKdeDesc")
 
         Flow {
             Layout.fillWidth: true
             spacing: 8
 
             IconButton {
-                text: "KDE System Settings"
+                text: I18n.tr("settings.system.kdeSystemSettings")
                 icon: "systemsettings"
                 size: 32
                 radius: Theme.radiusSmall
@@ -117,7 +180,7 @@ ColumnLayout {
             }
 
             IconButton {
-                text: "Display Settings"
+                text: I18n.tr("settings.system.displaySettings")
                 icon: "preferences-desktop-display"
                 size: 32
                 radius: Theme.radiusSmall
@@ -125,6 +188,20 @@ ColumnLayout {
                 iconColor: Theme.foreground
                 onClicked: {
                     KWinService.openKdeSettings("kcm_kscreen");
+                    root.closeRequested();
+                }
+            }
+
+            IconButton {
+                text: I18n.tr("settings.system.shortcutsSettings")
+                icon: "configure-shortcuts"
+                fallbackIcon: "preferences-desktop-keyboard"
+                size: 32
+                radius: Theme.radiusSmall
+                backgroundColor: Theme.subtleFill
+                iconColor: Theme.foreground
+                onClicked: {
+                    KWinService.openKdeSettings("kcm_keys");
                     root.closeRequested();
                 }
             }

@@ -8,6 +8,8 @@ import "../kwin/WindowFilter.js" as WindowFilter
 import "LayoutPresets.js" as LayoutPresets
 import "DockStacks.js" as DockStacks
 import "MonitorProfiles.js" as MonitorProfiles
+import "BarModules.js" as BarModules
+import "SurfaceAppearance.js" as SurfaceAppearance
 import "../applications/LaunchEnv.js" as LaunchEnv
 import "../theme"
 
@@ -26,10 +28,13 @@ Singleton {
 
     // --- Bar Surface State ---
     readonly property int defaultBarHeight: 32
-    readonly property real defaultBarOpacity: 0.68
+    readonly property real defaultGlobalOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
+    readonly property real defaultBarOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
     readonly property int defaultBarEdgeOffset: 8
     readonly property real defaultControlCenterScale: 1.0
-    readonly property real defaultControlCenterOpacity: 0.80
+    readonly property real defaultControlCenterOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
+    readonly property real defaultLauncherScale: SurfaceAppearance.DEFAULT_LAUNCHER_SCALE
+    readonly property real defaultSettingsScale: SurfaceAppearance.DEFAULT_SETTINGS_SCALE
     property bool barEnabled: true
     property bool barFloating: true
     property string barEdge: "top"
@@ -40,9 +45,41 @@ Singleton {
     property var barLeft: ["launcher", "workspaces"]
     property var barCenter: ["clock"]
     property var barRight: ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"]
-    property real barOpacity: 0.68
+    // Independent persistent Top Bar module visibility map ({ moduleId: bool }).
+    // Omitted keys default to true so existing configs remain 100% visible.
+    property var barModuleVisibility: ({})
+    readonly property var visibleBarLeft: BarModules.filterVisibleSlot(root.barLeft, root.barModuleVisibility)
+    readonly property var visibleBarCenter: BarModules.filterVisibleSlot(root.barCenter, root.barModuleVisibility)
+    readonly property var visibleBarRight: BarModules.filterVisibleSlot(root.barRight, root.barModuleVisibility)
+    readonly property int hiddenBarModuleCount: BarModules.hiddenModuleCount(root.barModuleVisibility, ModuleRegistry.getAvailableModuleIds())
+
+    // --- Unified Surface Appearance (Global Opacity + Per-Surface Overrides) ---
+    property real globalOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
+    property var surfaceOpacityOverrides: ({})
+    readonly property int surfaceOpacityOverrideCount: SurfaceAppearance.countOverrides(root.surfaceOpacityOverrides)
+    readonly property real barOpacity: SurfaceAppearance.effectiveOpacity("bar", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real controlCenterOpacity: SurfaceAppearance.effectiveOpacity("controlCenter", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real launcherOpacity: SurfaceAppearance.effectiveOpacity("launcher", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real popupOpacity: SurfaceAppearance.effectiveOpacity("popup", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real settingsOpacity: SurfaceAppearance.effectiveOpacity("settings", root.globalOpacity, root.surfaceOpacityOverrides)
+
+    onBarOpacityChanged: Theme.barOpacity = root.barOpacity
+    onDockOpacityChanged: Theme.dockOpacity = root.dockOpacity
+    onPopupOpacityChanged: Theme.popupOpacity = root.popupOpacity
+
     property real controlCenterScale: 1.0
-    property real controlCenterOpacity: 0.80
+    property real settingsScale: 1.0
+
+    // --- Launcher Experience State ---
+    property string launcherPlacement: "center" // "center" | "dock"
+    property real launcherScale: 1.0
+    property bool launcherSuperShortcut: false
+
+    // --- KDE Clipboard, Media & Localization Preferences ---
+    property bool clipboardHistoryEnabled: true
+    property bool mediaAllowRemotePlayers: false
+    property string languageOverride: "system" // "system" | "en" | "tr"
+
     property var barMonitors: "all"
     property bool blurEnabled: true
     property bool notificationsEnabled: false
@@ -51,10 +88,11 @@ Singleton {
     onReducedMotionChanged: Theme.reducedMotion = root.reducedMotion
     property var trayItemPolicies: ({})
     property bool controlCenterMigrated: false
+    property bool _unifiedAppearanceLoaded: false
 
     // --- Dock Surface State ---
     readonly property int defaultDockIconSize: 44
-    readonly property real defaultDockOpacity: 0.70
+    readonly property real defaultDockOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
     readonly property int defaultDockEdgeOffset: 8
     property bool dockEnabled: true
     property bool dockFloating: true
@@ -78,12 +116,11 @@ Singleton {
     property real dockMagnifyMaxScale: 1.5
     property int dockMagnifyRadius: 80
     property var dockMonitors: "all"
-    // Dock surface opacity, independent from barOpacity (P1-1). Existing
-    // configurations have no "opacity" key in dock_config.json: on load the
-    // dock inherits the persisted barOpacity once (see the bar store's
-    // onLoadedValue migration) so the visual state users tuned before the
-    // split is preserved; from then on the two knobs are separate.
-    property real dockOpacity: 0.70
+    // Dock surface opacity, backed by unified surface appearance with
+    // independent per-surface override support. Legacy configs without
+    // globalOpacity / surfaceOpacityOverrides preserve their saved dock or
+    // inherited bar opacity verbatim across migration.
+    readonly property real dockOpacity: SurfaceAppearance.effectiveOpacity("dock", root.globalOpacity, root.surfaceOpacityOverrides)
     property bool _dockOpacityExplicit: false
     // Dock window filter: all | desktop | monitor | desktop-and-monitor (invalid -> all)
     property string dockWindowFilter: "all"
@@ -260,9 +297,19 @@ Singleton {
             "left": ["launcher", "workspaces"],
             "center": ["clock"],
             "right": ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"],
-            "opacity": 0.68,
+            "moduleVisibility": {},
+            "globalOpacity": 0.78,
+            "surfaceOpacityOverrides": {},
+            "opacity": 0.78,
             "controlCenterScale": 1.0,
-            "controlCenterOpacity": 0.80,
+            "controlCenterOpacity": 0.78,
+            "launcherPlacement": "center",
+            "launcherScale": 1.0,
+            "launcherSuperShortcut": false,
+            "clipboardHistoryEnabled": true,
+            "mediaAllowRemotePlayers": false,
+            "settingsScale": 1.0,
+            "language": "system",
             "monitors": "all",
             "blur": true,
             "notificationsEnabled": false,
@@ -312,26 +359,64 @@ Singleton {
                 }
                 root.controlCenterMigrated = true;
             }
-            if (typeof parsed.opacity === "number" && Number.isFinite(parsed.opacity) && !mod["opacity"]) {
-                root.barOpacity = Math.max(0.1, Math.min(1.0, parsed.opacity));
+            if (parsed.moduleVisibility && typeof parsed.moduleVisibility === "object" && parsed.moduleVisibility.length === undefined && !mod["moduleVisibility"]) {
+                root.barModuleVisibility = BarModules.sanitizeVisibilityMap(
+                    parsed.moduleVisibility,
+                    ModuleRegistry.getAvailableModuleIds()
+                );
+            }
+            const loadedApp = SurfaceAppearance.loadBarAppearance(parsed, root.surfaceOpacityOverrides);
+            root._unifiedAppearanceLoaded = loadedApp.hasUnified;
+            if (!mod["globalOpacity"]) {
+                root.globalOpacity = loadedApp.globalOpacity;
+            }
+            if (!mod["surfaceOpacityOverrides"]) {
+                const mergedOverrides = SurfaceAppearance.sanitizeOverrides(loadedApp.overrides);
+                // Preserve any individual pre-load runtime edits made before disk load completed.
+                if (mod["opacity"] && SurfaceAppearance.hasOverride("bar", root.surfaceOpacityOverrides)) {
+                    mergedOverrides.bar = root.surfaceOpacityOverrides.bar;
+                }
+                if (mod["controlCenterOpacity"] && SurfaceAppearance.hasOverride("controlCenter", root.surfaceOpacityOverrides)) {
+                    mergedOverrides.controlCenter = root.surfaceOpacityOverrides.controlCenter;
+                }
+                if ((dockStore.modifiedBeforeLoad || {})["opacity"] && SurfaceAppearance.hasOverride("dock", root.surfaceOpacityOverrides)) {
+                    mergedOverrides.dock = root.surfaceOpacityOverrides.dock;
+                }
+                // One-time migration for P1-1 / legacy ab.0.1 configs: when dock_config.json
+                // has no explicit "opacity" key AND this is a legacy config without
+                // globalOpacity/surfaceOpacityOverrides, dock inherits the persisted
+                // barOpacity once as its own independent override so runtime bar
+                // changes never move the dock unexpectedly.
+                if (!loadedApp.hasUnified && !root._dockOpacityExplicit && !(dockStore.modifiedBeforeLoad || {})["opacity"]) {
+                    if (mergedOverrides.bar !== undefined) {
+                        mergedOverrides.dock = mergedOverrides.bar;
+                    }
+                }
+                root.surfaceOpacityOverrides = mergedOverrides;
             }
             if (typeof parsed.controlCenterScale === "number" && Number.isFinite(parsed.controlCenterScale) && !mod["controlCenterScale"]) {
                 root.controlCenterScale = Math.round(Math.max(0.80, Math.min(1.30, parsed.controlCenterScale)) * 100) / 100;
             }
-            if (typeof parsed.controlCenterOpacity === "number" && Number.isFinite(parsed.controlCenterOpacity) && !mod["controlCenterOpacity"]) {
-                root.controlCenterOpacity = Math.round(Math.max(0.20, Math.min(1.0, parsed.controlCenterOpacity)) * 100) / 100;
+            if (typeof parsed.settingsScale === "number" && Number.isFinite(parsed.settingsScale) && !mod["settingsScale"]) {
+                root.settingsScale = SurfaceAppearance.clampSettingsScale(parsed.settingsScale);
             }
-            // One-time migration for P1-1: before dockOpacity existed the
-            // dock rendered with the bar's opacity. Configurations without
-            // an explicit dock "opacity" key keep that visual state; the
-            // dock store's own load marks _dockOpacityExplicit when the
-            // key exists, so this never overrides an explicit dock value
-            // or a pre-load runtime modification. Store load order between
-            // bar and dock does not matter: whichever load arrives later
-            // determines the final inherited value only while neither was
-            // explicit.
-            if (!root._dockOpacityExplicit && !(dockStore.modifiedBeforeLoad || {})["opacity"]) {
-                root.dockOpacity = root.barOpacity;
+            if (!mod["launcherPlacement"] && (parsed.launcherPlacement === "center" || parsed.launcherPlacement === "dock")) {
+                root.launcherPlacement = parsed.launcherPlacement;
+            }
+            if (typeof parsed.launcherScale === "number" && Number.isFinite(parsed.launcherScale) && !mod["launcherScale"]) {
+                root.launcherScale = SurfaceAppearance.clampLauncherScale(parsed.launcherScale);
+            }
+            if (typeof parsed.launcherSuperShortcut === "boolean" && !mod["launcherSuperShortcut"]) {
+                root.launcherSuperShortcut = parsed.launcherSuperShortcut;
+            }
+            if (typeof parsed.clipboardHistoryEnabled === "boolean" && !mod["clipboardHistoryEnabled"]) {
+                root.clipboardHistoryEnabled = parsed.clipboardHistoryEnabled;
+            }
+            if (typeof parsed.mediaAllowRemotePlayers === "boolean" && !mod["mediaAllowRemotePlayers"]) {
+                root.mediaAllowRemotePlayers = parsed.mediaAllowRemotePlayers;
+            }
+            if (!mod["language"] && (parsed.language === "system" || parsed.language === "en" || parsed.language === "tr")) {
+                root.languageOverride = parsed.language;
             }
             if (parsed.monitors !== undefined && !mod["monitors"]) {
                 root.barMonitors = (parsed.monitors === "primary" || parsed.monitors === "default") ? "all" : root._jsArray(parsed.monitors);
@@ -440,7 +525,17 @@ Singleton {
                     : root._jsArray(parsed.monitors);
             }
             if (typeof parsed.opacity === "number" && Number.isFinite(parsed.opacity) && !mod["opacity"]) {
-                root.dockOpacity = Math.max(0.1, Math.min(1.0, parsed.opacity));
+                // In unified ab.0.2 configs, an absent dock key in
+                // surfaceOpacityOverrides means dock intentionally follows
+                // globalOpacity. In legacy configs (or when dock override is
+                // explicitly persisted), preserve the dock's saved opacity.
+                const hasExplicitDockInUnified = root._unifiedAppearanceLoaded
+                    && SurfaceAppearance.hasOverride("dock", root.surfaceOpacityOverrides);
+                if (!root._unifiedAppearanceLoaded || hasExplicitDockInUnified) {
+                    const clampedDockOp = SurfaceAppearance.clampOpacity(parsed.opacity, true);
+                    root.surfaceOpacityOverrides = SurfaceAppearance.setOverride(
+                        root.surfaceOpacityOverrides, "dock", clampedDockOp);
+                }
                 root._dockOpacityExplicit = true;
             }
             // DOCK-012: per-monitor overrides are sanitized against the same
@@ -537,9 +632,19 @@ Singleton {
             "left": root.barLeft,
             "center": root.barCenter,
             "right": root.barRight,
+            "moduleVisibility": root.barModuleVisibility || {},
+            "globalOpacity": root.globalOpacity,
+            "surfaceOpacityOverrides": root.surfaceOpacityOverrides || {},
             "opacity": root.barOpacity,
             "controlCenterScale": root.controlCenterScale,
             "controlCenterOpacity": root.controlCenterOpacity,
+            "launcherPlacement": root.launcherPlacement,
+            "launcherScale": root.launcherScale,
+            "launcherSuperShortcut": root.launcherSuperShortcut,
+            "clipboardHistoryEnabled": root.clipboardHistoryEnabled,
+            "mediaAllowRemotePlayers": root.mediaAllowRemotePlayers,
+            "settingsScale": root.settingsScale,
+            "language": root.languageOverride,
             "monitors": root.barMonitors,
             "blur": root.blurEnabled,
             "notificationsEnabled": root.notificationsEnabled,
@@ -713,22 +818,111 @@ Singleton {
         saveBarConfig();
     }
 
-    function setBarOpacity(op) {
-        root._markBarModified("opacity");
-        root.barOpacity = Math.max(0.1, Math.min(1.0, op));
+    // --- Top Bar Module Visibility Operations (Phase 2) ---
+    function isBarModuleVisible(moduleId) {
+        return BarModules.isModuleVisible(root.barModuleVisibility, moduleId);
+    }
+
+    function setBarModuleVisible(moduleId, visible) {
+        const valid = ModuleRegistry.getAvailableModuleIds();
+        if (valid.indexOf(moduleId) === -1) return false;
+        const next = BarModules.setModuleVisible(root.barModuleVisibility, moduleId, visible, valid);
+        root._markBarModified("moduleVisibility");
+        root.barModuleVisibility = next;
         saveBarConfig();
+        return true;
+    }
+
+    function resetBarModuleVisibility() {
+        if (root.hiddenBarModuleCount === 0) return false;
+        root._markBarModified("moduleVisibility");
+        root.barModuleVisibility = ({});
+        saveBarConfig();
+        return true;
+    }
+
+    function getBarModuleSlot(moduleId) {
+        const meta = ModuleRegistry.getModule(moduleId);
+        return BarModules.moduleSlotName(
+            moduleId,
+            root.barLeft,
+            root.barCenter,
+            root.barRight,
+            meta ? meta.defaultSlot : "right"
+        );
+    }
+
+    // --- Unified Surface Appearance Operations (Phase 4) ---
+    function hasSurfaceOpacityOverride(surfaceKey) {
+        return SurfaceAppearance.hasOverride(surfaceKey, root.surfaceOpacityOverrides);
+    }
+
+    function setGlobalOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        const clamped = SurfaceAppearance.clampOpacity(op, false);
+        root._markBarModified("globalOpacity");
+        root.globalOpacity = clamped;
+        saveBarConfig();
+        if (!SurfaceAppearance.hasOverride("dock", root.surfaceOpacityOverrides)) {
+            saveDockConfig();
+        }
+    }
+
+    function setSurfaceOpacityOverride(surfaceKey, op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        const allowLegacy = (surfaceKey === "bar" || surfaceKey === "dock");
+        const clamped = SurfaceAppearance.clampOpacity(op, allowLegacy);
+        root._markBarModified("surfaceOpacityOverrides");
+        root.surfaceOpacityOverrides = SurfaceAppearance.setOverride(root.surfaceOpacityOverrides, surfaceKey, clamped);
+        if (surfaceKey === "dock") {
+            root._markDockModified("opacity");
+            root._dockOpacityExplicit = true;
+            saveDockConfig();
+        }
+        saveBarConfig();
+    }
+
+    function clearSurfaceOpacityOverride(surfaceKey) {
+        if (!SurfaceAppearance.hasOverride(surfaceKey, root.surfaceOpacityOverrides)) return false;
+        root._markBarModified("surfaceOpacityOverrides");
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, surfaceKey);
+        if (surfaceKey === "dock") {
+            root._markDockModified("opacity");
+            saveDockConfig();
+        }
+        saveBarConfig();
+        return true;
+    }
+
+    function applyGlobalOpacityToAll() {
+        const hadOverrides = root.surfaceOpacityOverrideCount > 0;
+        root._markBarModified("surfaceOpacityOverrides");
+        root._markBarModified("opacity");
+        root._markBarModified("controlCenterOpacity");
+        root._markDockModified("opacity");
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearAllOverrides();
+        saveBarConfig();
+        saveDockConfig();
+        return hadOverrides;
+    }
+
+    function setBarOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        root._markBarModified("opacity");
+        root.setSurfaceOpacityOverride("bar", op);
     }
 
     function resetBarAppearance() {
         const changed = root.barHeight !== root.defaultBarHeight
-            || Math.abs(root.barOpacity - root.defaultBarOpacity) > 0.001
+            || SurfaceAppearance.hasOverride("bar", root.surfaceOpacityOverrides)
             || root.barEdgeOffset !== root.defaultBarEdgeOffset;
         root._markBarModified("height");
         root._markBarModified("opacity");
+        root._markBarModified("surfaceOpacityOverrides");
         root._markBarModified("edgeOffset");
         root.barHeight = root.defaultBarHeight;
-        root.barOpacity = root.defaultBarOpacity;
         root.barEdgeOffset = root.defaultBarEdgeOffset;
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, "bar");
         saveBarConfig();
         return changed;
     }
@@ -743,21 +937,103 @@ Singleton {
 
     function setControlCenterOpacity(op) {
         if (typeof op !== "number" || !Number.isFinite(op)) return;
-        const clamped = Math.round(Math.max(0.20, Math.min(1.00, op)) * 100) / 100;
         root._markBarModified("controlCenterOpacity");
-        root.controlCenterOpacity = clamped;
-        saveBarConfig();
+        root.setSurfaceOpacityOverride("controlCenter", op);
     }
 
     function resetControlCenterAppearance() {
         const changed = Math.abs(root.controlCenterScale - root.defaultControlCenterScale) > 0.001
-            || Math.abs(root.controlCenterOpacity - root.defaultControlCenterOpacity) > 0.001;
+            || SurfaceAppearance.hasOverride("controlCenter", root.surfaceOpacityOverrides);
         root._markBarModified("controlCenterScale");
         root._markBarModified("controlCenterOpacity");
+        root._markBarModified("surfaceOpacityOverrides");
         root.controlCenterScale = root.defaultControlCenterScale;
-        root.controlCenterOpacity = root.defaultControlCenterOpacity;
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, "controlCenter");
         saveBarConfig();
         return changed;
+    }
+
+    function setLauncherPlacement(mode) {
+        if (mode !== "center" && mode !== "dock") return;
+        if (mode === root.launcherPlacement) return;
+        root._markBarModified("launcherPlacement");
+        root.launcherPlacement = mode;
+        saveBarConfig();
+    }
+
+    function setLauncherScale(scale) {
+        if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+        const clamped = SurfaceAppearance.clampLauncherScale(scale);
+        root._markBarModified("launcherScale");
+        root.launcherScale = clamped;
+        saveBarConfig();
+    }
+
+    function setLauncherOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        root.setSurfaceOpacityOverride("launcher", op);
+    }
+
+    function resetLauncherAppearance() {
+        const changed = Math.abs(root.launcherScale - root.defaultLauncherScale) > 0.001
+            || SurfaceAppearance.hasOverride("launcher", root.surfaceOpacityOverrides);
+        root._markBarModified("launcherScale");
+        root._markBarModified("surfaceOpacityOverrides");
+        root.launcherScale = root.defaultLauncherScale;
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, "launcher");
+        saveBarConfig();
+        return changed;
+    }
+
+    function setPopupOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        root.setSurfaceOpacityOverride("popup", op);
+    }
+
+    function setSettingsOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        root.setSurfaceOpacityOverride("settings", op);
+    }
+
+    function setSettingsScale(scale) {
+        if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+        const clamped = SurfaceAppearance.clampSettingsScale(scale);
+        root._markBarModified("settingsScale");
+        root.settingsScale = clamped;
+        saveBarConfig();
+    }
+
+    function setLauncherSuperShortcut(enabled) {
+        const val = Boolean(enabled);
+        if (val === root.launcherSuperShortcut) return;
+        root._markBarModified("launcherSuperShortcut");
+        root.launcherSuperShortcut = val;
+        saveBarConfig();
+    }
+
+    function setClipboardHistoryEnabled(enabled) {
+        const val = Boolean(enabled);
+        if (val === root.clipboardHistoryEnabled) return;
+        root._markBarModified("clipboardHistoryEnabled");
+        root.clipboardHistoryEnabled = val;
+        saveBarConfig();
+    }
+
+    function setMediaAllowRemotePlayers(enabled) {
+        const val = Boolean(enabled);
+        if (val === root.mediaAllowRemotePlayers) return;
+        root._markBarModified("mediaAllowRemotePlayers");
+        root.mediaAllowRemotePlayers = val;
+        saveBarConfig();
+    }
+
+    function setLanguageOverride(lang) {
+        const clean = String(lang || "").trim().toLowerCase();
+        if (clean !== "system" && clean !== "en" && clean !== "tr") return;
+        if (clean === root.languageOverride) return;
+        root._markBarModified("language");
+        root.languageOverride = clean;
+        saveBarConfig();
     }
 
     function setBarMonitors(m) {
@@ -1068,23 +1344,22 @@ Singleton {
     }
 
     function setDockOpacity(op) {
-        root._markDockModified("opacity");
-        root.dockOpacity = Math.max(0.1, Math.min(1.0, op));
-        root._dockOpacityExplicit = true;
-        saveDockConfig();
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        root.setSurfaceOpacityOverride("dock", op);
     }
 
     function resetDockAppearance() {
         const changed = root.dockIconSize !== root.defaultDockIconSize
-            || Math.abs(root.dockOpacity - root.defaultDockOpacity) > 0.001
+            || SurfaceAppearance.hasOverride("dock", root.surfaceOpacityOverrides)
             || root.dockEdgeOffset !== root.defaultDockEdgeOffset;
         root._markDockModified("iconSize");
         root._markDockModified("opacity");
         root._markDockModified("edgeOffset");
+        root._markBarModified("surfaceOpacityOverrides");
         root.dockIconSize = root.defaultDockIconSize;
-        root.dockOpacity = root.defaultDockOpacity;
         root.dockEdgeOffset = root.defaultDockEdgeOffset;
-        root._dockOpacityExplicit = true;
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, "dock");
+        saveBarConfig();
         saveDockConfig();
         return changed;
     }

@@ -6,6 +6,7 @@ Item {
     id: root
 
     property string icon: ""
+    property string fallbackIcon: ""
     property string text: ""
     property color iconColor: Theme.foreground
     property color backgroundColor: "transparent"
@@ -161,6 +162,7 @@ Item {
 
             SvgIcon {
                 icon: root.icon
+                fallbackIcon: root.fallbackIcon
                 size: root.iconSize > 0 ? root.iconSize : (root.size * 0.55)
                 color: root.active ? Theme.contrastColor(root.activeColor) : (mouseArea.containsMouse ? Qt.lighter(root.iconColor, 1.1) : root.iconColor)
                 visible: root.icon.length > 0

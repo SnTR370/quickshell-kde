@@ -66,7 +66,7 @@ Surface {
         parentWindow: root.barWindowRef
         anchorItem: root
         edge: root.surfaceEdge
-        text: BrightnessService.isReadOnly ? "Backlight Telemetry (Read-Only)" : (BrightnessService.controlledDisplayName ? (BrightnessService.controlledDisplayName + ": " + BrightnessService.percentage + "%") : "Display Brightness")
+        text: BrightnessService.isReadOnly ? I18n.tr("bar.brightnessReadOnlyTooltip") : (BrightnessService.controlledDisplayName ? (BrightnessService.controlledDisplayName + ": " + BrightnessService.percentage + "%") : I18n.tr("bar.brightnessTooltip"))
         show: brightMouse.containsMouse && !root.popupOpen
     }
 

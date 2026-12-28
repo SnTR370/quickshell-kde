@@ -74,7 +74,7 @@ MAX_EXTRACTED_BYTES = 128 * 1024 * 1024  # 128 MiB extracted cap
 MAX_REDIRECTS = 5
 RELEASES_PER_PAGE = 100
 MAX_RELEASE_PAGES = 10  # Up to 1,000 releases so growing Manager releases never hide QS-KDE releases
-USER_AGENT = "QS-KDE-Arena-Manager/0.1.1"
+USER_AGENT = "QS-KDE-Arena-Manager/0.1.2"
 
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
@@ -117,12 +117,27 @@ class ReleaseInfo:
         return self.name.strip() or self.tag_name
 
     @property
+    def channel(self) -> str:
+        return classify_shell_channel(self)[1]
+
+    @property
+    def channel_label(self) -> str:
+        return classify_shell_channel(self)[2]
+
+    @property
+    def is_development_preview(self) -> bool:
+        return self.channel != "stable"
+
+    @property
     def status_label(self) -> str:
         if self.is_latest:
             return "Recommended"
-        if self.prerelease:
-            return "Pre-release"
-        return "Published"
+        ch = self.channel
+        if ch == "stable":
+            return "Stable"
+        if ch == "alpha-beta":
+            return "Development Preview"
+        return "Pre-release"
 
     @property
     def published_date(self) -> str:
@@ -189,12 +204,53 @@ def parse_qskde_release_key(tag: str) -> tuple:
     if m:
         return (2, int(m.group(1)), int(m.group(2)), 0, 0, 0, t)
 
-    m = re.fullmatch(r"ab\.(\d+)\.(\d+)(?:\.(\d+))?", t, re.I)
+    m = re.fullmatch(
+        r"ab\.(\d+)\.(\d+)(?:\.(\d+))?(?:-(alpha|beta|rc)\.?(\d+)?)?",
+        t,
+        re.I,
+    )
     if m:
-        return (3, int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), 0, 0, t)
+        pre_kind = (m.group(4) or "").lower()
+        pre_num = int(m.group(5)) if m.group(5) else 0
+        pre_rank = {"": 4, "rc": 3, "beta": 2, "alpha": 1}.get(pre_kind, 0)
+        return (
+            3,
+            int(m.group(1)),
+            int(m.group(2)),
+            int(m.group(3) or 0),
+            pre_rank,
+            pre_num,
+            t,
+        )
 
     nums = tuple(int(x) for x in re.findall(r"\d+", t))
     return (0, *nums, t)
+
+
+def classify_shell_channel(rel: ReleaseInfo) -> "tuple[int, str, str]":
+    """Classify a QS-KDE shell release into an honest release channel tier:
+
+      - Tier 2 ("stable", "Stable"):
+          Future stable semver releases (`v1.0.0+` with no pre-release suffix
+          and `prerelease=False`).
+      - Tier 1 ("alpha-beta", "Development Preview"):
+          Published alpha-beta milestone releases (`ab.0.1`, `ab.0.2`, ...)
+          with no `-rc`/`-alpha`/`-beta` candidate suffix, regardless of
+          GitHub's `prerelease` checkbox so an older non-prerelease `ab.0.1`
+          never traps users away from a newer `ab.0.2` development preview.
+      - Tier 0 ("prerelease", "Pre-release"):
+          Experimental candidates (`ab.0.2-rc1`, `v1.0.0-rc1`) and early
+          pre-milestone tags (`ab.0.03v`, `a.b-0.02v`, `v0.1.0-beta.1`).
+    """
+    key = parse_qskde_release_key(rel.tag_name)
+    series = key[0] if len(key) >= 1 else 0
+    pre_rank = key[4] if len(key) >= 6 else 0
+
+    if series >= 4 and pre_rank == 4 and not rel.prerelease:
+        return (2, "stable", "Stable")
+    if series == 3 and pre_rank == 4:
+        return (1, "alpha-beta", "Development Preview")
+    return (0, "prerelease", "Pre-release")
 
 
 def select_recommended_shell_release(releases: list) -> "ReleaseInfo | None":
@@ -203,11 +259,12 @@ def select_recommended_shell_release(releases: list) -> "ReleaseInfo | None":
     wide `/releases/latest` endpoint (which may point to Arena Manager).
 
     Ranking precedence:
-      1. Published non-prerelease shell releases over pre-releases (falls back
-         cleanly to pre-releases if no non-prerelease shell exists).
-      2. Newest `published_at` timestamp.
-      3. Highest structured `parse_qskde_release_key(tag_name)` (never naive
+      1. Release channel tier: Stable (`v1.0.0+`, non-prerelease) >
+         published alpha-beta milestone (`ab.X.Y`, regardless of GitHub's
+         prerelease flag) > experimental candidate / legacy pre-release.
+      2. Highest structured `parse_qskde_release_key(tag_name)` (never naive
          lexical sorting).
+      3. Newest `published_at` timestamp as tie-breaker.
     """
     eligible = [r for r in releases if not r.draft and is_shell_release_tag(r.tag_name)]
     if not eligible:
@@ -215,9 +272,9 @@ def select_recommended_shell_release(releases: list) -> "ReleaseInfo | None":
     return max(
         eligible,
         key=lambda r: (
-            0 if r.prerelease else 1,
-            r.published_at or "",
+            classify_shell_channel(r)[0],
             parse_qskde_release_key(r.tag_name),
+            r.published_at or "",
         ),
     )
 
@@ -261,7 +318,7 @@ def evaluate_update_status(
         return {
             "state": "not-installed",
             "label": "Ready to install",
-            "detail": f"QS-KDE is not installed yet. Official release {target_release.tag_name} is ready.",
+            "detail": f"QS-KDE is not installed yet. Official release {target_release.tag_name} ({target_release.channel_label}) is ready.",
             "can_install": True,
             "can_update": False,
         }
@@ -277,19 +334,17 @@ def evaluate_update_status(
     by_tag = {r.tag_name: r for r in all_releases}
     installed_rel = by_tag.get(installed_version)
     if installed_rel is not None:
+        t_key = parse_qskde_release_key(target_release.tag_name)
+        i_key = parse_qskde_release_key(installed_version)
         t_pub = target_release.published_at or ""
         i_pub = installed_rel.published_at or ""
-        if t_pub > i_pub or (
-            t_pub == i_pub
-            and parse_qskde_release_key(target_release.tag_name)
-            > parse_qskde_release_key(installed_version)
-        ):
+        if t_key > i_key or (t_key == i_key and t_pub > i_pub):
             return {
                 "state": "update-available",
                 "label": f"Update available ({target_release.tag_name})",
                 "detail": (
                     f"Installed: {installed_version} ({installed_rel.published_date}) -> "
-                    f"Selected: {target_release.tag_name} ({target_release.published_date})."
+                    f"Selected: {target_release.tag_name} ({target_release.channel_label}, {target_release.published_date})."
                 ),
                 "can_install": False,
                 "can_update": True,

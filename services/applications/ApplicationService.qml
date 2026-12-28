@@ -55,15 +55,15 @@ Singleton {
     property bool loading: true
 
     readonly property var categories: [
-        { id: "all", name: "All", icon: "applications-all" },
-        { id: "internet", name: "Internet", icon: "applications-internet", tag: "Network" },
-        { id: "multimedia", name: "Media", icon: "applications-multimedia", tag: "AudioVideo" },
-        { id: "development", name: "Development", icon: "applications-development", tag: "Development" },
-        { id: "graphics", name: "Graphics", icon: "applications-graphics", tag: "Graphics" },
-        { id: "office", name: "Office", icon: "applications-office", tag: "Office" },
-        { id: "system", name: "System", icon: "applications-system", tag: "System" },
-        { id: "settings", name: "Settings", icon: "preferences-system", tag: "Settings" },
-        { id: "utility", name: "Utilities", icon: "applications-utilities", tag: "Utility" }
+        { id: "all", name: "All", nameKey: "category.all", icon: "applications-all" },
+        { id: "internet", name: "Internet", nameKey: "category.internet", icon: "applications-internet", tag: "Network" },
+        { id: "multimedia", name: "Media", nameKey: "category.multimedia", icon: "applications-multimedia", tag: "AudioVideo" },
+        { id: "development", name: "Development", nameKey: "category.development", icon: "applications-development", tag: "Development" },
+        { id: "graphics", name: "Graphics", nameKey: "category.graphics", icon: "applications-graphics", tag: "Graphics" },
+        { id: "office", name: "Office", nameKey: "category.office", icon: "applications-office", tag: "Office" },
+        { id: "system", name: "System", nameKey: "category.system", icon: "applications-system", tag: "System" },
+        { id: "settings", name: "Settings", nameKey: "category.settings", icon: "preferences-system", tag: "Settings" },
+        { id: "utility", name: "Utilities", nameKey: "category.utility", icon: "applications-utilities", tag: "Utility" }
     ]
 
     function scanApplications() {

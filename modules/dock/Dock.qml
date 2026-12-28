@@ -700,7 +700,7 @@ Variants {
                         icon: "start-here-kde"
                         iconColor: Theme.primary
                         backgroundColor: Theme.alpha(Theme.primary, 0.14)
-                        tooltip: "Applications"
+                        tooltip: I18n.tr("dock.applicationsTooltip")
                         active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
                     }
@@ -754,7 +754,7 @@ Variants {
                         icon: "preferences-system"
                         iconColor: Theme.foreground
                         backgroundColor: Theme.subtleFill
-                        tooltip: "Settings"
+                        tooltip: I18n.tr("dock.settingsTooltip")
                         active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleSettings(dockWindow.modelData)
                     }
@@ -779,7 +779,7 @@ Variants {
                         icon: "start-here-kde"
                         iconColor: Theme.primary
                         backgroundColor: Theme.alpha(Theme.primary, 0.14)
-                        tooltip: "Applications"
+                        tooltip: I18n.tr("dock.applicationsTooltip")
                         active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
                     }
@@ -833,7 +833,7 @@ Variants {
                         icon: "preferences-system"
                         iconColor: Theme.foreground
                         backgroundColor: Theme.subtleFill
-                        tooltip: "Settings"
+                        tooltip: I18n.tr("dock.settingsTooltip")
                         active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
                         onClicked: ConfigService.toggleSettings(dockWindow.modelData)
                     }

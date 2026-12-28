@@ -7,7 +7,7 @@ import "."
 AnchoredPopup {
     id: root
 
-    accessibleName: "Control Center"
+    accessibleName: I18n.tr("cc.title")
     // Modulates only the popup surface glass background (never text/icons/sliders)
     backgroundOpacity: ConfigService.controlCenterOpacity
 

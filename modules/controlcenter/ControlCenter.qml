@@ -42,19 +42,19 @@ Surface {
     }
 
     readonly property string activePageTitle: {
-        if (root.activePage === "network") return "Network";
-        if (root.activePage === "audio") return "Audio";
-        if (root.activePage === "display") return "Display & Brightness";
-        if (root.activePage === "power") return PowerService.isPresent ? "Battery & Power" : "Power";
-        return "Control Center";
+        if (root.activePage === "network") return I18n.tr("network.title");
+        if (root.activePage === "audio") return I18n.tr("audio.title");
+        if (root.activePage === "display") return I18n.tr("cc.displayAndBrightness");
+        if (root.activePage === "power") return PowerService.isPresent ? I18n.tr("power.batteryAndPower") : I18n.tr("power.title");
+        return I18n.tr("cc.title");
     }
 
     readonly property string activePageAdvancedTooltip: {
-        if (root.activePage === "network") return "Advanced Network Settings";
-        if (root.activePage === "audio") return "Advanced Audio Settings";
-        if (root.activePage === "display") return "Advanced Display Settings";
-        if (root.activePage === "power") return "Advanced Power Settings";
-        return "Shell Settings";
+        if (root.activePage === "network") return I18n.tr("network.advancedSettings");
+        if (root.activePage === "audio") return I18n.tr("audio.advancedSettings");
+        if (root.activePage === "display") return I18n.tr("brightness.advancedSettings");
+        if (root.activePage === "power") return I18n.tr("power.advancedSettings");
+        return I18n.tr("cc.shellSettingsTooltip");
     }
 
     readonly property real _outerMargin: root.s(14, 10)
@@ -112,7 +112,7 @@ Surface {
                 icon: "go-previous"
                 iconSize: root.s(15, 12)
                 iconColor: Theme.foreground
-                tooltip: "Back to Control Center"
+                tooltip: I18n.tr("cc.backTooltip")
                 onClicked: root.activePage = "overview"
             }
 
@@ -148,8 +148,8 @@ Surface {
 
                 Text {
                     text: root.activePage === "overview"
-                        ? (KWinService.isKWin ? "KDE Plasma • Wayland" : "Desktop Controls")
-                        : "Quick Settings"
+                        ? (KWinService.isKWin ? "KDE Plasma • Wayland" : I18n.tr("cc.desktopControls"))
+                        : I18n.tr("cc.quickSettings")
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: root.s(Math.max(10, Theme.fontSizeCaption - 1), 9)
@@ -187,7 +187,7 @@ Surface {
                 icon: "window-close"
                 iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
-                tooltip: "Close"
+                tooltip: I18n.tr("common.close")
                 onClicked: root.closeRequested()
             }
         }
@@ -235,14 +235,14 @@ Surface {
                             uiScale: root.uiScale
                             icon: !NetworkService.connected ? "network-disconnect" : (NetworkService.connectionType === "ethernet" ? "network-wired" : "network-wireless")
                             iconColor: NetworkService.connected ? Theme.primary : Theme.error
-                            title: "Network"
-                            subtitle: !NetworkService.connected ? "Disconnected" : (NetworkService.connectionType === "ethernet" ? (NetworkService.activeDeviceName || "Ethernet") : (NetworkService.ssid || "Wi-Fi"))
+                            title: I18n.tr("cc.tileNetwork")
+                            subtitle: !NetworkService.connected ? I18n.tr("network.disconnected") : (NetworkService.connectionType === "ethernet" ? (NetworkService.activeDeviceName || "Ethernet") : (NetworkService.ssid || I18n.tr("network.wifi")))
                             active: NetworkService.connected
                             activeColor: Theme.primary
                             badgeText: (NetworkService.connected && NetworkService.signalStrength >= 0) ? (NetworkService.signalStrength + "%") : ""
                             badgeColor: Theme.primary
                             showChevron: true
-                            tooltip: "Manage Wi-Fi & Wired Connections"
+                            tooltip: I18n.tr("network.title")
                             onClicked: root.activePage = "network"
                         }
 
@@ -252,12 +252,12 @@ Surface {
                             uiScale: root.uiScale
                             icon: !PowerService.isPresent ? "battery-ac-adapter" : (PowerService.isCharging ? "battery-charging" : (PowerService.percentage > 0.8 ? "battery-100" : (PowerService.percentage > 0.6 ? "battery-080" : (PowerService.percentage > 0.4 ? "battery-060" : (PowerService.percentage > 0.2 ? "battery-040" : "battery-020")))))
                             iconColor: PowerService.isPresent ? (PowerService.isCharging ? Theme.success : (PowerService.percentage <= 0.2 ? Theme.error : (PowerService.percentage <= 0.4 ? Theme.warning : Theme.foreground))) : Theme.primary
-                            title: PowerService.isPresent ? "Battery" : "Power"
-                            subtitle: PowerService.isPresent ? (Math.round(PowerService.percentage * 100) + "% • " + PowerService.stateText) : (PowerService.activeProfileName || "AC Connected")
+                            title: PowerService.isPresent ? I18n.tr("power.batteryAndPower") : I18n.tr("cc.tilePower")
+                            subtitle: PowerService.isPresent ? (Math.round(PowerService.percentage * 100) + "% • " + I18n.powerStateLabel(PowerService.stateText)) : (PowerService.activeProfileName || I18n.tr("power.acConnected"))
                             active: PowerService.isCharging || PowerService.powerProfilesAvailable
                             activeColor: PowerService.isCharging ? Theme.success : Theme.primary
                             showChevron: true
-                            tooltip: "Battery Status & Power Profiles"
+                            tooltip: I18n.tr("power.batteryAndPower")
                             onClicked: root.activePage = "power"
                         }
 
@@ -267,12 +267,12 @@ Surface {
                             uiScale: root.uiScale
                             icon: AudioService.isHeadphone ? "audio-headphones" : "audio-speakers"
                             iconColor: AudioService.muted ? Theme.error : Theme.primary
-                            title: "Audio"
-                            subtitle: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "% • " + AudioService.sinkDescription)
+                            title: I18n.tr("cc.tileAudio")
+                            subtitle: AudioService.muted ? I18n.tr("audio.muted") : (Math.round(AudioService.volume * 100) + "% • " + AudioService.sinkDescription)
                             active: !AudioService.muted
                             activeColor: Theme.primary
                             showChevron: true
-                            tooltip: "Output & Input Devices"
+                            tooltip: I18n.tr("audio.title")
                             onClicked: root.activePage = "audio"
                         }
 
@@ -282,14 +282,14 @@ Surface {
                             uiScale: root.uiScale
                             icon: "video-display"
                             iconColor: Theme.warning
-                            title: "Display"
+                            title: I18n.tr("cc.tileDisplay")
                             subtitle: BrightnessService.supported
-                                ? (BrightnessService.percentage + "%" + (BrightnessService.displays && BrightnessService.displays.length > 1 ? (" • " + BrightnessService.displays.length + " displays") : ""))
-                                : "Unsupported"
+                                ? (BrightnessService.percentage + "%" + (BrightnessService.displays && BrightnessService.displays.length > 1 ? (" • " + BrightnessService.displays.length) : ""))
+                                : I18n.tr("common.unsupported")
                             active: BrightnessService.supported
                             activeColor: Theme.warning
                             showChevron: true
-                            tooltip: "Per-Display Brightness Controls"
+                            tooltip: I18n.tr("brightness.title")
                             onClicked: root.activePage = "display"
                         }
                     }
@@ -381,7 +381,7 @@ Surface {
                         spacing: root.s(8, 6)
 
                         IconButton {
-                            text: "Refresh Displays"
+                            text: I18n.tr("brightness.refreshTooltip")
                             icon: "view-refresh"
                             size: root.s(30, 24)
                             radius: Theme.radiusSmall
@@ -393,7 +393,7 @@ Surface {
                         Item { Layout.fillWidth: true }
 
                         IconButton {
-                            text: "Display Settings"
+                            text: I18n.tr("brightness.displaySettings")
                             icon: "preferences-desktop-display"
                             size: root.s(30, 24)
                             radius: Theme.radiusSmall

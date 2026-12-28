@@ -44,7 +44,7 @@ Surface {
             }
 
             Text {
-                text: "Brightness"
+                text: I18n.tr("brightness.shortTitle")
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: root.s(Theme.fontSizeSmall, 10)
@@ -72,7 +72,7 @@ Surface {
                 icon: "preferences-system"
                 iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
-                tooltip: "Display Settings"
+                tooltip: I18n.tr("brightness.displaySettings")
                 onClicked: {
                     root.actionTriggered();
                     KWinService.toggleKdeSettings("kcm_kscreen");
@@ -87,7 +87,7 @@ Surface {
             spacing: 8
 
             Text {
-                text: "Backlight control unavailable on this display"
+                text: I18n.tr("brightness.unavailableDisplay")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -95,7 +95,7 @@ Surface {
             }
 
             Badge {
-                text: "Unsupported"
+                text: I18n.tr("common.unsupported")
                 badgeColor: Theme.foregroundMuted
             }
         }
@@ -135,13 +135,13 @@ Surface {
                         }
 
                         Badge {
-                            text: dispItem.disp && dispItem.disp.isInternal ? "Internal" : "External"
+                            text: dispItem.disp && dispItem.disp.isInternal ? I18n.tr("brightness.internal") : I18n.tr("brightness.external")
                             badgeColor: dispItem.disp && dispItem.disp.isInternal ? Theme.primary : Theme.accent
                         }
 
                         Badge {
                             visible: !dispItem.isControllable
-                            text: "Unsupported"
+                            text: I18n.tr("common.unsupported")
                             badgeColor: Theme.foregroundMuted
                         }
 
@@ -203,12 +203,12 @@ Surface {
                 spacing: 8
 
                 Badge {
-                    text: "Telemetry Only"
+                    text: I18n.tr("brightness.telemetryOnly")
                     badgeColor: Theme.foregroundMuted
                 }
 
                 Text {
-                    text: "Backlight write control unavailable without KDE ScreenBrightness service"
+                    text: I18n.tr("brightness.readOnlyNotice")
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: 10

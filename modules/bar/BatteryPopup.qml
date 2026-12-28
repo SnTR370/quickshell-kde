@@ -7,7 +7,7 @@ import "../controlcenter"
 AnchoredPopup {
     id: root
 
-    accessibleName: "Battery and Power"
+    accessibleName: I18n.tr("power.batteryAndPower")
     implicitWidth: 320
     implicitHeight: popupLayout.implicitHeight + 28
 
@@ -22,7 +22,7 @@ AnchoredPopup {
             spacing: 10
 
             Text {
-                text: PowerService.isPresent ? "Battery & Power" : "Power"
+                text: PowerService.isPresent ? I18n.tr("power.batteryAndPower") : I18n.tr("power.title")
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeMedium
@@ -37,7 +37,7 @@ AnchoredPopup {
                 icon: "preferences-system"
                 iconSize: 15
                 iconColor: Theme.foreground
-                tooltip: "Advanced Power Settings"
+                tooltip: I18n.tr("power.advancedSettings")
                 onClicked: {
                     root.close();
                     KWinService.toggleKdeSettings("kcm_powerdevilprofilesconfig");

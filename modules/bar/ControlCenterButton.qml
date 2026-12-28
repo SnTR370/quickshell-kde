@@ -62,7 +62,7 @@ Item {
         active: root.popupOpen
         activeColor: Theme.primary
         hoverColor: Theme.alpha(Theme.primary, 0.15)
-        tooltip: root.popupOpen ? "" : "Control Center"
+        tooltip: root.popupOpen ? "" : I18n.tr("bar.controlCenterTooltip")
         onClicked: PopupService.toggle(ccIcon, root.popupOpen, v => { root.popupOpen = v; }, "controlcenter")
     }
 

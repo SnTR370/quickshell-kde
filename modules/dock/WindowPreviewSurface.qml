@@ -73,8 +73,8 @@ Rectangle {
     readonly property bool isLive: root.previewState === "live"
     readonly property string fallbackLabel: LivePreviewPolicy.fallbackLabelForState(root.previewState, root.minimized)
     readonly property string liveStatusPill: root.minimized
-        ? "Minimized"
-        : (root.otherDesktop ? "Other desktop" : (root.maximized ? "Maximized" : ""))
+        ? I18n.tr("dock.previewMinimized")
+        : (root.otherDesktop ? I18n.tr("dock.previewOtherDesktop") : (root.maximized ? I18n.tr("dock.previewMaximized") : ""))
 
     radius: Theme.radiusSmall
     color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.56 : 0.48)

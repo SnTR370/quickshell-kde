@@ -57,18 +57,26 @@ ColumnLayout {
         return parts.join(" · ");
     }
 
+    function edgeLabel(edge) {
+        if (edge === "top") return I18n.tr("common.top");
+        if (edge === "bottom") return I18n.tr("common.bottom");
+        if (edge === "left") return I18n.tr("common.left");
+        if (edge === "right") return I18n.tr("common.right");
+        return String(edge || "");
+    }
+
     Layout.fillWidth: true
     spacing: 18
 
     // 1. Bar & Dock Output Display Assignment
     SettingsSection {
-        title: "Shell Output Assignment"
-        description: "Independently include or exclude each connected display for the Top Bar and Dock. The Top Bar may be excluded from all displays; the Dock keeps at least one active display."
+        title: I18n.tr("settings.displays.assignmentTitle")
+        description: I18n.tr("settings.displays.assignmentDesc")
         sectionKey: "display-outputs"
         activeHighlightKey: root.highlightKey
-        actionText: "KDE Display Settings"
+        actionText: I18n.tr("settings.displays.kdeDisplaySettings")
         actionIcon: "preferences-desktop-display"
-        actionTooltip: "Open KDE System Settings for resolution, refresh rate, and monitor arrangement"
+        actionTooltip: I18n.tr("settings.displays.kdeDisplaySettingsTooltip")
         onActionClicked: {
             KWinService.openKdeSettings("kcm_kscreen");
             root.closeRequested();
@@ -84,7 +92,7 @@ ColumnLayout {
                 spacing: 8
 
                 Text {
-                    text: "Top Bar Output Displays"
+                    text: I18n.tr("settings.displays.barOutputs")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall + 1
@@ -94,11 +102,11 @@ ColumnLayout {
                 Badge {
                     text: root.barSelectionSummary.totalCount > 0
                         ? (root.barSelectionSummary.allSelected
-                            ? ("All Displays (" + root.barSelectionSummary.includedCount + "/" + root.barSelectionSummary.totalCount + ")")
+                            ? I18n.tr("settings.displays.allDisplaysCount", { included: root.barSelectionSummary.includedCount, total: root.barSelectionSummary.totalCount })
                             : (root.barSelectionSummary.includedCount === 0
-                                ? ("None Selected (0/" + root.barSelectionSummary.totalCount + ")")
-                                : (root.barSelectionSummary.includedCount + " of " + root.barSelectionSummary.totalCount + " Selected")))
-                        : (root.barSelectionSummary.isNoneToken ? "None Selected" : "All Displays")
+                                ? I18n.tr("settings.displays.noneSelectedCount", { total: root.barSelectionSummary.totalCount })
+                                : I18n.tr("settings.displays.someSelectedCount", { included: root.barSelectionSummary.includedCount, total: root.barSelectionSummary.totalCount })))
+                        : (root.barSelectionSummary.isNoneToken ? I18n.tr("settings.displays.noneSelected") : I18n.tr("settings.displays.allDisplays"))
                     badgeColor: root.barSelectionSummary.allSelected
                         ? Theme.primary
                         : (root.barSelectionSummary.noneSelected ? Theme.foregroundMuted : Theme.accent)
@@ -119,7 +127,7 @@ ColumnLayout {
 
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Top Bar All Displays"
+                    Accessible.name: I18n.tr("settings.displays.barOutputs") + " - " + I18n.tr("settings.displays.allDisplays")
                     Accessible.checked: root.barSelectionSummary.allSelected
                     Accessible.focusable: true
                     Accessible.focused: barAllBtn.activeFocus
@@ -135,7 +143,7 @@ ColumnLayout {
                     Text {
                         id: barAllLabel
                         anchors.centerIn: parent
-                        text: "All Displays"
+                        text: I18n.tr("settings.displays.allDisplays")
                         color: root.barSelectionSummary.allSelected ? Theme.contrastColor(Theme.primary) : Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -154,7 +162,7 @@ ColumnLayout {
 
             Text {
                 visible: root.connectedScreenNames.length === 0
-                text: "No connected displays reported by compositor."
+                text: I18n.tr("settings.displays.noConnected")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -200,7 +208,7 @@ ColumnLayout {
 
                         activeFocusOnTab: true
                         Accessible.role: Accessible.CheckBox
-                        Accessible.name: "Top Bar on " + barMonitorRow.screenName
+                        Accessible.name: I18n.tr("settings.displays.barOutputs") + " " + barMonitorRow.screenName
                         Accessible.checked: barMonitorRow.isIncluded
                         Accessible.focusable: true
                         Accessible.focused: barMonitorRow.activeFocus
@@ -269,8 +277,8 @@ ColumnLayout {
 
                                 Text {
                                     text: barMonitorRow.isIncluded
-                                        ? "Included — Top Bar shown on this display"
-                                        : "Excluded — click row to show Top Bar here"
+                                        ? I18n.tr("settings.displays.barIncluded")
+                                        : I18n.tr("settings.displays.barExcluded")
                                     color: Theme.foregroundMuted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSizeCaption
@@ -322,7 +330,7 @@ ColumnLayout {
 
             Text {
                 visible: root.barSelectionSummary.noneSelected
-                text: "No displays selected — Top Bar is hidden while Enable Top Bar remains unchanged. Click any display or All Displays to restore it."
+                text: I18n.tr("settings.displays.barNoneNote")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -347,7 +355,7 @@ ColumnLayout {
                 spacing: 8
 
                 Text {
-                    text: "Dock Output Displays"
+                    text: I18n.tr("settings.displays.dockOutputs")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall + 1
@@ -357,9 +365,9 @@ ColumnLayout {
                 Badge {
                     text: root.dockSelectionSummary.totalCount > 0
                         ? (root.dockSelectionSummary.allSelected
-                            ? ("All Displays (" + root.dockSelectionSummary.includedCount + "/" + root.dockSelectionSummary.totalCount + ")")
-                            : (root.dockSelectionSummary.includedCount + " of " + root.dockSelectionSummary.totalCount + " Selected"))
-                        : "All Displays"
+                            ? I18n.tr("settings.displays.allDisplaysCount", { included: root.dockSelectionSummary.includedCount, total: root.dockSelectionSummary.totalCount })
+                            : I18n.tr("settings.displays.someSelectedCount", { included: root.dockSelectionSummary.includedCount, total: root.dockSelectionSummary.totalCount }))
+                        : I18n.tr("settings.displays.allDisplays")
                     badgeColor: root.dockSelectionSummary.allSelected ? Theme.primary : Theme.accent
                 }
 
@@ -378,7 +386,7 @@ ColumnLayout {
 
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Dock All Displays"
+                    Accessible.name: I18n.tr("settings.displays.dockOutputs") + " - " + I18n.tr("settings.displays.allDisplays")
                     Accessible.checked: root.dockSelectionSummary.allSelected
                     Accessible.focusable: true
                     Accessible.focused: dockAllBtn.activeFocus
@@ -394,7 +402,7 @@ ColumnLayout {
                     Text {
                         id: dockAllLabel
                         anchors.centerIn: parent
-                        text: "All Displays"
+                        text: I18n.tr("settings.displays.allDisplays")
                         color: root.dockSelectionSummary.allSelected ? Theme.contrastColor(Theme.primary) : Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -413,7 +421,7 @@ ColumnLayout {
 
             Text {
                 visible: root.connectedScreenNames.length === 0
-                text: "No connected displays reported by compositor."
+                text: I18n.tr("settings.displays.noConnected")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -460,7 +468,7 @@ ColumnLayout {
 
                         activeFocusOnTab: true
                         Accessible.role: Accessible.CheckBox
-                        Accessible.name: "Dock on " + dockMonitorRow.screenName
+                        Accessible.name: I18n.tr("settings.displays.dockOutputs") + " " + dockMonitorRow.screenName
                         Accessible.checked: dockMonitorRow.isIncluded
                         Accessible.focusable: true
                         Accessible.focused: dockMonitorRow.activeFocus
@@ -535,10 +543,10 @@ ColumnLayout {
 
                                 Text {
                                     text: dockMonitorRow.isLastActive
-                                        ? "Active — at least one display must stay selected"
+                                        ? I18n.tr("settings.displays.dockLastActive")
                                         : (dockMonitorRow.isIncluded
-                                            ? "Included — Dock shown on this display"
-                                            : "Excluded — click row to show Dock here")
+                                            ? I18n.tr("settings.displays.dockIncluded")
+                                            : I18n.tr("settings.displays.dockExcluded"))
                                     color: Theme.foregroundMuted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSizeCaption
@@ -550,7 +558,7 @@ ColumnLayout {
 
                             Badge {
                                 visible: dockMonitorRow.isLastActive
-                                text: "Last Active"
+                                text: I18n.tr("settings.displays.lastActiveBadge")
                                 badgeColor: Theme.primary
                             }
 
@@ -603,14 +611,14 @@ ColumnLayout {
 
     // 2. Per-Monitor Dock Profiles (DOCK-012)
     SettingsSection {
-        title: "Per-Monitor Dock Profiles"
-        description: "Override Dock layout per connected display while keeping global Dock settings as inherited defaults. Pinned apps and stacks remain shared across monitors; profiles for disconnected monitors are preserved automatically."
+        title: I18n.tr("settings.displays.profilesTitle")
+        description: I18n.tr("settings.displays.profilesDesc")
         sectionKey: "display-profiles"
         activeHighlightKey: root.highlightKey
 
         Text {
             visible: root.disconnectedProfileCount > 0
-            text: root.disconnectedProfileCount + " saved profile(s) for temporarily disconnected monitor(s) are preserved and will reapply when reconnected."
+            text: I18n.tr("settings.displays.disconnectedProfiles", { count: root.disconnectedProfileCount })
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeCaption
@@ -672,15 +680,15 @@ ColumnLayout {
                                 }
 
                                 Badge {
-                                    text: profRow.hasOverride ? "Custom Override" : "Inherited"
+                                    text: profRow.hasOverride ? I18n.tr("common.customOverride") : I18n.tr("common.inherited")
                                     badgeColor: profRow.hasOverride ? Theme.primary : Theme.foregroundMuted
                                 }
                             }
 
                             Text {
                                 text: profRow.hasOverride
-                                    ? ("Overridden keys: " + Object.keys(profRow.overrides).join(", "))
-                                    : ("Inheriting global Dock defaults (" + profRow.eff.edge + ", " + profRow.eff.iconSize + " px)")
+                                    ? I18n.tr("settings.displays.overriddenKeys", { keys: Object.keys(profRow.overrides).join(", ") })
+                                    : I18n.tr("settings.displays.inheritingDefaults", { edge: root.edgeLabel(profRow.eff.edge), size: profRow.eff.iconSize })
                                 color: profRow.hasOverride ? Theme.primary : Theme.foregroundMuted
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeCaption
@@ -695,20 +703,20 @@ ColumnLayout {
                             icon: profRow.expanded ? "arrow-up" : "arrow-down"
                             backgroundColor: Theme.subtleFill
                             iconColor: Theme.foreground
-                            tooltip: profRow.expanded ? "Collapse overrides" : "Customize monitor overrides"
+                            tooltip: profRow.expanded ? I18n.tr("settings.displays.collapseOverrides") : I18n.tr("settings.displays.customizeOverrides")
                             onClicked: root.toggleExpandedProfileScreen(profRow.screenName)
                         }
 
                         IconButton {
                             visible: profRow.hasOverride
-                            text: "Reset All"
+                            text: I18n.tr("common.resetAll")
                             icon: "edit-undo"
                             iconSize: 12
                             size: 26
                             radius: Theme.radiusSmall
                             backgroundColor: Theme.subtleFill
                             iconColor: Theme.error
-                            tooltip: "Reset all overrides for this monitor back to global defaults"
+                            tooltip: I18n.tr("settings.displays.resetMonitorTooltip")
                             onClicked: ConfigService.clearDockMonitorProfile(profRow.screenName)
                         }
                     }
@@ -727,19 +735,19 @@ ColumnLayout {
 
                         // Edge Placement
                         SettingsRow {
-                            title: "Edge Placement"
-                            description: "Effective: " + profRow.eff.edge
-                            badgeText: (profRow.overrides && profRow.overrides.edge !== undefined) ? "Override" : "Inherited"
+                            title: I18n.tr("settings.displays.edgePlacement")
+                            description: I18n.tr("settings.displays.effective", { value: root.edgeLabel(profRow.eff.edge) })
+                            badgeText: (profRow.overrides && profRow.overrides.edge !== undefined) ? I18n.tr("common.override") : I18n.tr("common.inherited")
                             badgeColor: (profRow.overrides && profRow.overrides.edge !== undefined) ? Theme.primary : Theme.foregroundMuted
 
                             SettingsSegmentedControl {
                                 currentId: (profRow.overrides && profRow.overrides.edge !== undefined) ? profRow.overrides.edge : ""
                                 options: [
-                                    { id: "", label: "Default" },
-                                    { id: "bottom", label: "Bottom" },
-                                    { id: "top", label: "Top" },
-                                    { id: "left", label: "Left" },
-                                    { id: "right", label: "Right" }
+                                    { id: "", label: I18n.tr("common.default") },
+                                    { id: "bottom", label: I18n.tr("common.bottom") },
+                                    { id: "top", label: I18n.tr("common.top") },
+                                    { id: "left", label: I18n.tr("common.left") },
+                                    { id: "right", label: I18n.tr("common.right") }
                                 ]
                                 onSelected: edgeId => {
                                     if (edgeId === "") {
@@ -754,20 +762,22 @@ ColumnLayout {
                         // Floating Mode
                         SettingsRow {
                             showDivider: true
-                            title: "Floating Mode"
-                            description: "Effective: " + (profRow.eff.floating ? "Floating" : "Attached")
-                            badgeText: (profRow.overrides && profRow.overrides.floating !== undefined) ? "Override" : "Inherited"
+                            title: I18n.tr("settings.displays.floatingMode")
+                            description: I18n.tr("settings.displays.effective", {
+                                value: profRow.eff.floating ? I18n.tr("common.floating") : I18n.tr("common.attached")
+                            })
+                            badgeText: (profRow.overrides && profRow.overrides.floating !== undefined) ? I18n.tr("common.override") : I18n.tr("common.inherited")
                             badgeColor: (profRow.overrides && profRow.overrides.floating !== undefined) ? Theme.primary : Theme.foregroundMuted
 
                             SettingsSwitch {
                                 checked: profRow.eff.floating
-                                accessibleName: profRow.screenName + " floating dock override"
+                                accessibleName: profRow.screenName + " " + I18n.tr("settings.displays.floatingMode")
                                 onToggled: ConfigService.setDockMonitorProfileKey(profRow.screenName, "floating", !profRow.eff.floating)
                             }
 
                             IconButton {
                                 visible: profRow.overrides && profRow.overrides.floating !== undefined
-                                text: "Default"
+                                text: I18n.tr("common.default")
                                 size: 24
                                 radius: Theme.radiusSmall
                                 backgroundColor: Theme.subtleFill
@@ -779,8 +789,10 @@ ColumnLayout {
                         // Icon Size
                         SettingsSliderRow {
                             showDivider: true
-                            title: "Icon Size"
-                            description: (profRow.overrides && profRow.overrides.iconSize !== undefined) ? "Override active" : "Inherited from global Dock"
+                            title: I18n.tr("settings.displays.iconSize")
+                            description: (profRow.overrides && profRow.overrides.iconSize !== undefined)
+                                ? I18n.tr("settings.displays.overrideActive")
+                                : I18n.tr("settings.displays.inheritedFromGlobal")
                             minimumValue: 20
                             maximumValue: 128
                             stepSize: 2
@@ -795,8 +807,10 @@ ColumnLayout {
                         // Edge Offset
                         SettingsSliderRow {
                             showDivider: true
-                            title: "Floating Edge Offset"
-                            description: (profRow.overrides && profRow.overrides.edgeOffset !== undefined) ? "Override active" : "Inherited from global Dock"
+                            title: I18n.tr("settings.dock.edgeOffset")
+                            description: (profRow.overrides && profRow.overrides.edgeOffset !== undefined)
+                                ? I18n.tr("settings.displays.overrideActive")
+                                : I18n.tr("settings.displays.inheritedFromGlobal")
                             minimumValue: 0
                             maximumValue: 64
                             stepSize: 1
@@ -811,20 +825,22 @@ ColumnLayout {
                         // Auto-hide
                         SettingsRow {
                             showDivider: true
-                            title: "Auto-hide"
-                            description: "Effective: " + (profRow.eff.autoHide ? "On" : "Off")
-                            badgeText: (profRow.overrides && profRow.overrides.autoHide !== undefined) ? "Override" : "Inherited"
+                            title: I18n.tr("settings.dock.autoHideTitle")
+                            description: I18n.tr("settings.displays.effective", {
+                                value: profRow.eff.autoHide ? I18n.tr("common.on") : I18n.tr("common.off")
+                            })
+                            badgeText: (profRow.overrides && profRow.overrides.autoHide !== undefined) ? I18n.tr("common.override") : I18n.tr("common.inherited")
                             badgeColor: (profRow.overrides && profRow.overrides.autoHide !== undefined) ? Theme.primary : Theme.foregroundMuted
 
                             SettingsSwitch {
                                 checked: profRow.eff.autoHide
-                                accessibleName: profRow.screenName + " auto-hide override"
+                                accessibleName: profRow.screenName + " " + I18n.tr("settings.dock.autoHideTitle")
                                 onToggled: ConfigService.setDockMonitorProfileKey(profRow.screenName, "autoHide", !profRow.eff.autoHide)
                             }
 
                             IconButton {
                                 visible: profRow.overrides && profRow.overrides.autoHide !== undefined
-                                text: "Default"
+                                text: I18n.tr("common.default")
                                 size: 24
                                 radius: Theme.radiusSmall
                                 backgroundColor: Theme.subtleFill
@@ -836,20 +852,22 @@ ColumnLayout {
                         // Intellihide
                         SettingsRow {
                             showDivider: true
-                            title: "Intellihide"
-                            description: "Effective: " + (profRow.eff.intellihide ? "On" : "Off")
-                            badgeText: (profRow.overrides && profRow.overrides.intellihide !== undefined) ? "Override" : "Inherited"
+                            title: I18n.tr("settings.dock.intellihideTitle")
+                            description: I18n.tr("settings.displays.effective", {
+                                value: profRow.eff.intellihide ? I18n.tr("common.on") : I18n.tr("common.off")
+                            })
+                            badgeText: (profRow.overrides && profRow.overrides.intellihide !== undefined) ? I18n.tr("common.override") : I18n.tr("common.inherited")
                             badgeColor: (profRow.overrides && profRow.overrides.intellihide !== undefined) ? Theme.primary : Theme.foregroundMuted
 
                             SettingsSwitch {
                                 checked: profRow.eff.intellihide
-                                accessibleName: profRow.screenName + " intellihide override"
+                                accessibleName: profRow.screenName + " " + I18n.tr("settings.dock.intellihideTitle")
                                 onToggled: ConfigService.setDockMonitorProfileKey(profRow.screenName, "intellihide", !profRow.eff.intellihide)
                             }
 
                             IconButton {
                                 visible: profRow.overrides && profRow.overrides.intellihide !== undefined
-                                text: "Default"
+                                text: I18n.tr("common.default")
                                 size: 24
                                 radius: Theme.radiusSmall
                                 backgroundColor: Theme.subtleFill
@@ -864,7 +882,7 @@ ColumnLayout {
 
         Text {
             visible: Quickshell.screens.length === 0
-            text: "No displays detected."
+            text: I18n.tr("settings.displays.noDisplays")
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall

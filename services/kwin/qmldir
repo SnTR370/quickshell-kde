@@ -1,2 +1,3 @@
 singleton KWinService 1.0 KWinService.qml
 singleton WindowService 1.0 WindowService.qml
+singleton ShortcutService 1.0 ShortcutService.qml

@@ -727,6 +727,95 @@ class TestReleaseNamingAndClient(unittest.TestCase):
                 with self.assertRaises(releases.ReleaseNetworkError):
                     bad_client.fetch_releases()
 
+    def test_07_ab02_prerelease_beats_ab01_and_honest_channel_differentiation(self):
+        """GitHub's prerelease flag alone must NOT trap users on ab.0.1 when a
+        newer alpha-beta development preview (ab.0.2, prerelease=True) is
+        published while Arena Manager is repository Latest; future stable
+        v1.0.0+ releases still outrank development previews cleanly."""
+        r_mgr = releases.ReleaseInfo(
+            "arena-manager-v0.1.2", "Arena Manager v0.1.2", "", "", "2027-01-10T00:00:00Z", False
+        )
+        r_ab01 = releases.ReleaseInfo(
+            "ab.0.1", "ab.0.1 — Development Preview", "", "", "2026-12-28T02:06:51Z", False
+        )
+        r_ab02 = releases.ReleaseInfo(
+            "ab.0.2", "ab.0.2 — Daily Experience Update", "", "", "2026-12-29T12:00:00Z", True
+        )
+        r_ab03_rc = releases.ReleaseInfo(
+            "ab.0.3-rc1", "ab.0.3-rc1 Experimental", "", "", "2027-01-05T00:00:00Z", True
+        )
+        ordered = releases.sort_releases([r_mgr, r_ab01, r_ab02, r_ab03_rc])
+        self.assertEqual([r.tag_name for r in ordered], ["ab.0.2", "ab.0.3-rc1", "ab.0.1"])
+        self.assertTrue(ordered[0].is_latest)
+        self.assertEqual(ordered[0].status_label, "Recommended")
+        self.assertEqual(ordered[0].channel, "alpha-beta")
+        self.assertEqual(ordered[0].channel_label, "Development Preview")
+        self.assertTrue(ordered[0].is_development_preview)
+
+        # Upgrade from ab.0.1 -> ab.0.2 is offered cleanly
+        cmp = releases.evaluate_update_status("ab.0.1", ordered[0], ordered)
+        self.assertEqual(cmp["state"], "update-available")
+        self.assertTrue(cmp["can_update"])
+
+        # Future genuine stable release (v1.0.0, prerelease=False) outranks alpha-beta previews
+        r_stable = releases.ReleaseInfo(
+            "v1.0.0", "QS-KDE 1.0.0", "", "", "2027-06-01T00:00:00Z", False
+        )
+        ordered_stable = releases.sort_releases([r_mgr, r_ab01, r_ab02, r_stable])
+        self.assertEqual(ordered_stable[0].tag_name, "v1.0.0")
+        self.assertTrue(ordered_stable[0].is_latest)
+        self.assertEqual(ordered_stable[0].channel, "stable")
+        self.assertEqual(ordered_stable[0].channel_label, "Stable")
+        self.assertFalse(ordered_stable[0].is_development_preview)
+
+    def test_08_dry_run_preview_is_strictly_read_only_and_never_mutates_state(self):
+        """Preview Plan (Dry-Run) must never mutate installation state, stop the
+        running shell, enable autostart, or emit an executable action_id."""
+        app_src = (INSTALLER_DIR / "arena_manager_app.py").read_text(encoding="utf-8")
+        main_qml = (INSTALLER_DIR / "arena_qml" / "Main.qml").read_text(encoding="utf-8")
+        # previewSelectedRelease must emit empty action_id (read-only)
+        p_start = app_src.index("def previewSelectedRelease(")
+        p_end = app_src.index("def installOrUpdateSelectedRelease(", p_start)
+        preview_block = app_src[p_start:p_end]
+        self.assertIn('"action_id": ""', preview_block)
+        self.assertNotIn("release_apply:", preview_block)
+        # executeConfirmedAction fails closed on empty/readonly action_id
+        self.assertIn('if not action_id or action_id.startswith("readonly"):', app_src)
+        # Main.qml hides the execute button completely for read-only previews
+        self.assertIn('readonly property bool isReadOnlyPreview: win.pendingActionId === ""', main_qml)
+        self.assertIn("visible: !confirmDialog.isReadOnlyPreview", main_qml)
+        self.assertNotIn('"Proceed"', main_qml)
+
+        # Behavioral verification: preview_local on an active install never stops shell or changes version/autostart
+        events = []
+
+        class DryRunSpyController(core.ArenaManagerController):
+            def stop_installed_shell(self, on_log=None, wait_timeout=3.0):
+                events.append("stop_called")
+                return super().stop_installed_shell(on_log=on_log, wait_timeout=wait_timeout)
+
+        with tempfile.TemporaryDirectory(prefix="qskde-arena-dryrun-safety-") as tmp:
+            env = isolated_env(tmp)
+            src1 = os.path.join(tmp, "src1")
+            src2 = os.path.join(tmp, "src2")
+            for sdir, ver in ((src1, "ab.0.1"), (src2, "ab.0.2")):
+                os.makedirs(sdir)
+                Path(sdir, "shell.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
+                Path(sdir, "release.json").write_text(
+                    json.dumps({"version": ver, "min_installer_schema": 1, "platforms": ["linux"], "quickshell_min": "0.3.2"}),
+                    encoding="utf-8",
+                )
+            ctrl = DryRunSpyController(env=env, frozen_override=False)
+            self.assertTrue(ctrl.install_or_update_local(src1, is_update=False).ok)
+            before = ctrl.get_status()
+            res = ctrl.preview_local(src2, is_update=True, version="ab.0.2", enable_autostart=True)
+            self.assertTrue(res.ok, res.stdout + res.stderr)
+            after = ctrl.get_status()
+            self.assertEqual(events, [], "Dry-run preview must never stop running shell")
+            self.assertEqual(after["current"], "ab.0.1")
+            self.assertEqual(after["autostart_enabled"], before["autostart_enabled"])
+            self.assertEqual(len(after["releases"]), len(before["releases"]))
+
 
 class TestArenaManagerControllerAndIsolation(unittest.TestCase):
     def test_01_host_subprocess_env_strips_appimage_and_manager_bleed(self):
@@ -1078,11 +1167,11 @@ class TestPackagingProvenanceAndQmlLint(unittest.TestCase):
         self.assertIn("--only-binary=:all:", wf)
         self.assertIn("ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0", wf)
         self.assertIn("--prerelease", wf)
-        self.assertIn("0.1.1", wf)
+        self.assertIn("0.1.2", wf)
 
         # Consistent Manager version & desktop/icon alignment across entrypoints
-        self.assertEqual(manager_app.ARENA_MANAGER_VERSION, "0.1.1")
-        self.assertIn("0.1.1", releases.USER_AGENT)
+        self.assertEqual(manager_app.ARENA_MANAGER_VERSION, "0.1.2")
+        self.assertIn("0.1.2", releases.USER_AGENT)
         desktop = (PKG_DIR / "arena-manager.desktop").read_text(encoding="utf-8")
         self.assertIn("Icon=qs-kde-arena-manager", desktop)
         self.assertIn("StartupWMClass=qs-kde-arena-manager", desktop)

@@ -48,7 +48,7 @@ Surface {
         }
 
         Text {
-            text: (MprisService.trackArtist ? (MprisService.trackArtist + " - ") : "") + MprisService.trackTitle
+            text: (MprisService.trackArtist ? (MprisService.trackArtist + " - ") : "") + (MprisService.trackTitle || I18n.tr("media.unknownTrack"))
             color: Theme.foreground
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.fontSize

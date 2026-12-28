@@ -7,7 +7,7 @@ import "CalendarMath.js" as CalendarMath
 AnchoredPopup {
     id: root
 
-    accessibleName: "Calendar"
+    accessibleName: I18n.tr("bar.calendarTitle")
     implicitWidth: 308
     implicitHeight: calLayout.implicitHeight + 28
 
@@ -15,7 +15,7 @@ AnchoredPopup {
     property int viewYear: now.getFullYear()
     property int viewMonth: now.getMonth() + 1
 
-    readonly property var appLocale: Qt.locale()
+    readonly property var appLocale: I18n.locale
     readonly property int todayYear: now.getFullYear()
     readonly property int todayMonth: now.getMonth() + 1
     readonly property int todayDay: now.getDate()
@@ -86,7 +86,7 @@ AnchoredPopup {
                 spacing: 2
 
                 Text {
-                    text: Qt.formatTime(root.now, "hh:mm:ss")
+                    text: I18n.formatTime(root.now, true)
                     color: Theme.foreground
                     font.family: Theme.fontFamilyMono
                     font.pixelSize: Theme.fontSizeTitle
@@ -94,7 +94,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: Qt.formatDate(root.now, Locale.LongFormat)
+                    text: I18n.formatLongDate(root.now)
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -110,7 +110,7 @@ AnchoredPopup {
                 icon: "preferences-system"
                 iconSize: 15
                 iconColor: Theme.foreground
-                tooltip: "Date & Time Settings"
+                tooltip: I18n.tr("bar.calendarSettingsTooltip")
                 onClicked: {
                     root.close();
                     KWinService.toggleKdeSettings("kcm_clock");
@@ -136,7 +136,7 @@ AnchoredPopup {
                 icon: "go-previous"
                 iconSize: 14
                 iconColor: Theme.foreground
-                tooltip: "Previous Month"
+                tooltip: I18n.tr("bar.calendarPrevMonth")
                 onClicked: root.stepMonth(-1)
             }
 
@@ -152,12 +152,12 @@ AnchoredPopup {
 
             IconButton {
                 visible: !root.isViewingTodayMonth
-                text: "Today"
+                text: I18n.tr("bar.calendarToday")
                 size: 26
                 radius: Theme.radiusSmall
                 backgroundColor: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
                 iconColor: Theme.primary
-                tooltip: "Return to Today"
+                tooltip: I18n.tr("bar.calendarReturnToday")
                 onClicked: root.goToToday()
             }
 
@@ -168,7 +168,7 @@ AnchoredPopup {
                 icon: "go-next"
                 iconSize: 14
                 iconColor: Theme.foreground
-                tooltip: "Next Month"
+                tooltip: I18n.tr("bar.calendarNextMonth")
                 onClicked: root.stepMonth(1)
             }
         }

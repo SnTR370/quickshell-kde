@@ -8,7 +8,7 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    accessibleName: "Display Brightness"
+    accessibleName: I18n.tr("brightness.title")
     implicitWidth: 326
     implicitHeight: Math.min(popupLayout.implicitHeight + 28, 460)
 
@@ -40,7 +40,7 @@ AnchoredPopup {
             }
 
             Text {
-                text: "Display Brightness"
+                text: I18n.tr("brightness.title")
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeMedium
@@ -55,7 +55,7 @@ AnchoredPopup {
                 icon: "view-refresh"
                 iconSize: 14
                 iconColor: Theme.foreground
-                tooltip: "Refresh Displays"
+                tooltip: I18n.tr("brightness.refreshTooltip")
                 onClicked: BrightnessService.refresh()
             }
 
@@ -66,7 +66,7 @@ AnchoredPopup {
                 icon: "preferences-system"
                 iconSize: 15
                 iconColor: Theme.foreground
-                tooltip: "Advanced Display Settings"
+                tooltip: I18n.tr("brightness.advancedSettings")
                 onClicked: {
                     root.close();
                     KWinService.toggleKdeSettings("kcm_kscreen");
@@ -128,13 +128,13 @@ AnchoredPopup {
                             }
 
                             Badge {
-                                text: (displayRow.disp && displayRow.disp.isInternal) ? "Internal" : "External"
+                                text: (displayRow.disp && displayRow.disp.isInternal) ? I18n.tr("brightness.internal") : I18n.tr("brightness.external")
                                 badgeColor: (displayRow.disp && displayRow.disp.isInternal) ? Theme.primary : Theme.accent
                             }
 
                             Badge {
                                 visible: !displayRow.isControllable
-                                text: "Unsupported"
+                                text: I18n.tr("common.unsupported")
                                 badgeColor: Theme.foregroundMuted
                             }
 
@@ -190,7 +190,7 @@ AnchoredPopup {
 
                 Badge {
                     visible: BrightnessService.isReadOnly
-                    text: "Telemetry Only"
+                    text: I18n.tr("brightness.telemetryOnly")
                     badgeColor: Theme.foregroundMuted
                 }
 
@@ -223,7 +223,7 @@ AnchoredPopup {
 
             Text {
                 visible: BrightnessService.isReadOnly
-                text: "Backlight write controls unavailable without KDE ScreenBrightness D-Bus service"
+                text: I18n.tr("brightness.readOnlyNotice")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: 10

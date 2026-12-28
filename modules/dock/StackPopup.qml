@@ -20,7 +20,7 @@ AnchoredPopup {
     property var stack: null
     // Folder stacks only: current navigation target (starts at stack.path).
     property string currentFolderPath: stack ? String(stack.path || "") : ""
-    accessibleName: (stack ? stack.title : "Stack") + " stack"
+    accessibleName: I18n.tr("dock.stackSuffix", { name: stack ? stack.title : "Stack" })
 
     readonly property bool isFolderStack: stack !== null && stack.type === "folder"
     readonly property var stackAppIds: (stack === null || stack.type !== "apps") ? [] : DockStacks.toArray(stack.appIds)
@@ -125,7 +125,7 @@ AnchoredPopup {
 
             Badge {
                 visible: root.stack !== null && !root.isFolderStack
-                text: root.stackAppIds.length + (root.stackAppIds.length === 1 ? " app" : " apps")
+                text: I18n.trn("dock.appCountOne", "dock.appCountMany", root.stackAppIds.length)
                 badgeColor: Theme.primary
             }
         }
@@ -220,7 +220,7 @@ AnchoredPopup {
             Text {
                 visible: root.stackAppIds.length === 0
                 Layout.fillWidth: true
-                text: "Empty stack — drag applications onto the stack icon, or add them in Settings."
+                text: I18n.tr("dock.emptyStack")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -256,7 +256,7 @@ AnchoredPopup {
                     }
 
                     Text {
-                        text: "Up"
+                        text: I18n.tr("dock.up")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -277,7 +277,7 @@ AnchoredPopup {
                 MouseArea {
                     id: upMouse
                     Accessible.role: Accessible.MenuItem
-                    Accessible.name: "Go to parent folder"
+                    Accessible.name: I18n.tr("dock.goToParentFolder")
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
@@ -307,8 +307,8 @@ AnchoredPopup {
                     anchors.centerIn: parent
                     width: parent.width - 16
                     text: folderModel.status === FolderListModel.Error
-                        ? "Folder unavailable: " + root.currentFolderPath
-                        : "Empty folder"
+                        ? I18n.tr("dock.folderUnavailable", { path: root.currentFolderPath })
+                        : I18n.tr("dock.emptyFolder")
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -396,7 +396,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Open in File Manager"
+                    text: I18n.tr("dock.openInFileManager")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall

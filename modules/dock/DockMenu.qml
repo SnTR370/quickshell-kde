@@ -11,7 +11,7 @@ AnchoredPopup {
     property var app: null
     property bool isRunning: false
     property bool isPinned: false
-    accessibleName: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId) + " context menu"
+    accessibleName: I18n.tr("dock.contextMenuSuffix", { name: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId) })
     property string filterScreenName: ""
     readonly property var appWindows: WindowService.getFilteredWindowsForApp(root.appId, ConfigService.dockWindowFilter, root.filterScreenName)
     readonly property var appActions: {
@@ -204,7 +204,7 @@ AnchoredPopup {
                             MouseArea {
                                 id: winActivateMouse
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: "Activate window: " + ((winItem.modelData && winItem.modelData.title) ? winItem.modelData.title : (root.app ? root.app.name : root.appId))
+                                Accessible.name: I18n.tr("dock.activateWindow", { title: (winItem.modelData && winItem.modelData.title) ? winItem.modelData.title : (root.app ? root.app.name : root.appId) })
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -245,7 +245,7 @@ AnchoredPopup {
                                 MouseArea {
                                     id: moveOutMouse
                                     Accessible.role: Accessible.MenuItem
-                                    Accessible.name: "Move window to screen " + moveOutBtn.modelData
+                                    Accessible.name: I18n.tr("dock.moveToScreen", { screen: moveOutBtn.modelData })
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
@@ -278,7 +278,7 @@ AnchoredPopup {
                             MouseArea {
                                 id: closeWinMouse
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: "Close window"
+                                Accessible.name: I18n.tr("dock.closeWindow")
                                 anchors.fill: parent
                                 enabled: winItem.canClose
                                 hoverEnabled: true
@@ -319,7 +319,7 @@ AnchoredPopup {
                         Text {
                             id: minimizeWinLabel
                             anchors.centerIn: parent
-                            text: winItem.isMinimized ? "Restore" : "Minimize"
+                            text: winItem.isMinimized ? I18n.tr("dock.restore") : I18n.tr("dock.minimize")
                             color: winItem.canMinimize ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 2
@@ -360,7 +360,7 @@ AnchoredPopup {
                         Text {
                             id: maximizeWinLabel
                             anchors.centerIn: parent
-                            text: winItem.isMaximized ? "Unmaximize" : "Maximize"
+                            text: winItem.isMaximized ? I18n.tr("dock.unmaximize") : I18n.tr("dock.maximize")
                             color: winItem.canMaximize ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 2
@@ -401,7 +401,7 @@ AnchoredPopup {
                         Text {
                             id: fullscreenWinLabel
                             anchors.centerIn: parent
-                            text: winItem.isFullScreen ? "Exit Fullscreen" : "Fullscreen"
+                            text: winItem.isFullScreen ? I18n.tr("dock.exitFullscreen") : I18n.tr("dock.fullscreen")
                             color: winItem.canFullScreen ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 2
@@ -442,7 +442,7 @@ AnchoredPopup {
                         Text {
                             id: keepAboveWinLabel
                             anchors.centerIn: parent
-                            text: "Keep Above"
+                            text: I18n.tr("dock.keepAbove")
                             color: winItem.canKeepAbove ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 2
@@ -499,7 +499,7 @@ AnchoredPopup {
                             MouseArea {
                                 id: moveDeskMouse
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: "Move window to desktop " + (moveDeskBtn.modelData ? moveDeskBtn.modelData.name : "")
+                                Accessible.name: I18n.tr("dock.moveToDesktop", { desktop: moveDeskBtn.modelData ? moveDeskBtn.modelData.name : "" })
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -526,7 +526,7 @@ AnchoredPopup {
                         Text {
                             id: allDesksLabel
                             anchors.centerIn: parent
-                            text: "All Desktops"
+                            text: I18n.tr("dock.allDesktops")
                             color: Theme.foreground
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall - 2
@@ -535,7 +535,7 @@ AnchoredPopup {
                         MouseArea {
                             id: allDesksMouse
                             Accessible.role: Accessible.MenuItem
-                            Accessible.name: "Move window to all desktops"
+                            Accessible.name: I18n.tr("dock.moveToAllDesktops")
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -580,7 +580,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: root.isRunning ? "New Window" : "Open"
+                    text: root.isRunning ? I18n.tr("dock.newWindow") : I18n.tr("dock.open")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -590,7 +590,7 @@ AnchoredPopup {
             MouseArea {
                 id: launchMouse
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: root.isRunning ? "New Window" : "Open"
+                Accessible.name: root.isRunning ? I18n.tr("dock.newWindow") : I18n.tr("dock.open")
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -676,7 +676,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: root.isVerticalDock ? "Move Up" : "Move Left"
+                    text: root.isVerticalDock ? I18n.tr("dock.moveUp") : I18n.tr("dock.moveLeft")
                     color: root.canMoveLeft ? Theme.foreground : Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -686,7 +686,7 @@ AnchoredPopup {
             MouseArea {
                 id: moveLeftMouse
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: root.isVerticalDock ? "Move Up" : "Move Left"
+                Accessible.name: root.isVerticalDock ? I18n.tr("dock.moveUp") : I18n.tr("dock.moveLeft")
                 anchors.fill: parent
                 enabled: root.canMoveLeft
                 hoverEnabled: true
@@ -720,7 +720,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: root.isVerticalDock ? "Move Down" : "Move Right"
+                    text: root.isVerticalDock ? I18n.tr("dock.moveDown") : I18n.tr("dock.moveRight")
                     color: root.canMoveRight ? Theme.foreground : Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -730,7 +730,7 @@ AnchoredPopup {
             MouseArea {
                 id: moveRightMouse
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: root.isVerticalDock ? "Move Down" : "Move Right"
+                Accessible.name: root.isVerticalDock ? I18n.tr("dock.moveDown") : I18n.tr("dock.moveRight")
                 anchors.fill: parent
                 enabled: root.canMoveRight
                 hoverEnabled: true
@@ -762,7 +762,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: root.isPinned ? "Unpin from Dock" : "Pin to Dock"
+                    text: root.isPinned ? I18n.tr("dock.unpinFromDock") : I18n.tr("dock.pinToDock")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -772,7 +772,7 @@ AnchoredPopup {
             MouseArea {
                 id: pinMouse
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: root.isPinned ? "Unpin from Dock" : "Pin to Dock"
+                Accessible.name: root.isPinned ? I18n.tr("dock.unpinFromDock") : I18n.tr("dock.pinToDock")
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor

@@ -179,6 +179,13 @@ ColumnLayout {
                             }
 
                             StatusPill {
+                                visible: Boolean(relRow.modelData.channel_label) && relRow.modelData.channel_label !== relRow.modelData.status_label
+                                theme: root.theme
+                                text: relRow.modelData.channel_label || ""
+                                tone: relRow.modelData.channel === "stable" ? "ok" : "warning"
+                            }
+
+                            StatusPill {
                                 visible: relRow.modelData.is_installed
                                 theme: root.theme
                                 text: "Installed"
@@ -229,6 +236,13 @@ ColumnLayout {
                     font.weight: Font.Bold
                     Layout.fillWidth: true
                     elide: Text.ElideRight
+                }
+
+                StatusPill {
+                    visible: Boolean(arenaBridge.selectedRelease.channel_label)
+                    theme: root.theme
+                    text: arenaBridge.selectedRelease.channel_label || ""
+                    tone: arenaBridge.selectedRelease.channel === "stable" ? "ok" : "warning"
                 }
 
                 StatusPill {

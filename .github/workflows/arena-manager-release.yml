@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Arena Manager version (e.g. 0.1.1)"
+        description: "Arena Manager version (e.g. 0.1.2)"
         required: false
-        default: "0.1.1"
+        default: "0.1.2"
 
 permissions:
   contents: write
@@ -65,7 +65,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == arena-manager-v* ]]; then
             VERSION="${GITHUB_REF_NAME#arena-manager-v}"
           else
-            VERSION="${{ github.event.inputs.version || '0.1.1' }}"
+            VERSION="${{ github.event.inputs.version || '0.1.2' }}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
@@ -108,7 +108,7 @@ jobs:
 
           - **SHA-256:** \`${SHA_LINE}\`
           - **Supported scope:** Linux \`x86_64\` with \`glibc >= 2.35\` and FUSE2/FUSE3 (or pass \`--appimage-extract-and-run\`). Verified on Arch Linux with KDE Plasma 6 and KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
-          - **What it installs:** Official QS-KDE desktop shell releases (currently [\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)), selected independently of GitHub's repository-level Latest marker.
+          - **What it installs:** Official QS-KDE desktop shell releases (alpha-beta development previews and future stable releases), selected independently of GitHub's repository-level Latest marker.
 
           ---
 

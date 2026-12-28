@@ -568,7 +568,7 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // DRY-RUN PREVIEW & EXPLICIT CONFIRMATION DIALOG
+    // DRY-RUN PREVIEW (READ-ONLY) & EXPLICIT CONFIRMATION DIALOG
     // =========================================================================
     Dialog {
         id: confirmDialog
@@ -577,6 +577,16 @@ ApplicationWindow {
         width: Math.min(680, win.width - 64)
         height: Math.min(460, win.height - 64)
         padding: 20
+
+        readonly property bool isReadOnlyPreview: win.pendingActionId === ""
+        readonly property string confirmActionLabel: {
+            if (win.pendingActionId === "uninstall") return "Confirm Uninstall";
+            if (win.pendingActionId === "rollback") return "Confirm Rollback";
+            if (win.pendingActionId === "repair") return "Confirm Repair";
+            if (win.pendingActionId.indexOf("release_apply:update:") === 0) return "Confirm Update";
+            if (win.pendingActionId.indexOf("release_apply:install:") === 0) return "Confirm Install";
+            return "Confirm";
+        }
 
         background: Rectangle {
             radius: pal.radiusLarge
@@ -598,12 +608,15 @@ ApplicationWindow {
             }
 
             Text {
-                text: win.pendingDestructive
-                    ? "Review the exact Arena dry-run plan below. Your configuration under ~/.config/quickshell-kde is preserved."
-                    : "Review the planned details below before applying changes."
-                color: pal.textSecondary
+                text: confirmDialog.isReadOnlyPreview
+                    ? "Dry-run preview only — no installation state, running shell, or autostart settings were modified."
+                    : (win.pendingDestructive
+                        ? "Review the exact Arena dry-run plan below. Your configuration under ~/.config/quickshell-kde is preserved."
+                        : "Review the planned details below before confirming changes.")
+                color: confirmDialog.isReadOnlyPreview ? pal.primary : pal.textSecondary
                 font.family: pal.fontFamily
                 font.pixelSize: 12
+                font.weight: confirmDialog.isReadOnlyPreview ? Font.Medium : Font.Normal
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
@@ -642,42 +655,44 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 Button {
-                    text: "Cancel"
+                    text: confirmDialog.isReadOnlyPreview ? "Close" : "Cancel"
                     onClicked: confirmDialog.close()
                     background: Rectangle {
                         implicitWidth: 88
                         implicitHeight: 34
                         radius: pal.radiusSmall
-                        color: pal.surfaceSubtle
-                        border.width: 1
+                        color: confirmDialog.isReadOnlyPreview ? pal.primary : pal.surfaceSubtle
+                        border.width: confirmDialog.isReadOnlyPreview ? 0 : 1
                         border.color: pal.border
                     }
                     contentItem: Text {
                         text: parent.text
-                        color: pal.textPrimary
+                        color: confirmDialog.isReadOnlyPreview ? pal.textOnAccent : pal.textPrimary
                         font.family: pal.fontFamily
                         font.pixelSize: 12
-                        font.weight: Font.Medium
+                        font.weight: confirmDialog.isReadOnlyPreview ? Font.DemiBold : Font.Medium
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
 
                 Button {
-                    text: win.pendingDestructive ? "Confirm Uninstall" : "Proceed"
-                    enabled: !arenaBridge.busy
+                    visible: !confirmDialog.isReadOnlyPreview
+                    text: confirmDialog.confirmActionLabel
+                    enabled: !arenaBridge.busy && !confirmDialog.isReadOnlyPreview
                     onClicked: {
                         const act = win.pendingActionId;
                         confirmDialog.close();
                         arenaBridge.executeConfirmedAction(act);
                     }
                     background: Rectangle {
-                        implicitWidth: win.pendingDestructive ? 136 : 104
+                        implicitWidth: Math.max(126, confirmActionTxt.implicitWidth + 28)
                         implicitHeight: 34
                         radius: pal.radiusSmall
                         color: win.pendingDestructive ? pal.danger : pal.primary
                     }
                     contentItem: Text {
+                        id: confirmActionTxt
                         text: parent.text
                         color: pal.textOnAccent
                         font.family: pal.fontFamily

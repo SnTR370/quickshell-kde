@@ -9,6 +9,8 @@ ColumnLayout {
 
     property string highlightKey: ""
 
+    readonly property bool hasCustomOpacity: ConfigService.hasSurfaceOpacityOverride("controlCenter")
+
     Layout.fillWidth: true
     spacing: 18
 
@@ -56,7 +58,7 @@ ColumnLayout {
                     }
 
                     Text {
-                        text: "Control Center Preview"
+                        text: I18n.tr("settings.cc.previewTitle")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Math.max(10, Math.round(12 * ccPreviewSurface.pScale))
@@ -87,7 +89,7 @@ ColumnLayout {
 
                         Text {
                             anchors.centerIn: parent
-                            text: "Network"
+                            text: I18n.tr("cc.tileNetwork")
                             color: Theme.foreground
                             font.family: Theme.fontFamily
                             font.pixelSize: Math.max(9, Math.round(11 * ccPreviewSurface.pScale))
@@ -105,7 +107,7 @@ ColumnLayout {
 
                         Text {
                             anchors.centerIn: parent
-                            text: "Audio"
+                            text: I18n.tr("cc.tileAudio")
                             color: Theme.foreground
                             font.family: Theme.fontFamily
                             font.pixelSize: Math.max(9, Math.round(11 * ccPreviewSurface.pScale))
@@ -135,18 +137,18 @@ ColumnLayout {
     }
 
     SettingsSection {
-        title: "Control Center Appearance"
-        description: "Adjusts real layout proportions (clamped to screen bounds on smaller displays) and glass background opacity while keeping text, icons, and sliders at full contrast."
+        title: I18n.tr("settings.cc.sectionTitle")
+        description: I18n.tr("settings.cc.sectionDesc")
         sectionKey: "cc-appearance"
         activeHighlightKey: root.highlightKey
-        actionText: "Reset Control Center"
+        actionText: I18n.tr("settings.cc.reset")
         actionIcon: "edit-undo"
-        actionTooltip: "Reset Control Center scale (100%) and background opacity (80%) to defaults"
+        actionTooltip: I18n.tr("settings.cc.resetTooltip")
         onActionClicked: ConfigService.resetControlCenterAppearance()
 
         SettingsSliderRow {
-            title: "Control Center Scale"
-            description: "Default: 100% (386 px wide). Adapts automatically when screen space is smaller."
+            title: I18n.tr("settings.cc.scale")
+            description: I18n.tr("settings.cc.scaleDesc")
             minimumValue: 0.80
             maximumValue: 1.30
             stepSize: 0.05
@@ -157,14 +159,19 @@ ColumnLayout {
 
         SettingsSliderRow {
             showDivider: true
-            title: "Control Center Opacity"
-            description: "Default: 80%. Affects only the translucent popup glass backdrop."
+            title: I18n.tr("settings.cc.opacity")
+            description: root.hasCustomOpacity
+                ? (I18n.tr("common.customOverride") + " · " + I18n.tr("settings.cc.opacityDesc"))
+                : (I18n.tr("common.followingGlobal") + " · " + I18n.tr("settings.cc.opacityDesc"))
             minimumValue: 0.20
             maximumValue: 1.00
             stepSize: 0.02
             value: ConfigService.controlCenterOpacity
             valueText: Math.round(ConfigService.controlCenterOpacity * 100) + "%"
+            showResetAction: root.hasCustomOpacity
+            resetActionText: I18n.tr("common.followGlobal")
             onValueModified: val => ConfigService.setControlCenterOpacity(parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceOpacityOverride("controlCenter")
         }
     }
 }

@@ -52,7 +52,7 @@ Rectangle {
 
                 activeFocusOnTab: root.visible && root.enabled
                 Accessible.role: Accessible.Button
-                Accessible.name: segBtn.modelData.label
+                Accessible.name: segBtn.modelData.labelKey ? I18n.tr(segBtn.modelData.labelKey) : segBtn.modelData.label
                 Accessible.checked: segBtn.isSelected
                 Accessible.focusable: true
                 Accessible.focused: segBtn.activeFocus
@@ -68,7 +68,7 @@ Rectangle {
                 Text {
                     id: segLabel
                     anchors.centerIn: parent
-                    text: segBtn.modelData.label
+                    text: segBtn.modelData.labelKey ? I18n.tr(segBtn.modelData.labelKey) : segBtn.modelData.label
                     color: segBtn.isSelected ? Theme.contrastColor(Theme.primary) : Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall

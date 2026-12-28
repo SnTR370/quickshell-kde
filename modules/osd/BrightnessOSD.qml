@@ -7,7 +7,7 @@ Surface {
     id: root
 
     readonly property var activeDisplay: BrightnessService.lastChangedDisplay || BrightnessService.controlledDisplay
-    readonly property string displayLabel: activeDisplay ? activeDisplay.label : "Brightness"
+    readonly property string displayLabel: activeDisplay ? activeDisplay.label : I18n.tr("brightness.shortTitle")
     readonly property real displayRatio: (activeDisplay && activeDisplay.ratio !== undefined) ? activeDisplay.ratio : (BrightnessService.brightness || 0.0)
     readonly property int displayPercentage: Math.round(displayRatio * 100)
     readonly property bool isInternal: activeDisplay ? activeDisplay.isInternal : true
@@ -16,7 +16,7 @@ Surface {
     implicitHeight: 64
     elevation: 2
     radius: Theme.radiusLarge
-    color: Theme.alpha(Theme.background, Theme.popupOpacity)
+    color: Theme.alpha(Theme.background, ConfigService.popupOpacity)
     border.color: Theme.glassBorder
     border.width: 1
 

@@ -35,7 +35,8 @@ Variants {
 
         readonly property var bounds: SettingsNav.windowBounds(
             modelData ? modelData.width : 1280,
-            modelData ? modelData.height : 800)
+            modelData ? modelData.height : 800,
+            ConfigService.settingsScale)
 
         implicitWidth: bounds.width
         implicitHeight: bounds.height
@@ -63,7 +64,10 @@ Variants {
         property int selectedSearchIndex: 0
         property string activeHighlightKey: ""
         readonly property var currentPageMeta: SettingsNav.getPage(settingsWin.activePage)
-        readonly property var searchResults: SettingsNav.searchSettings(settingsWin.searchQuery)
+        readonly property var searchResults: {
+            void(I18n.language);
+            return SettingsNav.searchSettings(settingsWin.searchQuery, function(k) { return I18n.tr(k); });
+        }
         readonly property bool isSearching: settingsWin.searchQuery.trim().length > 0
 
         onSearchQueryChanged: {
@@ -191,7 +195,7 @@ Variants {
             anchors.fill: parent
             elevation: 2
             radius: Theme.radiusLarge
-            color: Theme.alpha(Theme.background, Theme.popupOpacity)
+            color: Theme.alpha(Theme.background, ConfigService.settingsOpacity)
             border.color: Theme.glassBorder
             border.width: 1
             focus: settingsWin.visible
@@ -268,7 +272,7 @@ Variants {
                                 }
 
                                 Text {
-                                    text: "Shell Settings"
+                                    text: I18n.tr("settings.title")
                                     color: Theme.foregroundMuted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Math.max(10, Theme.fontSizeCaption - 1)
@@ -312,11 +316,11 @@ Variants {
                                     text: settingsWin.searchQuery
                                     onTextEdited: settingsWin.searchQuery = text
                                     Accessible.role: Accessible.EditableText
-                                    Accessible.name: "Search settings"
+                                    Accessible.name: I18n.tr("settings.searchPlaceholder")
 
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: "Search settings…"
+                                        text: I18n.tr("settings.searchPlaceholder")
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeSmall
@@ -367,7 +371,7 @@ Variants {
                                     icon: "window-close"
                                     iconSize: 10
                                     iconColor: Theme.foregroundMuted
-                                    tooltip: "Clear search"
+                                    tooltip: I18n.tr("settings.clearSearch")
                                     onClicked: settingsWin.searchQuery = ""
                                 }
                             }
@@ -394,8 +398,8 @@ Variants {
 
                                     Text {
                                         text: settingsWin.searchResults.length > 0
-                                            ? (settingsWin.searchResults.length + " MATCH" + (settingsWin.searchResults.length === 1 ? "" : "ES"))
-                                            : "NO MATCHES"
+                                            ? I18n.trn("settings.matchesOne", "settings.matchesMany", settingsWin.searchResults.length)
+                                            : I18n.tr("settings.noMatches")
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 10
@@ -405,7 +409,7 @@ Variants {
 
                                     Text {
                                         visible: settingsWin.searchResults.length === 0
-                                        text: "Try searching for opacity, blur, magnification, live preview, monitor, or OSD."
+                                        text: I18n.tr("settings.noMatchesHint")
                                         color: Theme.foregroundMuted
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSizeCaption
@@ -497,7 +501,7 @@ Variants {
                                             spacing: 3
 
                                             Text {
-                                                text: navGroup.modelData.title
+                                                text: navGroup.modelData.titleKey ? I18n.tr(navGroup.modelData.titleKey) : navGroup.modelData.title
                                                 color: Theme.foregroundMuted
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: 10
@@ -531,7 +535,7 @@ Variants {
 
                                                     activeFocusOnTab: true
                                                     Accessible.role: Accessible.Button
-                                                    Accessible.name: navItem.modelData.title
+                                                    Accessible.name: navItem.modelData.titleKey ? I18n.tr(navItem.modelData.titleKey) : navItem.modelData.title
                                                     Accessible.checked: navItem.isCurrent
                                                     Accessible.focusable: true
                                                     Accessible.focused: navItem.activeFocus
@@ -570,7 +574,7 @@ Variants {
                                                         }
 
                                                         Text {
-                                                            text: navItem.modelData.title
+                                                            text: navItem.modelData.titleKey ? I18n.tr(navItem.modelData.titleKey) : navItem.modelData.title
                                                             color: navItem.isCurrent ? Theme.foreground : Theme.foregroundMuted
                                                             font.family: Theme.fontFamily
                                                             font.pixelSize: Theme.fontSizeSmall + 1
@@ -619,7 +623,7 @@ Variants {
                             spacing: 2
 
                             Text {
-                                text: settingsWin.currentPageMeta.title
+                                text: settingsWin.currentPageMeta.titleKey ? I18n.tr(settingsWin.currentPageMeta.titleKey) : settingsWin.currentPageMeta.title
                                 color: Theme.foreground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeHeading
@@ -629,7 +633,7 @@ Variants {
                             }
 
                             Text {
-                                text: settingsWin.currentPageMeta.subtitle
+                                text: settingsWin.currentPageMeta.subtitleKey ? I18n.tr(settingsWin.currentPageMeta.subtitleKey) : settingsWin.currentPageMeta.subtitle
                                 color: Theme.foregroundMuted
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeCaption
@@ -645,7 +649,7 @@ Variants {
                             icon: "window-close"
                             iconSize: 14
                             iconColor: Theme.foreground
-                            tooltip: "Close Settings (Esc)"
+                            tooltip: I18n.tr("settings.closeTooltip")
                             onClicked: settingsWin.closeSettings()
                         }
                     }
@@ -673,6 +677,7 @@ Variants {
                                 if (settingsWin.activePage === "layout") return layoutPage.implicitHeight;
                                 if (settingsWin.activePage === "bar") return barPage.implicitHeight;
                                 if (settingsWin.activePage === "dock") return dockPage.implicitHeight;
+                                if (settingsWin.activePage === "launcher") return launcherPage.implicitHeight;
                                 if (settingsWin.activePage === "controlcenter") return ccPage.implicitHeight;
                                 if (settingsWin.activePage === "displays") return displaysPage.implicitHeight;
                                 if (settingsWin.activePage === "tray") return trayPage.implicitHeight;
@@ -726,6 +731,16 @@ Variants {
                                     settingsWin.resetScrollToTop();
                                 }
                                 onNavigateRequested: (pageId, subId, secKey) => settingsWin.navigateTo(pageId, subId, secKey)
+                            }
+
+                            LauncherPage {
+                                id: launcherPage
+                                visible: settingsWin.activePage === "launcher"
+                                x: 22
+                                y: 18
+                                width: Math.max(0, pageHost.width - 44)
+                                highlightKey: settingsWin.activeHighlightKey
+                                onCloseRequested: settingsWin.closeSettings()
                             }
 
                             ControlCenterPage {

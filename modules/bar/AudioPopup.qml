@@ -8,7 +8,7 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    accessibleName: "Audio"
+    accessibleName: I18n.tr("audio.title")
     implicitWidth: 332
     implicitHeight: Math.min(popupLayout.implicitHeight + 28, 520)
 
@@ -44,7 +44,7 @@ AnchoredPopup {
                 spacing: 1
 
                 Text {
-                    text: "Audio"
+                    text: I18n.tr("audio.title")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeMedium
@@ -68,7 +68,7 @@ AnchoredPopup {
                 icon: "preferences-system"
                 iconSize: 15
                 iconColor: Theme.foreground
-                tooltip: "Advanced Audio Settings"
+                tooltip: I18n.tr("audio.advancedSettings")
                 onClicked: {
                     AudioService.openVolumeControl();
                     root.close();
@@ -88,7 +88,7 @@ AnchoredPopup {
                 icon: AudioService.muted ? "audio-volume-muted" : "audio-volume-high"
                 iconSize: 15
                 iconColor: AudioService.muted ? Theme.error : Theme.primary
-                tooltip: AudioService.muted ? "Unmute" : "Mute"
+                tooltip: AudioService.muted ? I18n.tr("audio.unmute") : I18n.tr("audio.mute")
                 onClicked: AudioService.toggleMute()
             }
 
@@ -106,7 +106,7 @@ AnchoredPopup {
             }
 
             Text {
-                text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
+                text: AudioService.muted ? I18n.tr("audio.muted") : (Math.round(AudioService.volume * 100) + "%")
                 color: AudioService.muted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Theme.fontSizeSmall
@@ -209,7 +209,7 @@ AnchoredPopup {
                 icon: AudioService.inputMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 iconSize: 15
                 iconColor: AudioService.inputMuted ? Theme.error : Theme.accent
-                tooltip: AudioService.inputMuted ? "Unmute Mic" : "Mute Mic"
+                tooltip: AudioService.inputMuted ? I18n.tr("audio.unmuteMic") : I18n.tr("audio.muteMic")
                 onClicked: AudioService.toggleInputMute()
             }
 
@@ -227,7 +227,7 @@ AnchoredPopup {
             }
 
             Text {
-                text: AudioService.inputMuted ? "Muted" : (Math.round(AudioService.inputVolume * 100) + "%")
+                text: AudioService.inputMuted ? I18n.tr("audio.muted") : (Math.round(AudioService.inputVolume * 100) + "%")
                 color: AudioService.inputMuted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: Theme.fontSizeSmall

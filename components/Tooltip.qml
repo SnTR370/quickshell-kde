@@ -77,7 +77,7 @@ Item {
                 width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
                 height: popupLabel.implicitHeight + 8
                 radius: Theme.radiusMedium
-                color: Theme.alpha(Theme.card, Math.min(0.92, Theme.popupOpacity + 0.06))
+                color: Theme.alpha(Theme.card, Math.min(0.96, ConfigService.popupOpacity + 0.08))
                 border.color: Theme.glassBorder
                 border.width: 1
 
@@ -120,7 +120,7 @@ Item {
             width: Math.min(label.implicitWidth + 16, 360)
             height: label.implicitHeight + 8
             radius: Theme.radiusMedium
-            color: Theme.alpha(Theme.card, Math.min(0.92, Theme.popupOpacity + 0.06))
+            color: Theme.alpha(Theme.card, Math.min(0.96, ConfigService.popupOpacity + 0.08))
             border.color: Theme.glassBorder
             border.width: 1
             opacity: inlineBubbleHost.visible ? 1.0 : 0.0

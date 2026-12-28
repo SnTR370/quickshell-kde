@@ -13,12 +13,26 @@ ColumnLayout {
     property string pendingPresetId: ""
     property string presetResultMessage: ""
 
+    function localizedPresetName(preset) {
+        if (!preset) return "";
+        const key = "preset." + preset.id + ".name";
+        const translated = I18n.tr(key);
+        return translated !== key ? translated : preset.name;
+    }
+
+    function localizedPresetDesc(preset) {
+        if (!preset) return "";
+        const key = "preset." + preset.id + ".desc";
+        const translated = I18n.tr(key);
+        return translated !== key ? translated : preset.description;
+    }
+
     Layout.fillWidth: true
     spacing: 18
 
     SettingsSection {
-        title: "Layout Presets"
-        description: "Starting points for Bar and Dock placement. Select a preset to inspect exact changes before applying — pinned apps, monitors, theme, opacity, and tray policies are always preserved."
+        title: I18n.tr("settings.layout.title")
+        description: I18n.tr("settings.layout.desc")
         sectionKey: "presets"
         activeHighlightKey: root.highlightKey
 
@@ -38,6 +52,14 @@ ColumnLayout {
                     readonly property bool isPending: root.pendingPresetId === modelData.id
                     readonly property var barSpec: modelData.bar || ({})
                     readonly property var dockSpec: modelData.dock || ({})
+                    readonly property string displayName: {
+                        void(I18n.language);
+                        return root.localizedPresetName(modelData);
+                    }
+                    readonly property string displayDesc: {
+                        void(I18n.language);
+                        return root.localizedPresetDesc(modelData);
+                    }
 
                     Layout.fillWidth: true
                     implicitHeight: 164
@@ -57,7 +79,7 @@ ColumnLayout {
 
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Layout preset " + presetBtn.modelData.name
+                    Accessible.name: presetBtn.displayName
                     Accessible.checked: presetBtn.isActive
                     Accessible.focusable: true
                     Accessible.focused: presetBtn.activeFocus
@@ -89,7 +111,6 @@ ColumnLayout {
                             border.color: Theme.divider
                             clip: true
 
-                            // Soft wallpaper tint
                             Rectangle {
                                 anchors.fill: parent
                                 gradient: Gradient {
@@ -99,7 +120,6 @@ ColumnLayout {
                                 }
                             }
 
-                            // Sample desktop window area
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.verticalCenter: parent.verticalCenter
@@ -111,7 +131,6 @@ ColumnLayout {
                                 border.color: Theme.divider
                             }
 
-                            // Preset Bar preview
                             Rectangle {
                                 visible: presetBtn.barSpec.enabled !== false
                                 anchors.top: presetBtn.barSpec.edge === "top" ? parent.top : undefined
@@ -124,7 +143,6 @@ ColumnLayout {
                                 color: Theme.alpha(Theme.primary, 0.72)
                             }
 
-                            // Preset Dock preview
                             Rectangle {
                                 visible: presetBtn.dockSpec.enabled === true
                                 anchors.bottom: parent.bottom
@@ -152,7 +170,7 @@ ColumnLayout {
                             }
 
                             Text {
-                                text: presetBtn.modelData.name
+                                text: presetBtn.displayName
                                 color: Theme.foreground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeSmall + 1
@@ -163,19 +181,19 @@ ColumnLayout {
 
                             Badge {
                                 visible: presetBtn.isActive
-                                text: "Active"
+                                text: I18n.tr("common.active")
                                 badgeColor: Theme.primary
                             }
 
                             Badge {
                                 visible: presetBtn.isPending && !presetBtn.isActive
-                                text: "Preview"
+                                text: I18n.tr("common.preview")
                                 badgeColor: Theme.accent
                             }
                         }
 
                         Text {
-                            text: presetBtn.modelData.description
+                            text: presetBtn.displayDesc
                             color: Theme.foregroundMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeCaption
@@ -225,7 +243,9 @@ ColumnLayout {
                     readonly property var pendingPreset: root.pendingPresetId !== ""
                         ? ConfigService.getLayoutPreset(root.pendingPresetId)
                         : null
-                    text: "What will change — " + (pendingPreset ? pendingPreset.name : "")
+                    text: I18n.tr("settings.layout.whatChanges", {
+                        name: pendingPreset ? root.localizedPresetName(pendingPreset) : ""
+                    })
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall + 1
@@ -234,7 +254,7 @@ ColumnLayout {
 
                 Text {
                     visible: presetPreview.pendingChanges.length === 0
-                    text: "This layout is already active. Nothing to change."
+                    text: I18n.tr("settings.layout.alreadyActive")
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -303,7 +323,7 @@ ColumnLayout {
                     Item { Layout.fillWidth: true }
 
                     IconButton {
-                        text: "Cancel"
+                        text: I18n.tr("common.cancel")
                         size: 28
                         radius: Theme.radiusSmall
                         backgroundColor: Theme.subtleFill
@@ -315,7 +335,7 @@ ColumnLayout {
                     }
 
                     IconButton {
-                        text: "Apply Preset"
+                        text: I18n.tr("settings.layout.applyPreset")
                         size: 28
                         radius: Theme.radiusSmall
                         enabled: presetPreview.pendingChanges.length > 0
@@ -324,8 +344,8 @@ ColumnLayout {
                         onClicked: {
                             const res = ConfigService.applyLayoutPreset(root.pendingPresetId);
                             root.presetResultMessage = res.ok
-                                ? (res.alreadyActive ? "This layout is already active." : "Preset applied.")
-                                : ("Could not apply preset: " + res.reason);
+                                ? (res.alreadyActive ? I18n.tr("settings.layout.alreadyActiveMsg") : I18n.tr("settings.layout.applied"))
+                                : I18n.tr("settings.layout.applyError", { reason: res.reason });
                         }
                     }
                 }

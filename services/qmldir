@@ -1,6 +1,8 @@
 singleton Theme 1.0 theme/Theme.qml
 singleton ThemeService 1.0 theme/ThemeService.qml
 singleton KWinService 1.0 kwin/KWinService.qml
+singleton ShortcutService 1.0 kwin/ShortcutService.qml
+singleton ClipboardService 1.0 clipboard/ClipboardService.qml
 singleton AudioService 1.0 audio/AudioService.qml
 singleton MprisService 1.0 mpris/MprisService.qml
 singleton NetworkService 1.0 network/NetworkService.qml
@@ -13,3 +15,4 @@ singleton BrightnessService 1.0 brightness/BrightnessService.qml
 singleton ModuleRegistry 1.0 core/ModuleRegistry.qml
 singleton SessionService 1.0 core/SessionService.qml
 singleton PopupService 1.0 core/PopupService.qml
+singleton I18n 1.0 i18n/I18n.qml

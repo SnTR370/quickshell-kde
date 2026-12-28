@@ -7,7 +7,7 @@ import "../controlcenter"
 AnchoredPopup {
     id: root
 
-    accessibleName: "Network"
+    accessibleName: I18n.tr("network.title")
     implicitWidth: 332
     implicitHeight: Math.min(popupLayout.implicitHeight + 28, 520)
 
@@ -46,7 +46,7 @@ AnchoredPopup {
                 spacing: 1
 
                 Text {
-                    text: "Network"
+                    text: I18n.tr("network.title")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeMedium
@@ -55,12 +55,12 @@ AnchoredPopup {
 
                 Text {
                     text: !NetworkService.available
-                        ? "Unavailable"
+                        ? I18n.tr("common.unavailable")
                         : (NetworkService.connected
                             ? (NetworkService.connectionType === "ethernet"
-                                ? (NetworkService.activeDeviceName || "Wired")
-                                : (NetworkService.ssid || "Wi-Fi"))
-                            : "Disconnected")
+                                ? (NetworkService.activeDeviceName || I18n.tr("bar.networkWired"))
+                                : (NetworkService.ssid || I18n.tr("network.wifi")))
+                            : I18n.tr("network.disconnected"))
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeCaption
@@ -76,7 +76,7 @@ AnchoredPopup {
                 icon: "preferences-system"
                 iconSize: 15
                 iconColor: Theme.foreground
-                tooltip: "Advanced Network Settings"
+                tooltip: I18n.tr("network.advancedSettings")
                 onClicked: {
                     root.close();
                     NetworkService.openNetworkSettings();

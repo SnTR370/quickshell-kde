@@ -335,7 +335,7 @@ PopupWindow {
     default property alias content: popupContent.data
     property alias surface: popupSurface
     // Surface background alpha only (never modulates foreground text/icons/controls)
-    property real backgroundOpacity: Theme.popupOpacity
+    property real backgroundOpacity: ConfigService.popupOpacity
 
     Surface {
         id: popupSurface

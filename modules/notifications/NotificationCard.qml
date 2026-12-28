@@ -16,7 +16,7 @@ Surface {
     implicitHeight: layout.implicitHeight + 22
     elevation: 2
     radius: Theme.radiusLarge
-    color: Theme.alpha(Theme.background, Theme.popupOpacity)
+    color: Theme.alpha(Theme.background, ConfigService.popupOpacity)
     border.color: root.notification && root.notification.urgency === 2 ? Theme.alpha(Theme.error, 0.75) : Theme.glassBorder
     border.width: 1
 
@@ -49,7 +49,7 @@ Surface {
             }
 
             Text {
-                text: (root.notification && root.notification.appName) ? root.notification.appName : "Notification"
+                text: (root.notification && root.notification.appName) ? root.notification.appName : I18n.tr("common.notification")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -115,7 +115,7 @@ Surface {
                     Text {
                         id: actLabel
                         anchors.centerIn: parent
-                        text: actBtn.modelData.text || actBtn.modelData.identifier || "Action"
+                        text: actBtn.modelData.text || actBtn.modelData.identifier || I18n.tr("common.action")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall

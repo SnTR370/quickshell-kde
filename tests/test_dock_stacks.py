@@ -429,7 +429,7 @@ class TestStaticContracts(unittest.TestCase):
 
     def test_settings_ui_stack_management(self):
         src = read(os.path.join(REPO, "modules/settings/DockPage.qml"))
-        self.assertIn("Dock Stacks", src)
+        self.assertIn('I18n.tr("settings.dock.stacksTitle")', src)
         for frag in ('ConfigService.addDockStack("folder"',
                      'ConfigService.addDockStack("apps"',
                      "ConfigService.removeDockStack(stackRow.modelData.id)",

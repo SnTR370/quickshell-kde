@@ -131,19 +131,21 @@ class TestDockOpacityWiring(unittest.TestCase):
 
     def test_settings_ui_has_dock_opacity_slider(self):
         settings = read("modules/settings/DockPage.qml")
-        self.assertIn("Dock Opacity", settings)
+        en_catalog = read("services/i18n/translations/en.js")
+        self.assertIn('I18n.tr("settings.dock.opacity")', settings)
+        self.assertIn('"settings.dock.opacity": "Dock Opacity"', en_catalog)
         self.assertIn("ConfigService.setDockOpacity(parseFloat(val.toFixed(2)))", settings)
 
     def test_config_service_wiring(self):
         cfg = read("services/config/ConfigService.qml")
-        self.assertIn("property real dockOpacity: 0.70", cfg)
+        self.assertIn('readonly property real dockOpacity: SurfaceAppearance.effectiveOpacity("dock", root.globalOpacity, root.surfaceOpacityOverrides)', cfg)
         self.assertIn("function setDockOpacity(op)", cfg)
         self.assertIn('"opacity": root.dockOpacity', cfg)
-        # Load path clamps and marks the value explicit.
-        self.assertIn('root.dockOpacity = Math.max(0.1, Math.min(1.0, parsed.opacity));', cfg)
+        # Load path clamps via SurfaceAppearance and marks the value explicit.
+        self.assertIn("SurfaceAppearance.clampOpacity(parsed.opacity, true)", cfg)
         self.assertIn("root._dockOpacityExplicit = true;", cfg)
-        # One-time inheritance from the persisted bar opacity.
-        self.assertIn("if (!root._dockOpacityExplicit", cfg)
+        # One-time inheritance from the persisted bar opacity on legacy configs.
+        self.assertIn("if (!loadedApp.hasUnified && !root._dockOpacityExplicit", cfg)
 
     def test_qml_lint(self):
         res = subprocess.run(

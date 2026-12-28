@@ -102,7 +102,9 @@ process.stdout.write(JSON.stringify(res));
         self.assertIn("function setReducedMotion(enabled)", cfg)
 
         settings = read("modules/settings/AppearancePage.qml")
-        self.assertIn("Reduced Motion", settings)
+        en_catalog = read("services/i18n/translations/en.js")
+        self.assertIn('I18n.tr("settings.appearance.reducedMotionTitle")', settings)
+        self.assertIn('"settings.appearance.reducedMotionTitle": "Reduced Motion"', en_catalog)
         self.assertIn("ConfigService.setReducedMotion(!ConfigService.reducedMotion)", settings)
 
     def test_04_shared_components_contrast_and_motion_contracts(self):

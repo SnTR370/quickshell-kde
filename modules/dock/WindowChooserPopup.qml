@@ -14,7 +14,7 @@ AnchoredPopup {
     property bool anchorHovered: false
     passive: root.hoverMode
     grabFocus: !root.hoverMode
-    accessibleName: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId) + " windows"
+    accessibleName: I18n.tr("dock.windowsSuffix", { name: ApplicationService.cleanAppName(root.app ? root.app.name : root.appId) })
     property string filterScreenName: ""
     readonly property var appWindows: WindowService.getFilteredWindowsForApp(root.appId, ConfigService.dockWindowFilter, root.filterScreenName)
     readonly property bool isPointerInside: root.anchorHovered || popupHoverHandler.hovered
@@ -463,7 +463,7 @@ AnchoredPopup {
             }
 
             Badge {
-                text: root.appWindows.length + (root.appWindows.length === 1 ? " window" : " windows")
+                text: I18n.trn("dock.windowCountOne", "dock.windowCountMany", root.appWindows.length)
                 badgeColor: Theme.primary
             }
         }
@@ -627,7 +627,7 @@ AnchoredPopup {
                         MouseArea {
                             id: winMouse
                             Accessible.role: Accessible.MenuItem
-                            Accessible.name: "Activate window: " + winRow.windowTitle
+                            Accessible.name: I18n.tr("dock.activateWindow", { title: winRow.windowTitle })
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -667,7 +667,7 @@ AnchoredPopup {
                             MouseArea {
                                 id: chooserCloseMouse
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: "Close window"
+                                Accessible.name: I18n.tr("dock.closeWindow")
                                 anchors.fill: parent
                                 enabled: winRow.canClose
                                 hoverEnabled: true
@@ -713,7 +713,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "New Window"
+                    text: I18n.tr("dock.newWindow")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -723,7 +723,7 @@ AnchoredPopup {
             MouseArea {
                 id: newWinMouse
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: "New Window"
+                Accessible.name: I18n.tr("dock.newWindow")
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor

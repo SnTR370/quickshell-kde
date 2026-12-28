@@ -337,13 +337,15 @@ console.log(JSON.stringify({
         self.assertIsNone(out["argvD2"])
 
     def test_03_ui_controls_use_stable_display_ids_and_disable_unsupported(self):
+        en_catalog = read("services/i18n/translations/en.js")
+        self.assertIn('"common.unsupported": "Unsupported"', en_catalog)
         for rel in ("modules/controlcenter/BrightnessControl.qml", "modules/bar/BrightnessPopup.qml"):
             src = read(rel)
             self.assertIn("model: BrightnessService.displayIds", src, rel)
             self.assertNotIn("model: BrightnessService.displays", src, rel)
             self.assertIn("BrightnessService.displayForName(", src, rel)
             self.assertIn("enabled: ", src, rel)
-            self.assertIn('"Unsupported"', src, rel)
+            self.assertIn('I18n.tr("common.unsupported")', src, rel)
 
         slider = read("components/Slider.qml")
         self.assertIn("if (!root.enabled) return;", slider)
@@ -393,9 +395,12 @@ console.log(JSON.stringify({
 class TestBarAndDockAppearanceCustomization(unittest.TestCase):
     def test_01_independent_bar_and_dock_setters_and_resets(self):
         cfg_src = read("services/config/ConfigService.qml")
+        sa_src = read("services/config/SurfaceAppearance.js")
         fns = [
             extract_qml_function(cfg_src, name)
             for name in (
+                "setSurfaceOpacityOverride",
+                "clearSurfaceOpacityOverride",
                 "setBarHeight",
                 "setBarOpacity",
                 "setBarEdgeOffset",
@@ -412,21 +417,31 @@ class TestBarAndDockAppearanceCustomization(unittest.TestCase):
 
         script = f"""
 const vm = require("vm");
+const SurfaceAppearance = {{ Object, Math, Number, String, Boolean, Array, isFinite }};
+vm.createContext(SurfaceAppearance);
+vm.runInContext({json.dumps(sa_src)}.replace(/^\\.pragma.*$/m, ""), SurfaceAppearance);
+
 let barSaves = 0, dockSaves = 0;
 const barMods = [], dockMods = [];
 const root = {{
-    defaultBarHeight: 32, defaultBarOpacity: 0.68, defaultBarEdgeOffset: 8,
-    defaultDockIconSize: 44, defaultDockOpacity: 0.70, defaultDockEdgeOffset: 8,
-    barHeight: 32, barOpacity: 0.68, barEdgeOffset: 8,
-    dockIconSize: 44, dockOpacity: 0.70, dockEdgeOffset: 8,
+    defaultBarHeight: 32, defaultBarOpacity: 0.78, defaultBarEdgeOffset: 8,
+    defaultDockIconSize: 44, defaultDockOpacity: 0.78, defaultDockEdgeOffset: 8,
+    globalOpacity: 0.78,
+    surfaceOpacityOverrides: {{}},
+    barHeight: 32, barEdgeOffset: 8,
+    dockIconSize: 44, dockEdgeOffset: 8,
+    get barOpacity() {{ return SurfaceAppearance.effectiveOpacity("bar", this.globalOpacity, this.surfaceOpacityOverrides); }},
+    get dockOpacity() {{ return SurfaceAppearance.effectiveOpacity("dock", this.globalOpacity, this.surfaceOpacityOverrides); }},
     _dockOpacityExplicit: false,
     _markBarModified: k => barMods.push(k),
     _markDockModified: k => dockMods.push(k),
 }};
 function saveBarConfig() {{ barSaves += 1; }}
 function saveDockConfig() {{ dockSaves += 1; }}
-const sandbox = {{ root, saveBarConfig, saveDockConfig, Math }};
+const sandbox = {{ root, SurfaceAppearance, saveBarConfig, saveDockConfig, Math, Number }};
 vm.runInNewContext({json.dumps(chr(10).join(fns))}, sandbox);
+root.setSurfaceOpacityOverride = sandbox.setSurfaceOpacityOverride;
+root.clearSurfaceOpacityOverride = sandbox.clearSurfaceOpacityOverride;
 
 sandbox.setBarHeight(48);
 sandbox.setBarOpacity(0.42);
@@ -468,13 +483,13 @@ console.log(JSON.stringify({{ customized, afterBarReset, afterDockReset }}));
 
         # Resetting bar restores bar defaults ONLY (dock stays customized)
         self.assertTrue(res["afterBarReset"]["barResetChanged"])
-        self.assertEqual(res["afterBarReset"]["bar"], [32, 0.68, 8])
+        self.assertEqual(res["afterBarReset"]["bar"], [32, 0.78, 8])
         self.assertEqual(res["afterBarReset"]["dock"], [58, 0.35, 12])
 
         # Resetting dock restores dock defaults cleanly and is idempotent
         self.assertTrue(res["afterDockReset"]["dockResetChanged"])
         self.assertFalse(res["afterDockReset"]["dockResetIdempotent"])
-        self.assertEqual(res["afterDockReset"]["dock"], [44, 0.70, 8])
+        self.assertEqual(res["afterDockReset"]["dock"], [44, 0.78, 8])
 
     def test_02_settings_bar_and_dock_wiring_and_geometry_propagation(self):
         settings = read("modules/settings/SettingsWindow.qml")
@@ -567,9 +582,12 @@ console.log(JSON.stringify({
 
     def test_02_config_service_control_center_setters_resets_and_isolation(self):
         cfg_src = read("services/config/ConfigService.qml")
+        sa_src = read("services/config/SurfaceAppearance.js")
         fns = [
             extract_qml_function(cfg_src, name)
             for name in (
+                "setSurfaceOpacityOverride",
+                "clearSurfaceOpacityOverride",
                 "setBarOpacity",
                 "resetBarAppearance",
                 "setDockOpacity",
@@ -585,22 +603,33 @@ console.log(JSON.stringify({
 
         script = f"""
 const vm = require("vm");
+const SurfaceAppearance = {{ Object, Math, Number, String, Boolean, Array, isFinite }};
+vm.createContext(SurfaceAppearance);
+vm.runInContext({json.dumps(sa_src)}.replace(/^\\.pragma.*$/m, ""), SurfaceAppearance);
+
 let barSaves = 0, dockSaves = 0;
 const root = {{
-    defaultBarHeight: 32, defaultBarOpacity: 0.68, defaultBarEdgeOffset: 8,
-    defaultDockIconSize: 44, defaultDockOpacity: 0.70, defaultDockEdgeOffset: 8,
-    defaultControlCenterScale: 1.0, defaultControlCenterOpacity: 0.80,
-    barHeight: 40, barOpacity: 0.50, barEdgeOffset: 10,
-    dockIconSize: 52, dockOpacity: 0.45, dockEdgeOffset: 12,
-    controlCenterScale: 1.0, controlCenterOpacity: 0.80,
+    defaultBarHeight: 32, defaultBarOpacity: 0.78, defaultBarEdgeOffset: 8,
+    defaultDockIconSize: 44, defaultDockOpacity: 0.78, defaultDockEdgeOffset: 8,
+    defaultControlCenterScale: 1.0, defaultControlCenterOpacity: 0.78,
+    globalOpacity: 0.78,
+    surfaceOpacityOverrides: {{ bar: 0.50, dock: 0.45 }},
+    barHeight: 40, barEdgeOffset: 10,
+    dockIconSize: 52, dockEdgeOffset: 12,
+    controlCenterScale: 1.0,
+    get barOpacity() {{ return SurfaceAppearance.effectiveOpacity("bar", this.globalOpacity, this.surfaceOpacityOverrides); }},
+    get dockOpacity() {{ return SurfaceAppearance.effectiveOpacity("dock", this.globalOpacity, this.surfaceOpacityOverrides); }},
+    get controlCenterOpacity() {{ return SurfaceAppearance.effectiveOpacity("controlCenter", this.globalOpacity, this.surfaceOpacityOverrides); }},
     _dockOpacityExplicit: true,
     _markBarModified: () => {{}},
     _markDockModified: () => {{}},
 }};
 function saveBarConfig() {{ barSaves += 1; }}
 function saveDockConfig() {{ dockSaves += 1; }}
-const sandbox = {{ root, saveBarConfig, saveDockConfig, Math, Number }};
+const sandbox = {{ root, SurfaceAppearance, saveBarConfig, saveDockConfig, Math, Number }};
 vm.runInNewContext({json.dumps(chr(10).join(fns))}, sandbox);
+root.setSurfaceOpacityOverride = sandbox.setSurfaceOpacityOverride;
+root.clearSurfaceOpacityOverride = sandbox.clearSurfaceOpacityOverride;
 
 // Clamping + NaN rejection
 sandbox.setControlCenterScale(0.40);
@@ -654,18 +683,19 @@ console.log(JSON.stringify({{
         self.assertEqual(res["afterBarDockReset"], [1.15, 0.62])
         self.assertTrue(res["ccResetChanged"])
         self.assertFalse(res["ccResetIdempotent"])
-        self.assertEqual(res["ccFinal"], [1.0, 0.80])
+        self.assertEqual(res["ccFinal"], [1.0, 0.78])
         self.assertAlmostEqual(res["barOpAfterCcReset"], 0.55)
         self.assertAlmostEqual(res["dockOpAfterCcReset"], 0.48)
 
         with open(os.path.join(REPO, "config/bar_config.json"), encoding="utf-8") as fh:
             defaults = json.load(fh)
         self.assertEqual(defaults["controlCenterScale"], 1.0)
-        self.assertAlmostEqual(defaults["controlCenterOpacity"], 0.80)
+        self.assertAlmostEqual(defaults["globalOpacity"], 0.78)
+        self.assertAlmostEqual(defaults["controlCenterOpacity"], 0.78)
 
     def test_03_control_center_layout_scaling_background_opacity_and_settings_ui(self):
         anchored = read("components/AnchoredPopup.qml")
-        self.assertIn("property real backgroundOpacity: Theme.popupOpacity", anchored)
+        self.assertIn("property real backgroundOpacity: ConfigService.popupOpacity", anchored)
         self.assertIn("color: Theme.alpha(Theme.background, root.backgroundOpacity)", anchored)
 
         popup = read("modules/controlcenter/ControlCenterPopup.qml")
@@ -683,8 +713,8 @@ console.log(JSON.stringify({{
         self.assertNotIn("scale: ConfigService.controlCenterScale", cc)
 
         cc_page = read("modules/settings/ControlCenterPage.qml")
-        self.assertIn("Control Center Scale", cc_page)
-        self.assertIn("Control Center Opacity", cc_page)
+        self.assertIn('I18n.tr("settings.cc.scale")', cc_page)
+        self.assertIn('I18n.tr("settings.cc.opacity")', cc_page)
         self.assertIn("ConfigService.setControlCenterScale(", cc_page)
         self.assertIn("ConfigService.setControlCenterOpacity(", cc_page)
         self.assertIn("ConfigService.resetControlCenterAppearance()", cc_page)

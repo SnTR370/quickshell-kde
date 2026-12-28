@@ -43,7 +43,7 @@ Surface {
         }
 
         Text {
-            text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
+            text: AudioService.muted ? I18n.tr("audio.muted") : (Math.round(AudioService.volume * 100) + "%")
             color: AudioService.muted ? Theme.error : Theme.foreground
             font.family: Theme.fontFamilyMono
             font.pixelSize: BarStyle.fontSize

@@ -160,7 +160,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barLeft
+                        model: ConfigService.visibleBarLeft
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)
@@ -206,7 +206,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barCenter
+                        model: ConfigService.visibleBarCenter
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)
@@ -248,7 +248,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barRight
+                        model: ConfigService.visibleBarRight
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)
@@ -298,7 +298,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barLeft
+                        model: ConfigService.visibleBarLeft
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)
@@ -342,7 +342,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barCenter
+                        model: ConfigService.visibleBarCenter
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)
@@ -383,7 +383,7 @@ Variants {
                     spacing: BarStyle.moduleSpacing
 
                     Repeater {
-                        model: ConfigService.barRight
+                        model: ConfigService.visibleBarRight
                         Loader {
                             required property var modelData
                             sourceComponent: root.getModuleComponent(modelData)

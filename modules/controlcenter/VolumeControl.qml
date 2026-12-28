@@ -41,7 +41,7 @@ Surface {
             }
 
             Text {
-                text: "Volume"
+                text: I18n.tr("audio.volume")
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: root.s(Theme.fontSizeSmall, 10)
@@ -63,7 +63,7 @@ Surface {
                 icon: "preferences-system"
                 iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
-                tooltip: "Audio Settings"
+                tooltip: I18n.tr("audio.settings")
                 onClicked: {
                     root.actionTriggered();
                     AudioService.openVolumeControl();
@@ -84,7 +84,7 @@ Surface {
                 icon: AudioService.muted ? "audio-volume-muted" : (AudioService.volume > 0.5 ? "audio-volume-high" : (AudioService.volume > 0 ? "audio-volume-low" : "audio-volume-muted"))
                 iconSize: root.s(15, 12)
                 iconColor: AudioService.muted ? Theme.error : Theme.primary
-                tooltip: AudioService.muted ? "Unmute Output" : "Mute Output"
+                tooltip: AudioService.muted ? I18n.tr("audio.unmuteOutput") : I18n.tr("audio.muteOutput")
                 onClicked: AudioService.toggleMute()
             }
 
@@ -103,7 +103,7 @@ Surface {
             }
 
             Text {
-                text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
+                text: AudioService.muted ? I18n.tr("audio.muted") : (Math.round(AudioService.volume * 100) + "%")
                 color: AudioService.muted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: root.s(Theme.fontSizeSmall, 10)
@@ -134,7 +134,7 @@ Surface {
                 icon: AudioService.inputMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 iconSize: root.s(15, 12)
                 iconColor: AudioService.inputMuted ? Theme.error : Theme.accent
-                tooltip: AudioService.inputMuted ? "Unmute Microphone" : "Mute Microphone"
+                tooltip: AudioService.inputMuted ? I18n.tr("audio.unmuteMic") : I18n.tr("audio.muteMic")
                 onClicked: AudioService.toggleInputMute()
             }
 
@@ -153,7 +153,7 @@ Surface {
             }
 
             Text {
-                text: AudioService.inputMuted ? "Muted" : (Math.round(AudioService.inputVolume * 100) + "%")
+                text: AudioService.inputMuted ? I18n.tr("audio.muted") : (Math.round(AudioService.inputVolume * 100) + "%")
                 color: AudioService.inputMuted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
                 font.pixelSize: root.s(Theme.fontSizeSmall, 10)

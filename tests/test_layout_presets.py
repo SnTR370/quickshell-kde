@@ -316,11 +316,11 @@ class TestStaticContracts(unittest.TestCase):
 
     def test_settings_ui_preset_section(self):
         src = read("modules/settings/DesktopLayoutPage.qml")
-        self.assertIn("Layout Presets", src)
+        self.assertIn('I18n.tr("settings.layout.title")', src)
         self.assertIn("ConfigService.applyLayoutPreset(root.pendingPresetId)", src)
         self.assertIn("ConfigService.getLayoutPresetDiff(root.pendingPresetId)", src)
-        self.assertIn("Apply Preset", src)
-        self.assertIn("What will change", src)
+        self.assertIn('I18n.tr("settings.layout.applyPreset")', src)
+        self.assertIn('I18n.tr("settings.layout.whatChanges"', src)
         self.assertIn("enabled: presetPreview.pendingChanges.length > 0", src)
 
     def test_control_center_has_settings_entry(self):
@@ -331,12 +331,17 @@ class TestStaticContracts(unittest.TestCase):
     def test_surfaces_bind_config_directly(self):
         """Live UI update: Bar/Dock must keep binding ConfigService properties directly."""
         bar = read("modules/bar/Bar.qml")
+        cfg = read("services/config/ConfigService.qml")
         dock = read("modules/dock/Dock.qml")
         for fragment in ("visible: ConfigService.barEnabled",
-                         "model: ConfigService.barLeft",
-                         "model: ConfigService.barCenter",
-                         "model: ConfigService.barRight"):
+                         "model: ConfigService.visibleBarLeft",
+                         "model: ConfigService.visibleBarCenter",
+                         "model: ConfigService.visibleBarRight"):
             self.assertIn(fragment, bar)
+        for fragment in ("BarModules.filterVisibleSlot(root.barLeft, root.barModuleVisibility)",
+                         "BarModules.filterVisibleSlot(root.barCenter, root.barModuleVisibility)",
+                         "BarModules.filterVisibleSlot(root.barRight, root.barModuleVisibility)"):
+            self.assertIn(fragment, cfg)
         for fragment in ("visible: ConfigService.dockEnabled",
                          # DOCK-012: dock geometry flows through the reactive
                          # per-monitor profile (which itself binds the global

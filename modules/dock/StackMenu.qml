@@ -13,7 +13,7 @@ AnchoredPopup {
     id: root
 
     property var stack: null
-    accessibleName: (stack ? stack.title : "Stack") + " context menu"
+    accessibleName: I18n.tr("dock.contextMenuSuffix", { name: stack ? stack.title : "Stack" })
 
     readonly property bool isFolderStack: stack !== null && stack.type === "folder"
 
@@ -108,7 +108,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Open in File Manager"
+                    text: I18n.tr("dock.openInFileManager")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -147,7 +147,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Remove Stack"
+                    text: I18n.tr("dock.removeStack")
                     color: Theme.error
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall

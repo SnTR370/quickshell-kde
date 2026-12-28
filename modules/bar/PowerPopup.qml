@@ -27,7 +27,7 @@ AnchoredPopup {
         spacing: 5
 
         Text {
-            text: "Session"
+            text: I18n.tr("session.title")
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeCaption
@@ -62,7 +62,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Lock Screen"
+                    text: I18n.tr("session.lock")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -98,7 +98,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Log Out..."
+                    text: I18n.tr("session.logoutEllipsis")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -134,7 +134,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Restart..."
+                    text: I18n.tr("session.rebootEllipsis")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -170,7 +170,7 @@ AnchoredPopup {
                 }
 
                 Text {
-                    text: "Shut Down..."
+                    text: I18n.tr("session.shutdownEllipsis")
                     color: Theme.error
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall

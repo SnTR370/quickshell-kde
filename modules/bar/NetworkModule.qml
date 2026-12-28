@@ -33,9 +33,9 @@ Surface {
     }
 
     readonly property string tooltipText: {
-        if (!NetworkService.connected) return "Network: Disconnected";
-        if (NetworkService.connectionType === "ethernet") return "Wired Connection (" + (NetworkService.activeDeviceName || "Ethernet") + ")";
-        let text = "Wi-Fi: " + (NetworkService.ssid || "Connected");
+        if (!NetworkService.connected) return I18n.tr("bar.networkDisconnectedTooltip");
+        if (NetworkService.connectionType === "ethernet") return I18n.tr("bar.networkWiredTooltip", { device: NetworkService.activeDeviceName || "Ethernet" });
+        let text = I18n.tr("bar.networkWifiTooltip", { ssid: NetworkService.ssid || I18n.tr("bar.networkConnected") });
         if (NetworkService.signalStrength >= 0) {
             text += " (" + NetworkService.signalStrength + "%)";
         }
@@ -54,7 +54,7 @@ Surface {
         }
 
         Text {
-            text: NetworkService.connected ? (NetworkService.connectionType === "ethernet" ? "Wired" : (NetworkService.ssid || "Connected")) : "Offline"
+            text: NetworkService.connected ? (NetworkService.connectionType === "ethernet" ? I18n.tr("bar.networkWired") : (NetworkService.ssid || I18n.tr("bar.networkConnected"))) : I18n.tr("bar.networkOffline")
             color: NetworkService.connected ? Theme.foreground : Theme.alpha(Theme.foreground, 0.72)
             font.family: Theme.fontFamily
             font.pixelSize: BarStyle.fontSize

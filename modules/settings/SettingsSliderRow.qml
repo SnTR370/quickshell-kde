@@ -18,7 +18,7 @@ ColumnLayout {
     property real sliderWidth: 196
     property bool showDivider: false
     property bool showResetAction: false
-    property string resetActionText: "Default"
+    property string resetActionText: I18n.tr("common.default")
 
     readonly property bool outOfRange: SettingsNav.isOutOfSliderRange(root.value, root.minimumValue, root.maximumValue)
 
@@ -61,7 +61,7 @@ ColumnLayout {
 
                 Badge {
                     visible: root.outOfRange
-                    text: "Custom"
+                    text: I18n.tr("common.custom")
                     badgeColor: Theme.warning
                 }
             }
@@ -69,7 +69,7 @@ ColumnLayout {
             Text {
                 visible: root.description.length > 0 || root.outOfRange
                 text: root.outOfRange
-                    ? ((root.description.length > 0 ? (root.description + " ") : "") + "Saved value is outside the slider range; preserved until adjusted.")
+                    ? ((root.description.length > 0 ? (root.description + " ") : "") + I18n.tr("settings.slider.outOfRange"))
                     : root.description
                 color: root.outOfRange ? Theme.warning : root.descriptionColor
                 font.family: Theme.fontFamily
@@ -81,6 +81,7 @@ ColumnLayout {
 
         Slider {
             preserveValueBinding: true
+            accessibleName: root.title
             implicitWidth: root.sliderWidth
             minimumValue: root.minimumValue
             maximumValue: root.maximumValue

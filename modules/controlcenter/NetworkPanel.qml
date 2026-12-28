@@ -87,7 +87,7 @@ ColumnLayout {
                 }
 
                 Text {
-                    text: "NetworkManager backend unavailable"
+                    text: I18n.tr("network.nmUnavailable")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -97,7 +97,7 @@ ColumnLayout {
             }
 
             Text {
-                text: "In-shell network controls require NetworkManager. Use KDE Network Settings to inspect system interfaces."
+                text: I18n.tr("network.nmUnavailableHint")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -140,7 +140,7 @@ ColumnLayout {
                     spacing: 2
 
                     Text {
-                        text: (wiredCard.modelData && wiredCard.modelData.name) ? ("Wired • " + wiredCard.modelData.name) : "Wired Ethernet"
+                        text: (wiredCard.modelData && wiredCard.modelData.name) ? I18n.tr("network.wiredDevice", { device: wiredCard.modelData.name }) : I18n.tr("network.wiredEthernet")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -151,8 +151,8 @@ ColumnLayout {
 
                     Text {
                         text: wiredCard.isConn
-                            ? ("Connected" + (wiredCard.speedText ? (" • " + wiredCard.speedText) : "") + (NetworkService.connectivityText && NetworkService.connectivityText !== "Online" ? (" • " + NetworkService.connectivityText) : ""))
-                            : (wiredCard.modelData && wiredCard.modelData.hasLink ? "Cable connected • Disconnected" : "Unplugged")
+                            ? (I18n.tr("network.connected") + (wiredCard.speedText ? (" • " + wiredCard.speedText) : "") + (NetworkService.connectivityText && NetworkService.connectivityText !== "Online" ? (" • " + NetworkService.connectivityText) : ""))
+                            : (wiredCard.modelData && wiredCard.modelData.hasLink ? I18n.tr("network.cableDisconnected") : I18n.tr("network.unplugged"))
                         color: wiredCard.isConn ? Theme.alpha(Theme.foreground, 0.82) : Theme.foregroundMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeCaption
@@ -163,7 +163,7 @@ ColumnLayout {
 
                 IconButton {
                     visible: wiredCard.isConn
-                    text: "Disconnect"
+                    text: I18n.tr("network.disconnect")
                     size: 26
                     radius: Theme.radiusSmall
                     backgroundColor: Theme.subtleFill
@@ -173,7 +173,7 @@ ColumnLayout {
 
                 IconButton {
                     visible: !wiredCard.isConn && Boolean(wiredCard.modelData && wiredCard.modelData.hasLink && wiredCard.modelData.network)
-                    text: "Connect"
+                    text: I18n.tr("network.connect")
                     size: 26
                     radius: Theme.radiusSmall
                     backgroundColor: Theme.primary
@@ -211,7 +211,7 @@ ColumnLayout {
                 spacing: 1
 
                 Text {
-                    text: "Wi-Fi"
+                    text: I18n.tr("network.wifi")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -220,12 +220,12 @@ ColumnLayout {
 
                 Text {
                     text: !NetworkService.wifiHardwareEnabled
-                        ? "Disabled by hardware switch"
+                        ? I18n.tr("network.wifiHardwareOff")
                         : (!NetworkService.wifiEnabled
-                            ? "Off"
+                            ? I18n.tr("common.off")
                             : (NetworkService.activeWifi
                                 ? (NetworkService.ssid + (NetworkService.signalStrength >= 0 ? (" • " + NetworkService.signalStrength + "%") : ""))
-                                : (NetworkService.scanning ? "Scanning for networks…" : "Not connected")))
+                                : (NetworkService.scanning ? I18n.tr("network.scanning") : I18n.tr("network.wifiNotConnected"))))
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeCaption
@@ -242,12 +242,12 @@ ColumnLayout {
                 icon: "view-refresh"
                 iconSize: 13
                 iconColor: Theme.foreground
-                tooltip: "Rescan Wi-Fi Networks"
+                tooltip: I18n.tr("network.rescanTooltip")
                 onClicked: NetworkService.triggerRescan()
             }
 
             IconButton {
-                text: (NetworkService.wifiEnabled && NetworkService.wifiHardwareEnabled) ? "On" : "Off"
+                text: (NetworkService.wifiEnabled && NetworkService.wifiHardwareEnabled) ? I18n.tr("common.on") : I18n.tr("common.off")
                 enabled: NetworkService.wifiHardwareEnabled
                 size: 26
                 radius: Theme.radiusSmall
@@ -311,7 +311,7 @@ ColumnLayout {
             spacing: 8
 
             Text {
-                text: "Password for " + root.authTargetSsid
+                text: I18n.tr("network.passwordFor", { ssid: root.authTargetSsid })
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -343,7 +343,7 @@ ColumnLayout {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Enter Wi-Fi passphrase…"
+                        text: I18n.tr("network.passphrasePlaceholder")
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
@@ -377,7 +377,7 @@ ColumnLayout {
                 Item { Layout.fillWidth: true }
 
                 IconButton {
-                    text: "Cancel"
+                    text: I18n.tr("common.cancel")
                     size: 26
                     radius: Theme.radiusSmall
                     backgroundColor: Theme.subtleFill
@@ -386,7 +386,7 @@ ColumnLayout {
                 }
 
                 IconButton {
-                    text: "Connect"
+                    text: I18n.tr("network.connect")
                     size: 26
                     radius: Theme.radiusSmall
                     enabled: pskInput.text.length > 0
@@ -426,7 +426,7 @@ ColumnLayout {
 
             Text {
                 visible: NetworkService.wifiNetworks.length === 0
-                text: NetworkService.scanning ? "Searching for nearby Wi-Fi networks…" : "No Wi-Fi networks found."
+                text: NetworkService.scanning ? I18n.tr("network.searchingWifi") : I18n.tr("network.noWifiFound")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
@@ -523,10 +523,10 @@ ColumnLayout {
 
                             Text {
                                 text: netRow.isConnecting
-                                    ? "Connecting…"
+                                    ? I18n.tr("network.connecting")
                                     : (netRow.isConn
-                                        ? ("Connected" + (netRow.pct >= 0 ? (" • " + netRow.pct + "%") : ""))
-                                        : ((netRow.modelData && netRow.modelData.known ? "Saved" : (netRow.secText || "Available"))
+                                        ? (I18n.tr("network.connected") + (netRow.pct >= 0 ? (" • " + netRow.pct + "%") : ""))
+                                        : ((netRow.modelData && netRow.modelData.known ? I18n.tr("network.saved") : (netRow.secText || I18n.tr("common.available")))
                                             + (netRow.pct >= 0 ? (" • " + netRow.pct + "%") : "")))
                                 color: netRow.isConn ? Theme.alpha(Theme.foreground, 0.82) : Theme.foregroundMuted
                                 font.family: Theme.fontFamily
@@ -538,7 +538,7 @@ ColumnLayout {
 
                         IconButton {
                             visible: netRow.isConn
-                            text: "Disconnect"
+                            text: I18n.tr("network.disconnect")
                             size: root.s(24, 20)
                             radius: Theme.radiusSmall
                             backgroundColor: Theme.subtleFill
@@ -554,7 +554,7 @@ ColumnLayout {
                             icon: "edit-delete"
                             iconSize: root.s(12, 10)
                             iconColor: Theme.foregroundMuted
-                            tooltip: "Forget Saved Network"
+                            tooltip: I18n.tr("network.forgetTooltip")
                             onClicked: NetworkService.forgetNetwork(netRow.modelData)
                         }
                     }

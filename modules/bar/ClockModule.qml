@@ -34,8 +34,15 @@ Surface {
 
     function updateTime() {
         const now = new Date();
-        root.currentTime = Qt.formatDateTime(now, "hh:mm:ss");
-        root.currentDate = Qt.formatDateTime(now, "ddd, d MMM");
+        root.currentTime = I18n.formatTime(now, true);
+        root.currentDate = I18n.formatShortDate(now);
+    }
+
+    Connections {
+        target: I18n
+        function onLanguageChanged() {
+            root.updateTime();
+        }
     }
 
     Timer {

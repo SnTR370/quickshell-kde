@@ -8,6 +8,7 @@ AppearancePage 1.0 AppearancePage.qml
 DesktopLayoutPage 1.0 DesktopLayoutPage.qml
 TopBarPage 1.0 TopBarPage.qml
 DockPage 1.0 DockPage.qml
+LauncherPage 1.0 LauncherPage.qml
 ControlCenterPage 1.0 ControlCenterPage.qml
 DisplaysPage 1.0 DisplaysPage.qml
 SystemTrayPage 1.0 SystemTrayPage.qml

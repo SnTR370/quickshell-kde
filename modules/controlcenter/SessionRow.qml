@@ -35,7 +35,7 @@ RowLayout {
         icon: "preferences-system"
         iconSize: root.s(16, 13)
         iconColor: Theme.foreground
-        tooltip: "KDE System Settings"
+        tooltip: I18n.tr("session.kdeSettings")
         onClicked: root.dispatchSessionAction("settings")
     }
 
@@ -51,7 +51,7 @@ RowLayout {
         icon: "system-lock-screen"
         iconSize: root.s(16, 13)
         iconColor: Theme.foreground
-        tooltip: "Lock Screen"
+        tooltip: I18n.tr("session.lock")
         onClicked: root.dispatchSessionAction("lock")
     }
 
@@ -63,7 +63,7 @@ RowLayout {
         icon: "system-log-out"
         iconSize: root.s(16, 13)
         iconColor: Theme.foreground
-        tooltip: "Log Out"
+        tooltip: I18n.tr("session.logout")
         onClicked: root.dispatchSessionAction("logout")
     }
 
@@ -76,7 +76,7 @@ RowLayout {
         icon: "system-reboot"
         iconSize: root.s(16, 13)
         iconColor: Theme.warning
-        tooltip: "Restart"
+        tooltip: I18n.tr("session.reboot")
         onClicked: root.dispatchSessionAction("reboot")
     }
 
@@ -89,7 +89,7 @@ RowLayout {
         icon: "system-shutdown"
         iconSize: root.s(16, 13)
         iconColor: Theme.error
-        tooltip: "Shut Down"
+        tooltip: I18n.tr("session.shutdown")
         onClicked: root.dispatchSessionAction("shutdown")
     }
 }

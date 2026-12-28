@@ -369,8 +369,10 @@ console.log(JSON.stringify({
         self.assertFalse(presets["minimal"])
 
         bar_page = read("modules/settings/TopBarPage.qml")
-        self.assertIn("Work Area Policy", bar_page)
-        self.assertIn("can cover underlying window titlebars", bar_page)
+        en_catalog = read("services/i18n/translations/en.js")
+        self.assertIn('I18n.tr("settings.bar.workAreaPolicy")', bar_page)
+        self.assertIn('I18n.tr("settings.bar.overlayDesc")', bar_page)
+        self.assertIn("can cover underlying window titlebars", en_catalog)
 
     def test_02_sticky_live_preview_lifecycle_and_policy(self):
         out = run_node_module(

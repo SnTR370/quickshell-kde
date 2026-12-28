@@ -20,8 +20,8 @@ ColumnLayout {
 
     // 1. Themes
     SettingsSection {
-        title: "Theme"
-        description: "Select a visual identity for the shell. The active highlight reflects the actually applied theme."
+        title: I18n.tr("settings.appearance.themeTitle")
+        description: I18n.tr("settings.appearance.themeDesc")
         sectionKey: "themes"
         activeHighlightKey: root.highlightKey
 
@@ -48,7 +48,7 @@ ColumnLayout {
                 }
 
                 Text {
-                    text: "Theme could not be applied: " + ThemeService.lastThemeError
+                    text: I18n.tr("settings.appearance.themeError", { error: ThemeService.lastThemeError })
                     color: Theme.error
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeCaption
@@ -91,7 +91,7 @@ ColumnLayout {
 
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Theme " + themeCard.modelData.name
+                    Accessible.name: themeCard.modelData.name
                     Accessible.checked: themeCard.isApplied
                     Accessible.focusable: true
                     Accessible.focused: themeCard.activeFocus
@@ -119,7 +119,6 @@ ColumnLayout {
                             border.color: Theme.alpha(themeCard.swatchAccent, 0.35)
                             clip: true
 
-                            // Subtle accent wash
                             Rectangle {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
@@ -132,7 +131,6 @@ ColumnLayout {
                                 }
                             }
 
-                            // Mini bar strip
                             Rectangle {
                                 anchors.top: parent.top
                                 anchors.left: parent.left
@@ -153,7 +151,6 @@ ColumnLayout {
                                 }
                             }
 
-                            // Mini floating dock pill
                             Rectangle {
                                 anchors.bottom: parent.bottom
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -205,7 +202,7 @@ ColumnLayout {
 
                             Text {
                                 visible: themeCard.isLoadingThis
-                                text: "Applying…"
+                                text: I18n.tr("settings.appearance.applying")
                                 color: Theme.primary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Math.max(9, Theme.fontSizeCaption - 1)
@@ -232,47 +229,156 @@ ColumnLayout {
         }
     }
 
-    // 2. Visual Effects & Motion
+    // 2. Unified Surface Opacity & Global Overrides (Phase 4)
     SettingsSection {
-        title: "Visual Effects & Motion"
+        title: I18n.tr("settings.appearance.globalOpacitySection")
+        description: I18n.tr("settings.appearance.globalOpacitySectionDesc")
+        sectionKey: "global-opacity"
+        activeHighlightKey: root.highlightKey
+        actionText: I18n.tr("settings.appearance.applyAll")
+        actionIcon: "dialog-ok-apply"
+        actionTooltip: I18n.tr("settings.appearance.applyAllTooltip")
+        onActionClicked: ConfigService.applyGlobalOpacityToAll()
+
+        SettingsSliderRow {
+            title: I18n.tr("settings.appearance.globalOpacity")
+            description: I18n.tr("settings.appearance.globalOpacityDesc")
+            minimumValue: 0.20
+            maximumValue: 1.00
+            stepSize: 0.02
+            value: ConfigService.globalOpacity
+            valueText: Math.round(ConfigService.globalOpacity * 100) + "%"
+            onValueModified: val => ConfigService.setGlobalOpacity(parseFloat(val.toFixed(2)))
+        }
+
+        Text {
+            text: ConfigService.surfaceOpacityOverrideCount > 0
+                ? I18n.tr("settings.appearance.overridesActive", { count: ConfigService.surfaceOpacityOverrideCount })
+                : I18n.tr("settings.appearance.overridesNone")
+            color: ConfigService.surfaceOpacityOverrideCount > 0 ? Theme.primary : Theme.foregroundMuted
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeCaption
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        SettingsSliderRow {
+            showDivider: true
+            title: I18n.tr("settings.appearance.popupOpacity")
+            description: ConfigService.hasSurfaceOpacityOverride("popup")
+                ? (I18n.tr("common.customOverride") + " · " + I18n.tr("settings.appearance.popupOpacityDesc"))
+                : (I18n.tr("common.followingGlobal") + " · " + I18n.tr("settings.appearance.popupOpacityDesc"))
+            minimumValue: 0.20
+            maximumValue: 1.00
+            stepSize: 0.02
+            value: ConfigService.popupOpacity
+            valueText: Math.round(ConfigService.popupOpacity * 100) + "%"
+            showResetAction: ConfigService.hasSurfaceOpacityOverride("popup")
+            resetActionText: I18n.tr("common.followGlobal")
+            onValueModified: val => ConfigService.setPopupOpacity(parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceOpacityOverride("popup")
+        }
+
+        SettingsSliderRow {
+            showDivider: true
+            title: I18n.tr("settings.appearance.settingsOpacity")
+            description: ConfigService.hasSurfaceOpacityOverride("settings")
+                ? (I18n.tr("common.customOverride") + " · " + I18n.tr("settings.appearance.settingsOpacityDesc"))
+                : (I18n.tr("common.followingGlobal") + " · " + I18n.tr("settings.appearance.settingsOpacityDesc"))
+            minimumValue: 0.20
+            maximumValue: 1.00
+            stepSize: 0.02
+            value: ConfigService.settingsOpacity
+            valueText: Math.round(ConfigService.settingsOpacity * 100) + "%"
+            showResetAction: ConfigService.hasSurfaceOpacityOverride("settings")
+            resetActionText: I18n.tr("common.followGlobal")
+            onValueModified: val => ConfigService.setSettingsOpacity(parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceOpacityOverride("settings")
+        }
+
+        SettingsSliderRow {
+            showDivider: true
+            title: I18n.tr("settings.appearance.settingsScale")
+            description: I18n.tr("settings.appearance.settingsScaleDesc")
+            minimumValue: 0.85
+            maximumValue: 1.15
+            stepSize: 0.05
+            value: ConfigService.settingsScale
+            valueText: Math.round(ConfigService.settingsScale * 100) + "%"
+            showResetAction: Math.abs(ConfigService.settingsScale - ConfigService.defaultSettingsScale) > 0.001
+            resetActionText: I18n.tr("common.default")
+            onValueModified: val => ConfigService.setSettingsScale(parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.setSettingsScale(ConfigService.defaultSettingsScale)
+        }
+    }
+
+    // 3. Visual Effects & Motion
+    SettingsSection {
+        title: I18n.tr("settings.appearance.effectsTitle")
         sectionKey: "effects"
         activeHighlightKey: root.highlightKey
 
         SettingsRow {
-            title: "KWin Background Blur"
-            description: "Applies compositor frosted-glass blur behind translucent surfaces (Bar, Dock, Control Center, and popups)."
+            title: I18n.tr("settings.appearance.blurTitle")
+            description: I18n.tr("settings.appearance.blurDesc")
 
             SettingsSwitch {
                 checked: ConfigService.blurEnabled
-                accessibleName: "KWin Background Blur"
+                accessibleName: I18n.tr("settings.appearance.blurTitle")
                 onToggled: ConfigService.setBlurEnabled(!ConfigService.blurEnabled)
             }
         }
 
         SettingsRow {
             showDivider: true
-            title: "Reduced Motion"
-            description: "Disables shell pop-in, scale, and bounce animations across the bar, dock, control center, and popups for instant transitions."
+            title: I18n.tr("settings.appearance.reducedMotionTitle")
+            description: I18n.tr("settings.appearance.reducedMotionDesc")
 
             SettingsSwitch {
                 checked: ConfigService.reducedMotion
-                accessibleName: "Reduced Motion"
+                accessibleName: I18n.tr("settings.appearance.reducedMotionTitle")
                 onToggled: ConfigService.setReducedMotion(!ConfigService.reducedMotion)
             }
         }
     }
 
-    // 3. Cross-navigation to canonical per-surface appearance pages (no duplicate controls)
+    // 4. Language & Locale (Phase 5)
     SettingsSection {
-        title: "Surface Sizing & Opacity"
-        description: "Each shell surface keeps its own independent size, glass opacity, and reset controls on its dedicated page."
+        title: I18n.tr("settings.appearance.languageSection")
+        description: I18n.tr("settings.appearance.languageSectionDesc")
+        sectionKey: "language"
+        activeHighlightKey: root.highlightKey
+
+        SettingsRow {
+            title: I18n.tr("settings.appearance.languageRow")
+            description: I18n.tr("settings.appearance.languageActiveDesc", {
+                locale: I18n.qtLocaleName,
+                lang: I18n.language === "tr" ? I18n.tr("common.turkish") : I18n.tr("common.english")
+            })
+
+            SettingsSegmentedControl {
+                currentId: ConfigService.languageOverride
+                options: [
+                    { id: "system", label: I18n.tr("common.systemDefault") },
+                    { id: "en", label: I18n.tr("common.english") },
+                    { id: "tr", label: I18n.tr("common.turkish") }
+                ]
+                onSelected: langId => ConfigService.setLanguageOverride(langId)
+            }
+        }
+    }
+
+    // 5. Cross-navigation to canonical per-surface appearance pages (no duplicate controls)
+    SettingsSection {
+        title: I18n.tr("settings.appearance.surfaceLinksTitle")
+        description: I18n.tr("settings.appearance.surfaceLinksDesc")
 
         Flow {
             Layout.fillWidth: true
             spacing: 8
 
             IconButton {
-                text: "Top Bar Appearance"
+                text: I18n.tr("settings.appearance.linkBar")
                 icon: "view-split-top-bottom"
                 size: 30
                 radius: Theme.radiusSmall
@@ -282,7 +388,7 @@ ColumnLayout {
             }
 
             IconButton {
-                text: "Dock Appearance"
+                text: I18n.tr("settings.appearance.linkDock")
                 icon: "view-grid"
                 size: 30
                 radius: Theme.radiusSmall
@@ -292,7 +398,17 @@ ColumnLayout {
             }
 
             IconButton {
-                text: "Control Center Appearance"
+                text: I18n.tr("settings.appearance.linkLauncher")
+                icon: "start-here-kde"
+                size: 30
+                radius: Theme.radiusSmall
+                backgroundColor: Theme.subtleFill
+                iconColor: Theme.foreground
+                onClicked: root.navigateRequested("launcher", "", "launcher-appearance")
+            }
+
+            IconButton {
+                text: I18n.tr("settings.appearance.linkControlCenter")
                 icon: "configure"
                 size: 30
                 radius: Theme.radiusSmall

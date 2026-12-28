@@ -75,6 +75,7 @@ console.log(JSON.stringify({
                         {"id": "layout", "title": "Desktop Layout"},
                         {"id": "bar", "title": "Top Bar"},
                         {"id": "dock", "title": "Dock"},
+                        {"id": "launcher", "title": "Launcher"},
                         {"id": "controlcenter", "title": "Control Center"},
                     ],
                 },
@@ -211,10 +212,18 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         }
         canonical_owners = {
             "ThemeService.saveThemeSelection(": "AppearancePage.qml",
+            "ConfigService.setGlobalOpacity(": "AppearancePage.qml",
+            "ConfigService.applyGlobalOpacityToAll(": "AppearancePage.qml",
+            "ConfigService.setPopupOpacity(": "AppearancePage.qml",
+            "ConfigService.setSettingsOpacity(": "AppearancePage.qml",
+            "ConfigService.setSettingsScale(": "AppearancePage.qml",
+            "ConfigService.setLanguageOverride(": "AppearancePage.qml",
             "ConfigService.setBlurEnabled(": "AppearancePage.qml",
             "ConfigService.setReducedMotion(": "AppearancePage.qml",
             "ConfigService.applyLayoutPreset(": "DesktopLayoutPage.qml",
             "ConfigService.setBarEnabled(": "TopBarPage.qml",
+            "ConfigService.setBarModuleVisible(": "TopBarPage.qml",
+            "ConfigService.resetBarModuleVisibility(": "TopBarPage.qml",
             "ConfigService.setBarHeight(": "TopBarPage.qml",
             "ConfigService.setBarOpacity(": "TopBarPage.qml",
             "ConfigService.setBarFloating(": "TopBarPage.qml",
@@ -222,6 +231,11 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             "ConfigService.setBarEdge(": "TopBarPage.qml",
             "ConfigService.setBarReserveSpace(": "TopBarPage.qml",
             "ConfigService.resetBarAppearance(": "TopBarPage.qml",
+            "ConfigService.setLauncherPlacement(": "LauncherPage.qml",
+            "ConfigService.setLauncherScale(": "LauncherPage.qml",
+            "ConfigService.setLauncherOpacity(": "LauncherPage.qml",
+            "ConfigService.resetLauncherAppearance(": "LauncherPage.qml",
+            "ConfigService.setLauncherSuperShortcut(": "LauncherPage.qml",
             "ConfigService.setDockEnabled(": "DockPage.qml",
             "ConfigService.setDockIconSize(": "DockPage.qml",
             "ConfigService.setDockOpacity(": "DockPage.qml",
@@ -257,6 +271,8 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             "ConfigService.clearDockMonitorProfileKey(": "DisplaysPage.qml",
             "ConfigService.clearDockMonitorProfile(": "DisplaysPage.qml",
             "ConfigService.setTrayItemPolicy(": "SystemTrayPage.qml",
+            "ConfigService.setClipboardHistoryEnabled(": "SystemPage.qml",
+            "ConfigService.setMediaAllowRemotePlayers(": "SystemPage.qml",
             "ConfigService.setNotificationsEnabled(": "SystemPage.qml",
             "ConfigService.setOsdEnabled(": "SystemPage.qml",
         }
@@ -283,9 +299,11 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
 
     def test_03_slider_row_preserves_bindings_and_out_of_range_values(self):
         slider_row = read("modules/settings/SettingsSliderRow.qml")
+        en_catalog = read("services/i18n/translations/en.js")
         self.assertIn("preserveValueBinding: true", slider_row)
         self.assertIn("SettingsNav.isOutOfSliderRange(", slider_row)
-        self.assertIn("Saved value is outside the slider range", slider_row)
+        self.assertIn('I18n.tr("settings.slider.outOfRange")', slider_row)
+        self.assertIn("Saved value is outside the slider range", en_catalog)
 
     def test_04_monitor_selection_helpers_behavioral(self):
         out = run_node_nav(

@@ -170,7 +170,7 @@ class TestPopupDismissalContracts(unittest.TestCase):
         # Tray overflow now exposes popupOpen for Bar exclusivity tracking
         self.assertIn("property alias popupOpen: root.overflowOpen", read("modules/bar/TrayModule.qml"))
         # PowerButton hides its tooltip while popupOpen is true
-        self.assertIn('tooltip: root.popupOpen ? "" : "Power / Session"', read("modules/bar/PowerButton.qml"))
+        self.assertIn('tooltip: root.popupOpen ? "" : I18n.tr("bar.powerTooltip")', read("modules/bar/PowerButton.qml"))
         # DockItem closes stackOpen as well when another dock item takes popup ownership
         dock_item = read("modules/dock/DockItem.qml")
         idx = dock_item.index("function onActivePopupItemChanged()")

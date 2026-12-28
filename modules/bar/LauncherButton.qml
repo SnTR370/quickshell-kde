@@ -23,7 +23,7 @@ Item {
         active: ConfigService.launcherVisible
         activeColor: Theme.alpha(Theme.primary, 0.2)
         hoverColor: Theme.alpha(Theme.primary, 0.12)
-        tooltip: "Application Launcher"
+        tooltip: I18n.tr("bar.launcherTooltip")
         onClicked: ConfigService.toggleLauncher(root.barWindowRef ? root.barWindowRef.screen : null)
     }
 }

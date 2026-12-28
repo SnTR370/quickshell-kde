@@ -25,7 +25,7 @@ Item {
         active: root.popupOpen
         activeColor: Theme.error
         hoverColor: Theme.alpha(Theme.error, 0.15)
-        tooltip: root.popupOpen ? "" : "Power / Session"
+        tooltip: root.popupOpen ? "" : I18n.tr("bar.powerTooltip")
         onClicked: PopupService.toggle(powerIcon, root.popupOpen, v => { root.popupOpen = v; }, "power")
     }
 

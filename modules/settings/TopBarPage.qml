@@ -11,6 +11,13 @@ ColumnLayout {
     signal navigateRequested(string pageId, string subpageId, string sectionKey)
 
     readonly property bool isVerticalEdge: ConfigService.barEdge === "left" || ConfigService.barEdge === "right"
+    readonly property bool hasCustomBarOpacity: ConfigService.hasSurfaceOpacityOverride("bar")
+
+    function slotLabel(slotName) {
+        if (slotName === "left") return I18n.tr("settings.bar.slotLeft");
+        if (slotName === "center") return I18n.tr("settings.bar.slotCenter");
+        return I18n.tr("settings.bar.slotRight");
+    }
 
     Layout.fillWidth: true
     spacing: 18
@@ -48,8 +55,8 @@ ColumnLayout {
             Text {
                 anchors.centerIn: parent
                 text: !ConfigService.barEnabled
-                    ? "Bar Hidden"
-                    : (ConfigService.barReserveSpace ? "Work Area Preserved" : "Overlay (Window Extends Behind Bar)")
+                    ? I18n.tr("settings.bar.hidden")
+                    : (ConfigService.barReserveSpace ? I18n.tr("settings.bar.workAreaPreserved") : I18n.tr("settings.bar.overlayMode"))
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -102,35 +109,152 @@ ColumnLayout {
 
     // 1. General
     SettingsSection {
-        title: "General"
+        title: I18n.tr("settings.bar.general")
         sectionKey: "general"
         activeHighlightKey: root.highlightKey
 
         SettingsRow {
-            title: "Enable Top Bar"
-            description: "Show the QS-KDE status and quick-settings panel bar."
+            title: I18n.tr("settings.bar.enableTitle")
+            description: I18n.tr("settings.bar.enableDesc")
 
             SettingsSwitch {
                 checked: ConfigService.barEnabled
-                accessibleName: "Enable Top Bar"
+                accessibleName: I18n.tr("settings.bar.enableTitle")
                 onToggled: ConfigService.setBarEnabled(!ConfigService.barEnabled)
             }
         }
     }
 
-    // 2. Appearance (single canonical home for Bar size & opacity)
+    // 2. Top Bar Modules (Phase 2 — independent persistent visibility controls)
     SettingsSection {
-        title: "Appearance"
-        description: "Opacity adjusts background glass material only — text, icons, and indicators stay crisp."
+        title: I18n.tr("settings.bar.modulesTitle")
+        description: I18n.tr("settings.bar.modulesDesc")
+        sectionKey: "modules"
+        activeHighlightKey: root.highlightKey
+        actionText: ConfigService.hiddenBarModuleCount > 0 ? I18n.tr("common.showAll") : ""
+        actionIcon: "view-visible"
+        actionTooltip: I18n.tr("settings.bar.showAllModulesTooltip")
+        onActionClicked: ConfigService.resetBarModuleVisibility()
+
+        Repeater {
+            model: ModuleRegistry.registeredModules
+
+            ColumnLayout {
+                id: modRow
+                required property var modelData
+                required property int index
+                readonly property string moduleId: modelData.id
+                readonly property bool isVisibleModule: {
+                    void(ConfigService.barModuleVisibility);
+                    return ConfigService.isBarModuleVisible(modRow.moduleId);
+                }
+                readonly property string moduleSlot: {
+                    void(ConfigService.barLeft);
+                    void(ConfigService.barCenter);
+                    void(ConfigService.barRight);
+                    return ConfigService.getBarModuleSlot(modRow.moduleId);
+                }
+                readonly property string localizedTitle: {
+                    void(I18n.language);
+                    return ModuleRegistry.localizedName(modRow.moduleId);
+                }
+                readonly property string localizedDesc: {
+                    void(I18n.language);
+                    return ModuleRegistry.localizedDescription(modRow.moduleId);
+                }
+
+                Layout.fillWidth: true
+                spacing: 8
+
+                Rectangle {
+                    visible: modRow.index > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.divider
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        radius: Theme.radiusSmall
+                        color: modRow.isVisibleModule
+                            ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.12)
+                            : Theme.subtleFill
+                        border.width: 1
+                        border.color: modRow.isVisibleModule ? Theme.alpha(Theme.primary, 0.35) : Theme.divider
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            icon: modRow.modelData.icon || "application-x-executable"
+                            size: 14
+                            color: modRow.isVisibleModule ? Theme.primary : Theme.foregroundMuted
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: modRow.localizedTitle
+                                color: modRow.isVisibleModule ? Theme.foreground : Theme.foregroundMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeSmall + 1
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                            }
+
+                            Badge {
+                                text: root.slotLabel(modRow.moduleSlot)
+                                badgeColor: modRow.isVisibleModule ? Theme.primary : Theme.foregroundMuted
+                            }
+                        }
+
+                        Text {
+                            text: modRow.localizedDesc
+                            color: Theme.foregroundMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeCaption
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+                    }
+
+                    SettingsSwitch {
+                        checked: modRow.isVisibleModule
+                        accessibleName: modRow.localizedTitle
+                        onToggled: ConfigService.setBarModuleVisible(modRow.moduleId, !modRow.isVisibleModule)
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Appearance (single canonical home for Bar size & opacity)
+    SettingsSection {
+        title: I18n.tr("settings.bar.appearanceTitle")
+        description: I18n.tr("settings.bar.appearanceDesc")
         sectionKey: "appearance"
         activeHighlightKey: root.highlightKey
-        actionText: "Reset Bar Appearance"
+        actionText: I18n.tr("settings.bar.resetAppearance")
         actionIcon: "edit-undo"
-        actionTooltip: "Reset Top Bar height, opacity, and edge offset to defaults"
+        actionTooltip: I18n.tr("settings.bar.resetAppearanceTooltip")
         onActionClicked: ConfigService.resetBarAppearance()
 
         SettingsSliderRow {
-            title: "Bar Height"
+            title: I18n.tr("settings.bar.height")
             minimumValue: 24
             maximumValue: 64
             stepSize: 2
@@ -141,27 +265,33 @@ ColumnLayout {
 
         SettingsSliderRow {
             showDivider: true
-            title: "Bar Opacity"
+            title: I18n.tr("settings.bar.opacity")
+            description: root.hasCustomBarOpacity
+                ? I18n.tr("common.customOverride")
+                : I18n.tr("common.followingGlobal")
             minimumValue: 0.20
             maximumValue: 1.00
             stepSize: 0.02
             value: ConfigService.barOpacity
             valueText: Math.round(ConfigService.barOpacity * 100) + "%"
+            showResetAction: root.hasCustomBarOpacity
+            resetActionText: I18n.tr("common.followGlobal")
             onValueModified: val => ConfigService.setBarOpacity(parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceOpacityOverride("bar")
         }
 
         SettingsRow {
             showDivider: true
-            title: "Surface Mode"
+            title: I18n.tr("settings.bar.surfaceMode")
             description: ConfigService.barFloating
-                ? "Floating island separated from the screen edge with rounded glass corners."
-                : "Edge-attached full-span panel flush against the monitor boundary."
+                ? I18n.tr("settings.bar.surfaceFloatingDesc")
+                : I18n.tr("settings.bar.surfaceAttachedDesc")
 
             SettingsSegmentedControl {
                 currentId: ConfigService.barFloating ? "floating" : "attached"
                 options: [
-                    { id: "floating", label: "Floating" },
-                    { id: "attached", label: "Attached" }
+                    { id: "floating", label: I18n.tr("common.floating") },
+                    { id: "attached", label: I18n.tr("common.attached") }
                 ]
                 onSelected: optId => ConfigService.setBarFloating(optId === "floating")
             }
@@ -170,7 +300,7 @@ ColumnLayout {
         SettingsSliderRow {
             visible: ConfigService.barFloating
             showDivider: true
-            title: "Floating Edge Offset"
+            title: I18n.tr("settings.bar.edgeOffset")
             minimumValue: 0
             maximumValue: 32
             stepSize: 1
@@ -180,23 +310,23 @@ ColumnLayout {
         }
     }
 
-    // 3. Placement & Work Area Policy
+    // 4. Placement & Work Area Policy
     SettingsSection {
-        title: "Placement"
+        title: I18n.tr("settings.bar.placementTitle")
         sectionKey: "placement"
         activeHighlightKey: root.highlightKey
 
         SettingsRow {
-            title: "Screen Edge"
-            description: "Anchor the panel bar to any horizontal or vertical display boundary."
+            title: I18n.tr("settings.bar.screenEdge")
+            description: I18n.tr("settings.bar.screenEdgeDesc")
 
             SettingsSegmentedControl {
                 currentId: ConfigService.barEdge
                 options: [
-                    { id: "top", label: "Top" },
-                    { id: "bottom", label: "Bottom" },
-                    { id: "left", label: "Left" },
-                    { id: "right", label: "Right" }
+                    { id: "top", label: I18n.tr("common.top") },
+                    { id: "bottom", label: I18n.tr("common.bottom") },
+                    { id: "left", label: I18n.tr("common.left") },
+                    { id: "right", label: I18n.tr("common.right") }
                 ]
                 onSelected: edgeId => ConfigService.setBarEdge(edgeId)
             }
@@ -204,17 +334,17 @@ ColumnLayout {
 
         SettingsRow {
             showDivider: true
-            title: "Work Area Policy"
+            title: I18n.tr("settings.bar.workAreaPolicy")
             description: ConfigService.barReserveSpace
-                ? "Reserves exact bar space (including any floating gap) so maximized windows and desktop icons stay clear of the bar. Existing Plasma panels are left untouched."
-                : "Overlay mode reserves zero work area and anchors to the physical screen edge — the bar can cover underlying window titlebars and desktop icons."
+                ? I18n.tr("settings.bar.reserveSpaceDesc")
+                : I18n.tr("settings.bar.overlayDesc")
             descriptionColor: ConfigService.barReserveSpace ? Theme.foregroundMuted : Theme.warning
 
             SettingsSegmentedControl {
                 currentId: ConfigService.barReserveSpace ? "reserve" : "overlay"
                 options: [
-                    { id: "reserve", label: "Reserve Space" },
-                    { id: "overlay", label: "Overlay" }
+                    { id: "reserve", label: I18n.tr("settings.bar.reserveSpace") },
+                    { id: "overlay", label: I18n.tr("settings.bar.overlay") }
                 ]
                 onSelected: modeId => ConfigService.setBarReserveSpace(modeId === "reserve")
             }
@@ -222,15 +352,15 @@ ColumnLayout {
 
         SettingsRow {
             showDivider: true
-            title: "Output Displays"
+            title: I18n.tr("settings.bar.outputDisplays")
             description: ConfigService.barMonitors === "none"
-                ? "Hidden on all displays (no outputs selected)."
+                ? I18n.tr("settings.bar.outputsNone")
                 : (ConfigService.barMonitors === "all"
-                    ? "Currently shown on all connected displays."
-                    : "Restricted to selected outputs.")
+                    ? I18n.tr("settings.bar.outputsAll")
+                    : I18n.tr("settings.bar.outputsSelected"))
 
             IconButton {
-                text: "Manage in Displays"
+                text: I18n.tr("settings.bar.manageDisplays")
                 icon: "video-display"
                 size: 28
                 radius: Theme.radiusSmall

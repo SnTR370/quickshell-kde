@@ -61,7 +61,7 @@ ColumnLayout {
                     spacing: 2
 
                     Text {
-                        text: PowerService.isPresent ? (root.pct + "% • " + PowerService.stateText) : "AC Power Connected"
+                        text: PowerService.isPresent ? (root.pct + "% • " + I18n.powerStateLabel(PowerService.stateText)) : I18n.tr("power.acConnected")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: root.s(Theme.fontSizeSmall + 1, 10)
@@ -74,8 +74,8 @@ ColumnLayout {
                         text: PowerService.isPresent
                             ? (PowerService.remainingTimeText.length > 0
                                 ? PowerService.remainingTimeText
-                                : (PowerService.isPluggedIn ? "Connected to AC adapter" : "Running on battery"))
-                            : "No internal battery detected on this system"
+                                : (PowerService.isPluggedIn ? I18n.tr("power.acAdapter") : I18n.tr("power.onBattery")))
+                            : I18n.tr("power.noBattery")
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: root.s(Theme.fontSizeCaption, 9)
@@ -133,7 +133,7 @@ ColumnLayout {
 
                 Text {
                     visible: PowerService.healthSupported && PowerService.healthPercentage > 0
-                    text: "Health " + Math.round(PowerService.healthPercentage) + "%"
+                    text: I18n.tr("power.health", { percent: Math.round(PowerService.healthPercentage) })
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamilyMono
                     font.pixelSize: Math.max(10, Theme.fontSizeCaption - 1)
@@ -168,7 +168,7 @@ ColumnLayout {
                 }
 
                 Text {
-                    text: "Power Profile"
+                    text: I18n.tr("power.profileTitle")
                     color: Theme.foreground
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSmall
@@ -238,7 +238,7 @@ ColumnLayout {
 
             Text {
                 visible: !PowerService.powerProfilesAvailable
-                text: "Power profiles unavailable on this system (no active power-profiles-daemon or tuned-ppd service)."
+                text: I18n.tr("power.profilesUnavailable")
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption

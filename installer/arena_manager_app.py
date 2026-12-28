@@ -33,7 +33,7 @@ import arena_installer as arena
 import arena_manager_core as core
 import arena_releases as releases
 
-ARENA_MANAGER_VERSION = "0.1.1"
+ARENA_MANAGER_VERSION = "0.1.2"
 
 
 def resolve_rendering_backend(env: "dict | None" = None) -> "tuple[str, bool]":
@@ -327,7 +327,13 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                         payload["text"],
                         bool(payload.get("destructive", False)),
                     )
-                    self._set_banner("info", f"{payload['title']} ready — review before confirming.")
+                    if payload["action_id"] == "":
+                        self._set_banner(
+                            "info",
+                            f"{payload['title']} finished — dry-run only; no changes were made.",
+                        )
+                    else:
+                        self._set_banner("info", f"{payload['title']} ready — review before confirming.")
                 else:
                     self._set_banner("error", summary)
                 self._load_status_sync()
@@ -442,6 +448,9 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                         "tag_name": r.tag_name,
                         "name": r.display_title,
                         "status_label": r.status_label,
+                        "channel": r.channel,
+                        "channel_label": r.channel_label,
+                        "is_development_preview": r.is_development_preview,
                         "published_date": r.published_date,
                         "is_latest": r.is_latest,
                         "prerelease": r.prerelease,
@@ -469,6 +478,9 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                 "tag_name": rel.tag_name,
                 "name": rel.display_title,
                 "status_label": rel.status_label,
+                "channel": rel.channel,
+                "channel_label": rel.channel_label,
+                "is_development_preview": rel.is_development_preview,
                 "published_date": rel.published_date,
                 "is_latest": rel.is_latest,
                 "prerelease": rel.prerelease,
@@ -491,6 +503,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
             )
             info["latest_tag"] = latest.tag_name if latest else ""
             info["latest_title"] = latest.display_title if latest else ""
+            info["latest_channel_label"] = latest.channel_label if latest else ""
             return info
 
         @Property(str, notify=releasesChanged)
@@ -663,12 +676,18 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                     on_log=self._emit_log_safe,
                     on_progress=on_prog,
                 )
-                title = f"{'Update' if is_update else 'Install'} Plan — {rel.tag_name}"
-                action_id = f"release_apply:{'update' if is_update else 'install'}:{int(enable_autostart)}:{int(build_bridge)}"
+                title = f"Dry-Run {'Update' if is_update else 'Install'} Plan — {rel.tag_name}"
+                # Dry-run previews are strictly read-only: never attach an
+                # executable action_id or offer a Proceed button that mutates
+                # installation state, stops the shell, or enables autostart.
+                banner_line = (
+                    "DRY-RUN PREVIEW ONLY — No installation files were modified, "
+                    "the running shell was not stopped, and autostart was not changed.\n\n"
+                )
                 return res.ok, res.exit_code, res.summary, {
-                    "action_id": action_id,
+                    "action_id": "",
                     "title": title,
-                    "text": res.stdout or res.summary,
+                    "text": banner_line + (res.stdout or res.summary),
                     "destructive": False,
                 }
 
@@ -792,6 +811,10 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
 
         @Slot(str)
         def executeConfirmedAction(self, action_id: str) -> None:
+            # Strict fail-closed guard: empty or readonly action_ids from
+            # dry-run previews must never trigger any state-mutating action.
+            if not action_id or action_id.startswith("readonly"):
+                return
             if action_id == "rollback":
                 self.runRollback()
             elif action_id == "repair":
