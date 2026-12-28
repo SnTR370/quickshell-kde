@@ -1,0 +1,25 @@
+#!/bin/sh
+# AppRun for QS-KDE Arena Manager portable x86_64 AppImage.
+# Saves original host library/Qt/Python environment under ARENA_ORIG_* before
+# launching the bundled binary so host_subprocess_env() can restore clean host
+# paths when invoking ~/.local/bin/quickshell-kde, quickshell, or cmake.
+set -eu
+
+HERE="$(dirname "$(readlink -f "$0")")"
+
+save_orig() {
+    var="$1"
+    eval "is_set=\${$var+set}"
+    if [ "$is_set" = "set" ]; then
+        eval "export ARENA_ORIG_$var=\"\$$var\""
+    else
+        eval "export ARENA_ORIG_${var}_UNSET=1"
+    fi
+}
+
+for v in PATH LD_LIBRARY_PATH LD_PRELOAD QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH PYTHONHOME PYTHONPATH; do
+    save_orig "$v"
+done
+
+export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-Basic}"
+exec "$HERE/usr/bin/qs-kde-arena-manager" "$@"

@@ -1,0 +1,141 @@
+name: Arena Manager x86_64 AppImage Release
+
+on:
+  push:
+    branches:
+      - "feat/arena-manager-gui"
+    tags:
+      - "arena-manager-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Arena Manager version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install runtime libraries required by Qt offscreen smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libglib2.0-0 libdbus-1-3 libxkbcommon0 libfontconfig1 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xkb1
+
+      - name: Run safe-by-default Arena Installer and Arena Manager unit tests
+        run: |
+          python3 -m unittest \
+            tests.test_arena_installer \
+            tests.test_arena_adversarial \
+            tests.test_arena_recovery_ab003 \
+            tests.test_arena_manager -v
+
+      - name: Install hash-pinned packaging dependencies
+        run: |
+          python3 -m venv .build-venv
+          .build-venv/bin/pip install --upgrade pip
+          .build-venv/bin/pip install --require-hashes --only-binary=:all: \
+            -r installer/packaging/requirements-appimage.txt
+
+      - name: Download and verify pinned appimagetool 1.9.1
+        run: |
+          mkdir -p .build-tools
+          curl -fsSL \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage" \
+            -o .build-tools/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  .build-tools/appimagetool-x86_64.AppImage" \
+            | sha256sum -c -
+          chmod +x .build-tools/appimagetool-x86_64.AppImage
+
+      - name: Determine release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == arena-manager-v* ]]; then
+            VERSION="${GITHUB_REF_NAME#arena-manager-v}"
+          else
+            VERSION="${{ github.event.inputs.version || '0.1.0' }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_commit=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and smoke-test portable x86_64 AppImage
+        run: |
+          .build-venv/bin/python installer/packaging/build_appimage.py \
+            --version "${{ steps.ver.outputs.version }}" \
+            --output-dir dist-appimage \
+            --appimagetool .build-tools/appimagetool-x86_64.AppImage
+          cp installer/packaging/THIRD_PARTY_NOTICES.md dist-appimage/THIRD_PARTY_NOTICES.md
+          ls -la dist-appimage/
+          cat dist-appimage/*.sha256
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: QS-KDE-Arena-Manager-${{ steps.ver.outputs.version }}-x86_64
+          path: dist-appimage/
+
+      - name: Publish independent GitHub Release (preserving ab.0.1 as Latest)
+        if: startsWith(github.ref, 'refs/tags/arena-manager-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${{ steps.ver.outputs.version }}"
+          ASSET="QS-KDE-Arena-Manager-${VER}-x86_64.AppImage"
+          SHA_LINE="$(cat "dist-appimage/${ASSET}.sha256")"
+          cat > release-notes.md <<EOF
+          ## QS-KDE Arena Manager v${VER} — Standalone Portable AppImage
+
+          Independently packaged graphical installer, updater, and recovery manager for **QS-KDE** (built with Python + PySide6 / Qt Quick, wrapping the transactional Arena Installer CLI).
+
+          > **Important:** This is an independent tooling release for **Arena Manager**. The latest QS-KDE desktop shell release remains **[\`ab.0.1\`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)**.
+
+          ### Download & Verify
+
+          \`\`\`sh
+          # Verify SHA-256 before running
+          sha256sum -c ${ASSET}.sha256
+          chmod +x ${ASSET}
+          ./${ASSET}
+          \`\`\`
+
+          - **SHA-256:** \`${SHA_LINE}\`
+          - **Source commit:** \`${{ steps.ver.outputs.commit }}\`
+          - **Build environment:** GitHub Actions \`ubuntu-22.04\` (\`x86_64\`, glibc 2.35, Python 3.12, hash-pinned \`PySide6-Essentials==6.8.3\` / \`shiboken6==6.8.3\` / \`pyinstaller==6.22.3\`, pinned \`appimagetool 1.9.1\`).
+
+          ### Compatibility & Limitations
+
+          - Built for Linux \`x86_64\` systems with glibc >= 2.35 and FUSE2/FUSE3 (or use \`--appimage-extract-and-run\`).
+          - Validated on Arch Linux with KDE Plasma 6 / KWin Wayland. **Universal Linux distribution compatibility is not claimed.**
+          - Arena Manager remains independent of QS-KDE's active \`current\` symlink and \`shell.qml\`, so it stays usable for rollback, repair, or uninstall even if an installed QS-KDE release fails to start.
+
+          ### Bundled Licenses & Redistribution Notices
+
+          See the attached \`THIRD_PARTY_NOTICES.md\` (also bundled inside \`usr/share/licenses/qs-kde-arena-manager/\` within the AppImage) for MIT, PSF-2.0, PyInstaller Bootloader Exception, and Qt 6 / PySide6 LGPL-3.0-only relinking/source notices.
+          EOF
+
+          # --prerelease keeps the desktop shell release (ab.0.1) as GitHub's Latest release
+          gh release create "${TAG}" \
+            "dist-appimage/${ASSET}" \
+            "dist-appimage/${ASSET}.sha256" \
+            "dist-appimage/THIRD_PARTY_NOTICES.md" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "QS-KDE Arena Manager v${VER}" \
+            --notes-file release-notes.md \
+            --prerelease \
+            --verify-tag

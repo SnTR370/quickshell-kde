@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=QS-KDE Arena Manager
+Comment=Standalone installer, updater, and recovery manager for QS-KDE
+Exec=qs-kde-arena-manager
+Icon=arena-manager
+Categories=System;Settings;Utility;
+Terminal=false
+StartupWMClass=qs-kde-arena-manager

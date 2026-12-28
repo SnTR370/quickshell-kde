@@ -19,7 +19,38 @@ commands:
   prune      remove old non-active releases (explicit retention)
   list       list installed releases
   doctor     check runtime dependencies and installation health
+  status     show read-only installation and dependency status (--json)
 ```
+
+## Arena Manager (Standalone Graphical Interface)
+
+For everyday installation, updates, rollback, repair, and removal without
+cloning the repository or using the CLI, download the standalone **QS-KDE Arena
+Manager** portable `x86_64` AppImage from the independent `arena-manager-v*`
+release on GitHub Releases:
+
+```sh
+sha256sum -c QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage.sha256
+chmod +x QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
+./QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
+```
+
+- **Independent of QS-KDE:** Arena Manager bundles PySide6/Qt Quick and the
+  trusted Arena Installer CLI inside the AppImage. It does not depend on
+  `shell.qml`, `~/.local/share/quickshell-kde/current`, or a running QS-KDE
+  session, so it stays usable for rollback, repair, or uninstall even if a
+  shell release fails to start.
+- **Host environment isolation:** `AppRun` preserves original host library and
+  Qt paths (`ARENA_ORIG_*`) and restores them before launching
+  `~/.local/bin/quickshell-kde` or running host tool checks.
+- **FUSE-free fallback:** If FUSE is unavailable, pass
+  `--appimage-extract-and-run`.
+- **Running from a source checkout (requires `PySide6`):**
+  `./installer/arena-manager`
+- **Bundled licenses & redistribution:** See
+  [installer/packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
+  (also included inside the AppImage under
+  `usr/share/licenses/qs-kde-arena-manager/`).
 
 Every mutating command accepts `--dry-run` (print the plan, change
 nothing). `install`/`update` accept `--version ID`,
