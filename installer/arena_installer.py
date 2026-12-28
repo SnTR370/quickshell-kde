@@ -2909,6 +2909,7 @@ def cmd_doctor(args, paths: Paths) -> int:
     warnings = []
 
     print("\nRequired runtime tools:")
+    qs_path_found = None
     for name, role, package in REQUIRED_TOOLS:
         found = shutil.which(name)
         if not found:
@@ -2918,6 +2919,7 @@ def cmd_doctor(args, paths: Paths) -> int:
             continue
         detail = found
         if name == "quickshell":
+            qs_path_found = found
             reported = detect_tool_version("quickshell", ["--version"])
             if reported:
                 if version_at_least(
@@ -2941,6 +2943,18 @@ def cmd_doctor(args, paths: Paths) -> int:
             else:
                 detail = f"{found} (version not reported)"
         print(f"  [ok]      {name:16} {detail}")
+
+    if qs_path_found:
+        compat = detect_quickshell_qt_compatibility(qs_path_found)
+        if compat["status"] == "warning":
+            print(f"  [WARN]    {'quickshell-qt':16} {compat['summary']}")
+            if compat.get("remediation"):
+                print(f"            remediation: {compat['remediation']}")
+            warnings.append("quickshell-qt-compat")
+        elif compat["status"] == "verified":
+            print(f"  [ok]      {'quickshell-qt':16} {compat['summary']}")
+        else:
+            print(f"  [note]    {'quickshell-qt':16} {compat['summary']}")
 
     print("\nRecommended tools:")
     for name, role, package in RECOMMENDED_TOOLS:
@@ -3177,10 +3191,389 @@ def _bridge_status_in(release_dir: str) -> str:
     return "partial" if (has_p or has_l) else "absent"
 
 
+_TRUSTED_SYSTEM_BIN_DIRS = (
+    "/usr/bin",
+    "/usr/local/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+)
+_TRUSTED_ELF_INTERPRETERS = frozenset(
+    {
+        "/lib64/ld-linux-x86-64.so.2",
+        "/usr/lib/ld-linux-x86-64.so.2",
+        "/lib/ld-linux-x86-64.so.2",
+        "/usr/lib64/ld-linux-x86-64.so.2",
+        "/lib/ld-linux-aarch64.so.1",
+        "/usr/lib/ld-linux-aarch64.so.1",
+    }
+)
+_MAX_INSPECT_BINARY_BYTES = 64 * 1024 * 1024
+
+
+def _sanitized_static_tool_env() -> dict:
+    return {
+        "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+        "LC_ALL": "C",
+        "LANG": "C",
+    }
+
+
+def _read_elf_section_info(binary_path: str) -> dict:
+    """Pure static read-only inspection via `readelf` (never executes target)."""
+    info = {
+        "needed": [],
+        "runpaths": [],
+        "interp": "",
+        "qtcore_minor": None,
+        "uses_private_api": False,
+        "readelf_ok": False,
+    }
+    readelf_bin = shutil.which("readelf", path="/usr/bin:/bin") or shutil.which("readelf")
+    if not readelf_bin:
+        return info
+    env = _sanitized_static_tool_env()
+    try:
+        dyn = subprocess.run(
+            [readelf_bin, "-d", "--wide", binary_path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=5,
+        )
+        ver = subprocess.run(
+            [readelf_bin, "-V", "--wide", binary_path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=5,
+        )
+        phdr = subprocess.run(
+            [readelf_bin, "-l", "--wide", binary_path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return info
+
+    if dyn.returncode != 0 or ver.returncode != 0:
+        return info
+    info["readelf_ok"] = True
+
+    for line in dyn.stdout.splitlines():
+        m_need = re.search(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", line)
+        if m_need:
+            info["needed"].append(m_need.group(1))
+            continue
+        m_rp = re.search(r"\((?:RUNPATH|RPATH)\)\s+Library (?:run)?path:\s+\[([^\]]+)\]", line)
+        if m_rp:
+            for part in m_rp.group(1).split(":"):
+                if part:
+                    info["runpaths"].append(part)
+
+    for line in phdr.stdout.splitlines():
+        m_int = re.search(r"Requesting program interpreter:\s+([^\]]+)\]", line)
+        if m_int:
+            info["interp"] = m_int.group(1).strip()
+            break
+
+    in_verneed = False
+    cur_file = ""
+    qt_minors = []
+    for line in ver.stdout.splitlines():
+        if "Version needs section" in line:
+            in_verneed = True
+            continue
+        if not in_verneed:
+            continue
+        m_file = re.search(r"File:\s+(\S+)", line)
+        if m_file:
+            cur_file = m_file.group(1)
+            continue
+        m_name = re.search(r"Name:\s+(\S+)", line)
+        if m_name:
+            tag = m_name.group(1)
+            if tag == "Qt_6_PRIVATE_API":
+                info["uses_private_api"] = True
+            if cur_file == "libQt6Core.so.6":
+                m_min = re.fullmatch(r"Qt_(\d+\.\d+)", tag)
+                if m_min:
+                    qt_minors.append(m_min.group(1))
+
+    if qt_minors:
+        info["qtcore_minor"] = max(qt_minors, key=parse_version_tuple)
+    return info
+
+
+def _is_trusted_system_elf(real_path: str, interp: str) -> bool:
+    """Gate for optional fallback `ldd` invocation: ONLY root-owned,
+    non-writable binaries in standard system bin dirs with a standard dynamic
+    linker are eligible. Never runs `ldd` on arbitrary or untrusted paths."""
+    if not os.path.isabs(real_path) or os.path.islink(real_path):
+        return False
+    if os.path.dirname(real_path) not in _TRUSTED_SYSTEM_BIN_DIRS:
+        return False
+    if interp not in _TRUSTED_ELF_INTERPRETERS:
+        return False
+    try:
+        st = os.stat(real_path)
+    except OSError:
+        return False
+    if st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+        return False
+    return True
+
+
+def _resolve_qtcore_path(real_qs: str, elf_info: dict, allow_trusted_ldd: bool = True) -> "str | None":
+    """Resolve `libQt6Core.so.6` statically first (RUNPATH + `ldconfig -p`),
+    falling back to `ldd` ONLY for trusted root-owned system binaries."""
+    # 1. Static RUNPATH/RPATH lookup
+    qs_dir = os.path.dirname(real_qs)
+    for rp in elf_info.get("runpaths") or []:
+        expanded = rp.replace("$ORIGIN", qs_dir).replace("${ORIGIN}", qs_dir)
+        cand = os.path.join(expanded, "libQt6Core.so.6")
+        if os.path.isfile(cand):
+            return os.path.realpath(cand)
+
+    # 2. Static system dynamic-linker cache (`ldconfig -p`) — never executes target
+    ldconfig_bin = shutil.which("ldconfig", path="/usr/sbin:/sbin:/usr/bin:/bin") or shutil.which("ldconfig")
+    if ldconfig_bin:
+        try:
+            proc = subprocess.run(
+                [ldconfig_bin, "-p"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_sanitized_static_tool_env(),
+                timeout=5,
+            )
+            if proc.returncode == 0:
+                fallback_hit = None
+                for line in proc.stdout.splitlines():
+                    if "libQt6Core.so.6 " in line and "=>" in line:
+                        path = line.split("=>", 1)[1].strip()
+                        if os.path.isfile(path):
+                            if "x86-64" in line or "64bit" in line or "AArch64" in line:
+                                return os.path.realpath(path)
+                            if fallback_hit is None:
+                                fallback_hit = os.path.realpath(path)
+                if fallback_hit:
+                    return fallback_hit
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # 3. Restricted `ldd` fallback ONLY for verified root-owned system ELF binaries
+    if allow_trusted_ldd and _is_trusted_system_elf(real_qs, elf_info.get("interp", "")):
+        ldd_bin = shutil.which("ldd", path="/usr/bin:/bin")
+        if ldd_bin:
+            try:
+                proc = subprocess.run(
+                    [ldd_bin, real_qs],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=_sanitized_static_tool_env(),
+                    timeout=5,
+                )
+                if proc.returncode == 0:
+                    for line in proc.stdout.splitlines():
+                        if "libQt6Core.so.6" in line and "=>" in line:
+                            cand = line.split("=>", 1)[1].strip().split()[0]
+                            if os.path.isfile(cand):
+                                return os.path.realpath(cand)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return None
+
+
+def _extract_runtime_qt_from_lib(real_qtcore: str) -> "str | None":
+    """Statically extract the Qt X.Y.Z version from `libQt6Core.so.X.Y.Z`
+    using both its resolved SONAME target and embedded `Qt X.Y.Z (` banner.
+    Returns None if ambiguous or conflicting."""
+    file_ver = None
+    m_fn = re.search(r"libQt6Core\.so\.(\d+\.\d+\.\d+)$", os.path.basename(real_qtcore))
+    if m_fn:
+        file_ver = m_fn.group(1)
+
+    banner_ver = None
+    try:
+        st = os.stat(real_qtcore)
+        if 0 < st.st_size <= _MAX_INSPECT_BINARY_BYTES:
+            with open(real_qtcore, "rb") as fh:
+                qdata = fh.read()
+            banners = {m.group(1).decode("ascii") for m in re.finditer(rb"Qt (\d+\.\d+\.\d+) \(", qdata)}
+            if len(banners) == 1:
+                banner_ver = next(iter(banners))
+            elif len(banners) > 1:
+                return None
+    except OSError:
+        pass
+
+    if file_ver and banner_ver and file_ver != banner_ver:
+        return None
+    return banner_ver or file_ver
+
+
+def detect_quickshell_qt_compatibility(
+    quickshell_path: "str | None" = None,
+    qtcore_path_override: "str | None" = None,
+    elf_info_override: "dict | None" = None,
+) -> dict:
+    """Non-destructive static-first check of Quickshell's compiled Qt version
+    against the host `libQt6Core.so.6` it links.
+
+    Returns a structured dict with `status` in:
+      - "verified":     built and linked runtime Qt versions statically proven aligned
+                        (version alignment evidence only; does NOT certify stability)
+      - "warning":      proven mismatch between Quickshell's compiled Qt and linked Qt
+      - "not_verified": evidence missing, non-ELF, or ambiguous (never guesses verified)
+    """
+    def _not_verified(reason: str, built_qt=None, runtime_qt=None, uses_priv=False) -> dict:
+        return {
+            "status": "not_verified",
+            "label": "Runtime compatibility not verified",
+            "built_qt": built_qt,
+            "runtime_qt": runtime_qt,
+            "uses_private_api": bool(uses_priv),
+            "evidence": "insufficient",
+            "summary": f"Not verified ({reason}).",
+            "remediation": "Inspect Quickshell startup logs manually before daily use.",
+        }
+
+    qs_bin = quickshell_path or shutil.which("quickshell")
+    if not qs_bin or not os.path.exists(qs_bin):
+        return _not_verified("quickshell binary not found")
+
+    real_qs = os.path.realpath(qs_bin)
+    try:
+        st = os.stat(real_qs)
+        if not os.path.isfile(real_qs) or st.st_size < 64 or st.st_size > _MAX_INSPECT_BINARY_BYTES:
+            return _not_verified("quickshell binary unreadable or out of size bounds")
+        with open(real_qs, "rb") as fh:
+            qs_data = fh.read()
+    except OSError as exc:
+        return _not_verified(f"could not read quickshell binary: {exc}")
+
+    if not qs_data.startswith(b"\x7fELF"):
+        return _not_verified("quickshell executable is not an ELF binary")
+
+    elf_info = elf_info_override if elf_info_override is not None else _read_elf_section_info(real_qs)
+    if not elf_info.get("readelf_ok"):
+        return _not_verified("ELF inspection unavailable (readelf missing or failed)")
+
+    needed = elf_info.get("needed") or []
+    if "libQt6Core.so.6" not in needed:
+        return _not_verified("quickshell binary does not dynamically link libQt6Core.so.6")
+
+    elf_qt_minor = elf_info.get("qtcore_minor")
+    uses_priv = bool(elf_info.get("uses_private_api"))
+
+    real_qtcore = (
+        os.path.realpath(qtcore_path_override)
+        if qtcore_path_override
+        else _resolve_qtcore_path(real_qs, elf_info)
+    )
+    if not real_qtcore or not os.path.isfile(real_qtcore):
+        return _not_verified("could not resolve linked system libQt6Core.so.6", uses_priv=uses_priv)
+
+    runtime_qt = _extract_runtime_qt_from_lib(real_qtcore)
+    if not runtime_qt:
+        return _not_verified("could not statically determine linked libQt6Core version", uses_priv=uses_priv)
+
+    runtime_parts = runtime_qt.split(".")
+    runtime_minor = f"{runtime_parts[0]}.{runtime_parts[1]}" if len(runtime_parts) >= 2 else ""
+
+    # Proven minor-version mismatch directly from ELF .gnu.version_r
+    if elf_qt_minor and runtime_minor and elf_qt_minor != runtime_minor:
+        return {
+            "status": "warning",
+            "label": "Runtime compatibility warning",
+            "built_qt": f"{elf_qt_minor}.x",
+            "runtime_qt": runtime_qt,
+            "uses_private_api": uses_priv,
+            "evidence": "elf-verneed",
+            "summary": (
+                f"Quickshell requires Qt {elf_qt_minor}.x symbols, but linked system "
+                f"libQt6Core is Qt {runtime_qt}."
+            ),
+            "remediation": (
+                "Update or rebuild the quickshell package against your installed Qt version "
+                "before daily use."
+            ),
+        }
+
+    # Static patch-level check using Quickshell's own compile-time QT_VERSION_STR
+    built_qt = None
+    has_compat_guard = b"Quickshell was built against Qt" in qs_data
+    if has_compat_guard and elf_qt_minor:
+        pat = rb"\x00(" + re.escape(elf_qt_minor.encode("ascii")) + rb"\.\d+)(?=\x00)"
+        candidates = sorted({m.group(1).decode("ascii") for m in re.finditer(pat, qs_data)})
+        if len(candidates) == 1:
+            built_qt = candidates[0]
+        elif len(candidates) > 1:
+            return _not_verified(
+                f"multiple candidate Qt {elf_qt_minor}.x strings found in binary (ambiguous)",
+                runtime_qt=runtime_qt,
+                uses_priv=uses_priv,
+            )
+
+    if not built_qt:
+        return _not_verified(
+            f"compiled Qt patch version could not be uniquely verified (linked libQt6Core is {runtime_qt})",
+            runtime_qt=runtime_qt,
+            uses_priv=uses_priv,
+        )
+
+    if built_qt != runtime_qt:
+        priv_note = " (uses Qt_6_PRIVATE_API)" if uses_priv else ""
+        return {
+            "status": "warning",
+            "label": "Runtime compatibility warning",
+            "built_qt": built_qt,
+            "runtime_qt": runtime_qt,
+            "uses_private_api": uses_priv,
+            "evidence": "static-elf-and-rodata",
+            "summary": (
+                f"Quickshell was built against Qt {built_qt}, but linked system "
+                f"libQt6Core is Qt {runtime_qt}{priv_note}."
+            ),
+            "remediation": (
+                "Update or rebuild the quickshell package against Qt "
+                f"{runtime_qt} before daily use."
+            ),
+        }
+
+    return {
+        "status": "verified",
+        "label": "Qt version aligned",
+        "built_qt": built_qt,
+        "runtime_qt": runtime_qt,
+        "uses_private_api": uses_priv,
+        "evidence": "static-elf-and-rodata",
+        "summary": (
+            f"Quickshell built Qt {built_qt} aligns with linked libQt6Core {runtime_qt} "
+            "(version alignment only; does not certify complete runtime stability)."
+        ),
+        "remediation": "",
+    }
+
+
 def collect_status(paths: Paths) -> dict:
     """Authoritative read-only status snapshot reusing Arena's own helpers."""
-    qs_ver = detect_tool_version("quickshell", ["--version"]) if shutil.which("quickshell") else None
+    qs_path = shutil.which("quickshell")
+    qs_ver = detect_tool_version("quickshell", ["--version"]) if qs_path else None
     qs_ok = bool(qs_ver) and version_at_least(parse_version_tuple(qs_ver), parse_version_tuple(QUICKSHELL_MIN_VERSION))
+    runtime_compat = detect_quickshell_qt_compatibility(qs_path)
     req_tools = []
     missing_req = []
     for name, role, package in REQUIRED_TOOLS:
@@ -3241,6 +3634,7 @@ def collect_status(paths: Paths) -> dict:
         journal or journal_err or manifest_err or c_problems or dangling
         or (installed and not launcher_ours) or stale
     )
+    deps_ok = not (missing_req or manifest_err or journal_err or journal or c_problems or dangling)
     return {
         "schema": SCHEMA_VERSION,
         "installer_release": INSTALLER_RELEASE,
@@ -3268,7 +3662,10 @@ def collect_status(paths: Paths) -> dict:
         "shell_pids": shell_pids,
         "releases": releases,
         "doctor": {
-            "ok": not (missing_req or manifest_err or journal_err or journal or c_problems or dangling),
+            "ok": deps_ok,
+            "dependencies_ok": deps_ok,
+            "daily_use_ready": bool(deps_ok and runtime_compat["status"] == "verified"),
+            "runtime_compat": runtime_compat,
             "quickshell_version": qs_ver,
             "quickshell_min": QUICKSHELL_MIN_VERSION,
             "quickshell_ok": qs_ok,
