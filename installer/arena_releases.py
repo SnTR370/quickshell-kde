@@ -72,6 +72,8 @@ MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # 50 MiB compressed download cap
 MAX_EXTRACTED_FILES = 4000
 MAX_EXTRACTED_BYTES = 128 * 1024 * 1024  # 128 MiB extracted cap
 MAX_REDIRECTS = 5
+RELEASES_PER_PAGE = 100
+MAX_RELEASE_PAGES = 10  # Up to 1,000 releases so growing Manager releases never hide QS-KDE releases
 USER_AGENT = "QS-KDE-Arena-Manager/0.1.1"
 
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -117,7 +119,7 @@ class ReleaseInfo:
     @property
     def status_label(self) -> str:
         if self.is_latest:
-            return "Latest"
+            return "Recommended"
         if self.prerelease:
             return "Pre-release"
         return "Published"
@@ -195,11 +197,40 @@ def parse_qskde_release_key(tag: str) -> tuple:
     return (0, *nums, t)
 
 
-def sort_releases(releases: list) -> list:
-    """Order published QS-KDE shell releases newest-first using official GitHub
-    `is_latest` and `published_at` metadata, breaking ties with the structured
-    numeric key."""
+def select_recommended_shell_release(releases: list) -> "ReleaseInfo | None":
+    """Select the recommended QS-KDE shell release exclusively from eligible
+    published shell releases, completely independent of GitHub's repository-
+    wide `/releases/latest` endpoint (which may point to Arena Manager).
+
+    Ranking precedence:
+      1. Published non-prerelease shell releases over pre-releases (falls back
+         cleanly to pre-releases if no non-prerelease shell exists).
+      2. Newest `published_at` timestamp.
+      3. Highest structured `parse_qskde_release_key(tag_name)` (never naive
+         lexical sorting).
+    """
     eligible = [r for r in releases if not r.draft and is_shell_release_tag(r.tag_name)]
+    if not eligible:
+        return None
+    return max(
+        eligible,
+        key=lambda r: (
+            0 if r.prerelease else 1,
+            r.published_at or "",
+            parse_qskde_release_key(r.tag_name),
+        ),
+    )
+
+
+def sort_releases(releases: list) -> list:
+    """Order published QS-KDE shell releases with the recommended shell release
+    first, followed by newest-first ordering by `published_at` and structured
+    numeric key — independent of GitHub's repository-level Latest."""
+    eligible = [r for r in releases if not r.draft and is_shell_release_tag(r.tag_name)]
+    recommended = select_recommended_shell_release(eligible)
+    rec_tag = recommended.tag_name if recommended is not None else None
+    for rel in eligible:
+        rel.is_latest = bool(rec_tag and rel.tag_name == rec_tag)
     return sorted(
         eligible,
         key=lambda r: (
@@ -632,6 +663,21 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
+def _parse_next_link(link_header: "str | None") -> "str | None":
+    """Extract the RFC 8288 `rel="next"` URL from a GitHub HTTP Link header."""
+    if not link_header:
+        return None
+    for part in link_header.split(","):
+        segments = [s.strip() for s in part.split(";")]
+        if not segments or not (segments[0].startswith("<") and segments[0].endswith(">")):
+            continue
+        url = segments[0][1:-1].strip()
+        for param in segments[1:]:
+            if re.fullmatch(r'rel\s*=\s*"?next"?', param, re.I):
+                return url
+    return None
+
+
 class GitHubReleaseClient:
     """Bounded HTTPS client for official SnTR370/quickshell-kde releases."""
 
@@ -650,6 +696,8 @@ class GitHubReleaseClient:
         ssl_context: "ssl.SSLContext | None" = None,
         bundle_candidates: tuple = SYSTEM_CA_BUNDLE_PATHS,
         dir_candidates: tuple = SYSTEM_CA_DIR_PATHS,
+        releases_per_page: int = RELEASES_PER_PAGE,
+        max_release_pages: int = MAX_RELEASE_PAGES,
     ):
         self.api_base = api_base.rstrip("/")
         self.codeload_base = codeload_base.rstrip("/")
@@ -660,6 +708,8 @@ class GitHubReleaseClient:
         self.api_timeout = api_timeout
         self.download_timeout = download_timeout
         self.max_archive_bytes = max_archive_bytes
+        self.releases_per_page = max(1, min(100, int(releases_per_page)))
+        self.max_release_pages = max(1, int(max_release_pages))
         self._env = env
         self._bundle_candidates = bundle_candidates
         self._dir_candidates = dir_candidates
@@ -717,7 +767,7 @@ class GitHubReleaseClient:
             handlers.append(urllib.request.HTTPHandler())
         return urllib.request.build_opener(*handlers)
 
-    def _request_json(self, url: str) -> object:
+    def _request_json_with_headers(self, url: str) -> "tuple[object, object]":
         _validate_url(url, self.allowed_hosts, self.allow_http_local)
         req = urllib.request.Request(
             url,
@@ -733,7 +783,7 @@ class GitHubReleaseClient:
                 raw = resp.read(2 * 1024 * 1024 + 1)
                 if len(raw) > 2 * 1024 * 1024:
                     raise ReleaseAPIError("GitHub API response exceeded 2 MiB safety limit.")
-                return json.loads(raw.decode("utf-8"))
+                return json.loads(raw.decode("utf-8")), resp.headers
         except urllib.error.HTTPError as exc:
             if exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0":
                 raise ReleaseAPIError(
@@ -761,47 +811,71 @@ class GitHubReleaseClient:
         except (OSError, ValueError, UnicodeDecodeError) as exc:
             raise ReleaseAPIError(f"Invalid response from GitHub API: {exc}") from exc
 
+    def _request_json(self, url: str) -> object:
+        data, _headers = self._request_json_with_headers(url)
+        return data
+
     def fetch_releases(self) -> list:
-        list_url = f"{self.api_base}/repos/{self.owner}/{self.repo}/releases?per_page=30"
-        latest_url = f"{self.api_base}/repos/{self.owner}/{self.repo}/releases/latest"
-        data = self._request_json(list_url)
-        if not isinstance(data, list):
-            raise ReleaseNetworkError("Unexpected GitHub releases payload (expected list).")
+        """Fetch eligible published QS-KDE shell releases across paginated
+        GitHub release pages without calling `/releases/latest`.
 
-        latest_tag = None
-        try:
-            latest_data = self._request_json(latest_url)
-            if isinstance(latest_data, dict):
-                cand = str(latest_data.get("tag_name") or "").strip()
-                if is_shell_release_tag(cand):
-                    latest_tag = cand
-        except ReleaseNetworkError:
-            latest_tag = None
-
+        Following bounded `Link: rel="next"` pagination ensures growing numbers
+        of `arena-manager-*` releases never hide older eligible QS-KDE shell
+        releases behind page 1.
+        """
+        next_url = (
+            f"{self.api_base}/repos/{self.owner}/{self.repo}"
+            f"/releases?per_page={self.releases_per_page}"
+        )
+        seen_urls = set()
+        seen_tags = set()
         releases = []
-        for entry in data:
-            if not isinstance(entry, dict) or entry.get("draft"):
-                continue
-            tag = str(entry.get("tag_name") or "").strip()
-            if not is_shell_release_tag(tag):
-                continue
-            try:
-                arena.sanitize_version(tag)
-            except arena.InstallerError:
-                continue
-            releases.append(
-                ReleaseInfo(
-                    tag_name=tag,
-                    name=str(entry.get("name") or tag),
-                    body=str(entry.get("body") or ""),
-                    html_url=str(entry.get("html_url") or ""),
-                    published_at=str(entry.get("published_at") or ""),
-                    prerelease=bool(entry.get("prerelease")),
-                    draft=False,
-                    is_latest=(tag == latest_tag),
-                    assets_count=len(entry.get("assets") or []),
+        pages = 0
+
+        while next_url and pages < self.max_release_pages:
+            if next_url in seen_urls:
+                break
+            seen_urls.add(next_url)
+            pages += 1
+
+            data, headers = self._request_json_with_headers(next_url)
+            if not isinstance(data, list):
+                raise ReleaseNetworkError("Unexpected GitHub releases payload (expected list).")
+
+            for entry in data:
+                if not isinstance(entry, dict) or entry.get("draft"):
+                    continue
+                tag = str(entry.get("tag_name") or "").strip()
+                if not is_shell_release_tag(tag) or tag in seen_tags:
+                    continue
+                try:
+                    arena.sanitize_version(tag)
+                except arena.InstallerError:
+                    continue
+                seen_tags.add(tag)
+                releases.append(
+                    ReleaseInfo(
+                        tag_name=tag,
+                        name=str(entry.get("name") or tag),
+                        body=str(entry.get("body") or ""),
+                        html_url=str(entry.get("html_url") or ""),
+                        published_at=str(entry.get("published_at") or ""),
+                        prerelease=bool(entry.get("prerelease")),
+                        draft=False,
+                        is_latest=False,
+                        assets_count=len(entry.get("assets") or []),
+                    )
                 )
-            )
+
+            link_hdr = headers.get("Link") if headers is not None else None
+            cand_next = _parse_next_link(link_hdr)
+            if cand_next:
+                resolved = urllib.parse.urljoin(next_url, cand_next)
+                _validate_url(resolved, self.allowed_hosts, self.allow_http_local)
+                next_url = resolved
+            else:
+                next_url = None
+
         return sort_releases(releases)
 
     def resolve_tag_commit(self, tag_name: str) -> str:

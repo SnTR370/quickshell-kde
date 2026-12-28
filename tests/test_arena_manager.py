@@ -107,15 +107,18 @@ class _MockGitHubServer:
 
     def __init__(self, routes: dict):
         self.routes = routes
+        self.requested_paths = []
         self._server = None
         self._thread = None
         self.port = 0
 
     def __enter__(self):
         routes = self.routes
+        requested = self.requested_paths
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                requested.append(self.path)
                 entry = routes.get(self.path)
                 if entry is None:
                     self.send_response(404)
@@ -258,7 +261,7 @@ class TestReleaseNamingAndClient(unittest.TestCase):
         )
 
         routes = {
-            "/repos/SnTR370/quickshell-kde/releases?per_page=30": (
+            "/repos/SnTR370/quickshell-kde/releases?per_page=100": (
                 200,
                 {},
                 [
@@ -295,9 +298,9 @@ class TestReleaseNamingAndClient(unittest.TestCase):
                 ],
             ),
             "/repos/SnTR370/quickshell-kde/releases/latest": (
-                200,
+                500,
                 {},
-                {"tag_name": "ab.0.1"},
+                {"message": "must never query /releases/latest"},
             ),
             "/repos/SnTR370/quickshell-kde/git/ref/tags/ab.0.1": (
                 200,
@@ -380,7 +383,7 @@ class TestReleaseNamingAndClient(unittest.TestCase):
 
     def test_03_rate_limit_and_network_error_reporting(self):
         routes = {
-            "/repos/SnTR370/quickshell-kde/releases?per_page=30": (
+            "/repos/SnTR370/quickshell-kde/releases?per_page=100": (
                 403,
                 {"X-RateLimit-Remaining": "0"},
                 {"message": "API rate limit exceeded"},
@@ -499,7 +502,7 @@ class TestReleaseNamingAndClient(unittest.TestCase):
 
             # Spin up a real local TLS server
             routes = {
-                "/repos/SnTR370/quickshell-kde/releases?per_page=30": (
+                "/repos/SnTR370/quickshell-kde/releases?per_page=100": (
                     200,
                     {},
                     [
@@ -626,6 +629,103 @@ class TestReleaseNamingAndClient(unittest.TestCase):
         self.assertNotIn('href="http://', rendered.lower())
         self.assertIn("&lt;script&gt;", rendered)
         self.assertIn("&lt;safe&gt;", rendered)
+
+    def test_06_decoupled_recommended_shell_and_multipage_pagination(self):
+        """Ensure ab.0.1 stays the recommended QS-KDE shell release when Arena
+        Manager is GitHub's repository-level Latest, /releases/latest is never
+        called, newer experimental shell pre-releases do not displace published
+        ab.0.1, and growing Manager releases across pages never hide shell releases."""
+        def _entry(tag, published_at, prerelease=False, name=None):
+            return {
+                "tag_name": tag,
+                "name": name or tag,
+                "body": f"Notes for {tag}",
+                "html_url": f"https://github.com/SnTR370/quickshell-kde/releases/tag/{tag}",
+                "published_at": published_at,
+                "prerelease": prerelease,
+                "draft": False,
+                "assets": [],
+            }
+
+        # Page 1 & Page 2 filled solely with Arena Manager releases (including
+        # a newer non-prerelease Arena Manager v0.1.1 acting as GitHub Latest).
+        page1 = [_entry(f"arena-manager-v0.1.{i}", f"2027-01-{20 - i:02d}T00:00:00Z", prerelease=(i != 1)) for i in range(1, 16)]
+        page2 = [_entry(f"arena-manager-v0.2.{i}", f"2026-12-{30 - i:02d}T00:00:00Z", prerelease=False) for i in range(1, 16)]
+        # Page 3 holds the actual QS-KDE shell releases + a duplicate shifted across pages
+        # + a newer experimental shell pre-release that must NOT displace published ab.0.1.
+        page3 = [
+            _entry("arena-manager-v0.2.15", "2026-12-15T00:00:00Z", prerelease=False),
+            _entry("ab.0.2-rc1", "2027-02-01T00:00:00Z", prerelease=True, name="ab.0.2-rc1 Experimental"),
+            _entry("ab.0.1", "2026-12-28T02:06:51Z", prerelease=False, name="ab.0.1 — Development Preview"),
+            _entry("ab.0.03v", "2026-12-24T03:16:18Z", prerelease=True),
+        ]
+
+        routes = {}
+        with _MockGitHubServer(routes) as srv:
+            base = srv.base_url
+            routes["/repos/SnTR370/quickshell-kde/releases?per_page=100"] = (
+                200,
+                {"Link": f'<{base}/repos/SnTR370/quickshell-kde/releases?per_page=100&page=2>; rel="next"'},
+                page1,
+            )
+            routes["/repos/SnTR370/quickshell-kde/releases?per_page=100&page=2"] = (
+                200,
+                {"Link": f'<{base}/repos/SnTR370/quickshell-kde/releases?per_page=100&page=3>; rel="next"'},
+                page2,
+            )
+            routes["/repos/SnTR370/quickshell-kde/releases?per_page=100&page=3"] = (
+                200,
+                {"Link": f'<{base}/repos/SnTR370/quickshell-kde/releases?per_page=100&page=1>; rel="first"'},
+                page3,
+            )
+            # Fail loudly if /releases/latest is ever contacted
+            routes["/repos/SnTR370/quickshell-kde/releases/latest"] = (
+                200,
+                {},
+                {"tag_name": "arena-manager-v0.1.1"},
+            )
+
+            client = releases.GitHubReleaseClient(
+                api_base=base,
+                codeload_base=base,
+                allow_http_local=True,
+            )
+            rels = client.fetch_releases()
+            self.assertNotIn("/repos/SnTR370/quickshell-kde/releases/latest", srv.requested_paths)
+            self.assertEqual([r.tag_name for r in rels], ["ab.0.1", "ab.0.2-rc1", "ab.0.03v"])
+            self.assertTrue(rels[0].is_latest)
+            self.assertEqual(rels[0].status_label, "Recommended")
+            self.assertFalse(rels[1].is_latest)
+            self.assertEqual(rels[1].status_label, "Pre-release")
+            self.assertFalse(any(r.tag_name.startswith("arena-manager-") for r in rels))
+
+            # Fallback when ONLY shell pre-releases exist: newest eligible pre-release is recommended
+            only_pre = [
+                releases.ReleaseInfo("ab.0.03v", "ab.0.03v", "", "", "2026-12-24T03:16:18Z", True),
+                releases.ReleaseInfo("a.b-0.02v", "a.b-0.02v", "", "", "2026-12-07T02:34:01Z", True),
+                releases.ReleaseInfo("arena-manager-v0.1.1", "Arena Manager", "", "", "2027-01-01T00:00:00Z", False),
+            ]
+            sorted_pre = releases.sort_releases(only_pre)
+            self.assertEqual([r.tag_name for r in sorted_pre], ["ab.0.03v", "a.b-0.02v"])
+            self.assertTrue(sorted_pre[0].is_latest)
+            self.assertEqual(sorted_pre[0].status_label, "Recommended")
+
+            # Reject off-host Link rel="next" pagination URL fail-closed
+            bad_routes = {
+                "/repos/SnTR370/quickshell-kde/releases?per_page=100": (
+                    200,
+                    {"Link": '<https://evil.example.com/releases?page=2>; rel="next"'},
+                    page1,
+                )
+            }
+            with _MockGitHubServer(bad_routes) as bad_srv:
+                bad_client = releases.GitHubReleaseClient(
+                    api_base=bad_srv.base_url,
+                    codeload_base=bad_srv.base_url,
+                    allow_http_local=True,
+                )
+                with self.assertRaises(releases.ReleaseNetworkError):
+                    bad_client.fetch_releases()
 
 
 class TestArenaManagerControllerAndIsolation(unittest.TestCase):
