@@ -814,6 +814,7 @@ Item {
         SvgIcon {
             anchors.centerIn: parent
             icon: root.appIcon || "application-x-executable"
+            fallbackIcon: "application-x-executable"
             size: root.baseSize * 0.78
         }
 

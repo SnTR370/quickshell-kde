@@ -16,7 +16,7 @@ Surface {
     implicitHeight: 64
     elevation: 2
     radius: Theme.radiusLarge
-    color: Theme.alpha(Theme.background, ConfigService.popupOpacity)
+    color: Theme.glassSurfaceColor(ConfigService.popupOpacity)
     border.color: Theme.glassBorder
     border.width: 1
 
@@ -66,7 +66,7 @@ Surface {
                 Layout.fillWidth: true
                 implicitHeight: 6
                 radius: 3
-                color: Theme.surfaceVariant
+                color: Theme.alpha(Theme.foreground, Theme.isDarkTheme ? 0.14 : 0.12)
 
                 Rectangle {
                     anchors.left: parent.left

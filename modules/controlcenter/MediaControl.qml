@@ -160,6 +160,7 @@ Surface {
                     backgroundColor: Theme.primary
                     hoverColor: Qt.lighter(Theme.primary, 1.1)
                     radius: Math.round(size / 2)
+                    enabled: MprisService.canTogglePlaying
                     onClicked: MprisService.playPause()
                 }
 
@@ -193,7 +194,7 @@ Surface {
                     radius: Theme.radiusSmall
                     color: ccSrcChip.modelData.selected
                         ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
-                        : (ccChipMouse.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.28 : 0.42))
+                        : (ccChipMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
                     border.width: 1
                     border.color: ccSrcChip.modelData.selected ? Theme.alpha(Theme.primary, 0.55) : Theme.divider
 

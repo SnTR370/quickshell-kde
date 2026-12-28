@@ -453,6 +453,7 @@ AnchoredPopup {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: root.app ? root.app.icon : root.appId
+                    fallbackIcon: "application-x-executable"
                     size: 16
                 }
             }
@@ -591,6 +592,7 @@ AnchoredPopup {
 
                                 SvgIcon {
                                     icon: winRow.windowIcon
+                                    fallbackIcon: "window-duplicate"
                                     size: 15
                                     color: winRow.isMinimized ? Theme.foregroundMuted : Theme.accent
                                 }

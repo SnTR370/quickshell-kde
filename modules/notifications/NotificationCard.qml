@@ -16,7 +16,7 @@ Surface {
     implicitHeight: layout.implicitHeight + 22
     elevation: 2
     radius: Theme.radiusLarge
-    color: Theme.alpha(Theme.background, ConfigService.popupOpacity)
+    color: Theme.glassSurfaceColor(ConfigService.popupOpacity)
     border.color: root.notification && root.notification.urgency === 2 ? Theme.alpha(Theme.error, 0.75) : Theme.glassBorder
     border.width: 1
 
@@ -45,6 +45,7 @@ Surface {
 
             SvgIcon {
                 icon: (root.notification && root.notification.appIcon) ? root.notification.appIcon : "dialog-information"
+                fallbackIcon: "dialog-information"
                 size: 20
             }
 
@@ -110,7 +111,9 @@ Surface {
                     implicitHeight: 24
                     implicitWidth: actLabel.implicitWidth + 16
                     radius: Theme.radiusSmall
-                    color: actMouse.containsMouse ? Theme.hover : Theme.surfaceVariant
+                    color: actMouse.pressed ? Theme.pressFill : (actMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
+                    border.width: 1
+                    border.color: Theme.divider
 
                     Text {
                         id: actLabel

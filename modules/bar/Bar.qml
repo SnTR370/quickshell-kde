@@ -127,7 +127,7 @@ Variants {
             elevation: barWindow.isFloating ? 2 : 0
             radius: barWindow.isFloating ? Theme.radiusMedium : 0
             borderVisible: barWindow.isFloating
-            color: Theme.alpha(Theme.background, ConfigService.barOpacity)
+            color: Theme.glassSurfaceColor(ConfigService.barOpacity)
 
             // Subtle screen-facing hairline divider in attached mode so the bar
             // separates cleanly from maximized windows without adding borders.

@@ -963,6 +963,7 @@ Singleton {
         root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, surfaceKey);
         if (surfaceKey === "dock") {
             root._markDockModified("opacity");
+            root._dockOpacityExplicit = false;
             saveDockConfig();
         }
         saveBarConfig();
@@ -975,6 +976,7 @@ Singleton {
         root._markBarModified("opacity");
         root._markBarModified("controlCenterOpacity");
         root._markDockModified("opacity");
+        root._dockOpacityExplicit = false;
         root.surfaceOpacityOverrides = SurfaceAppearance.clearAllOverrides();
         saveBarConfig();
         saveDockConfig();

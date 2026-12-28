@@ -17,7 +17,7 @@ Rectangle {
     implicitWidth: segRow.implicitWidth + 6
     implicitHeight: root.itemHeight + 6
     radius: Theme.radiusSmall + 2
-    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.36 : 0.42)
+    color: Theme.inputFill
     border.width: 1
     border.color: Theme.divider
 

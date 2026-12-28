@@ -30,10 +30,13 @@ ColumnLayout {
             const stLabel = isPassive
                 ? I18n.tr("settings.tray.statusPassive")
                 : (isAttention ? I18n.tr("settings.tray.statusAttention") : I18n.tr("settings.tray.statusActive"));
+            // Store live item reference instead of reading it.icon inside the
+            // trayEntries array builder so per-item NewIcon updates refresh
+            // only that delegate's SvgIcon without tearing down all rows.
             list.push({
                 key: key,
                 label: it.tooltipTitle || it.title || key,
-                icon: (it.icon && String(it.icon).length > 0) ? String(it.icon) : "application-x-executable",
+                liveItem: it,
                 connected: true,
                 isAttention: isAttention,
                 statusText: stLabel
@@ -46,7 +49,7 @@ ColumnLayout {
                 list.push({
                     key: savedKey,
                     label: savedKey,
-                    icon: "application-x-executable",
+                    liveItem: null,
                     connected: false,
                     isAttention: false,
                     statusText: I18n.tr("settings.tray.statusDisconnected")
@@ -103,13 +106,15 @@ ColumnLayout {
                         implicitWidth: 30
                         implicitHeight: 30
                         radius: Theme.radiusSmall
-                        color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.35 : 0.5)
+                        color: Theme.subtleFill
                         border.width: 1
                         border.color: Theme.divider
 
                         SvgIcon {
                             anchors.centerIn: parent
-                            icon: trayEntryRow.modelData.icon
+                            icon: (trayEntryRow.modelData.liveItem && trayEntryRow.modelData.liveItem.icon && String(trayEntryRow.modelData.liveItem.icon).length > 0)
+                                ? String(trayEntryRow.modelData.liveItem.icon)
+                                : "application-x-executable"
                             fallbackIcon: "application-x-executable"
                             size: 16
                         }

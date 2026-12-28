@@ -201,7 +201,7 @@ Variants {
             anchors.fill: parent
             elevation: 2
             radius: Theme.radiusLarge
-            color: Theme.alpha(Theme.background, ConfigService.launcherOpacity)
+            color: Theme.glassSurfaceColor(ConfigService.launcherOpacity)
             border.color: Theme.glassBorder
             border.width: 1
             Keys.onEscapePressed: launcherWin.closeLauncher()
@@ -248,7 +248,7 @@ Variants {
                         Layout.fillWidth: true
                         implicitHeight: Math.round(44 * Math.min(1.15, Math.max(0.92, launcherWin.layoutSpec.scale)))
                         radius: Theme.radiusMedium
-                        color: Theme.alpha(Theme.surface, Theme.isDarkTheme ? 0.50 : 0.72)
+                        color: Theme.inputFill
                         border.width: searchInput.activeFocus ? 1.5 : 1
                         border.color: searchInput.activeFocus ? Theme.alpha(Theme.primary, 0.80) : Theme.glassBorder
                         Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -385,7 +385,7 @@ Variants {
                         Layout.preferredWidth: launcherWin.layoutSpec.sidebarWidth
                         Layout.fillHeight: true
                         radius: Theme.radiusMedium
-                        color: Theme.alpha(Theme.surface, Theme.isDarkTheme ? 0.30 : 0.44)
+                        color: Theme.panelFill
                         border.width: 1
                         border.color: Theme.divider
 

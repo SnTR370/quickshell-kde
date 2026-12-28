@@ -596,7 +596,7 @@ Variants {
             elevation: dockWindow.isFloating ? 2 : 0
             radius: dockWindow.isFloating ? Theme.radiusLarge : 0
             borderVisible: dockWindow.isFloating
-            color: Theme.alpha(Theme.background, ConfigService.dockOpacity)
+            color: Theme.glassSurfaceColor(ConfigService.dockOpacity)
 
             // Subtle inner edge hairline in attached mode for crisp separation
             // against maximized windows without adding outer borders.

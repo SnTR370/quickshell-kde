@@ -195,7 +195,7 @@ Variants {
             anchors.fill: parent
             elevation: 2
             radius: Theme.radiusLarge
-            color: Theme.alpha(Theme.background, ConfigService.settingsOpacity)
+            color: Theme.glassSurfaceColor(ConfigService.settingsOpacity)
             border.color: Theme.glassBorder
             border.width: 1
             focus: settingsWin.visible
@@ -208,19 +208,25 @@ Variants {
                 // =============================================================
                 // LEFT PERSISTENT SIDEBAR (Brand + Search + Grouped Navigation)
                 // =============================================================
-                Rectangle {
+                // Uses clip: true with a single right-extended rounded Rectangle
+                // so the left edge matches mainContainer's radius cleanly with
+                // zero overlapping translucent layers along the right seam.
+                Item {
                     Layout.preferredWidth: settingsWin.bounds.sidebarWidth
                     Layout.fillHeight: true
-                    radius: Theme.radiusLarge
-                    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.34 : 0.42)
+                    clip: true
 
-                    // Square off right-side corners so sidebar meets content cleanly
                     Rectangle {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
+                        anchors.left: parent.left
                         anchors.right: parent.right
-                        width: Theme.radiusLarge
-                        color: parent.color
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
+                        anchors.leftMargin: 1
+                        anchors.rightMargin: -Theme.radiusLarge
+                        radius: Math.max(0, Theme.radiusLarge - 1)
+                        color: Theme.panelFill
                     }
 
                     // Right hairline separator
@@ -286,7 +292,7 @@ Variants {
                             Layout.fillWidth: true
                             implicitHeight: 34
                             radius: Theme.radiusSmall
-                            color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.55 : 0.78)
+                            color: Theme.inputFill
                             border.width: 1
                             border.color: searchInput.activeFocus ? Theme.primary : Theme.glassBorder
 

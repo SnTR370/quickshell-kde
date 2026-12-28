@@ -111,6 +111,7 @@ AnchoredPopup {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: DockStacks.stackIcon(root.stack)
+                    fallbackIcon: "folder"
                     size: 16
                 }
             }
@@ -163,6 +164,7 @@ AnchoredPopup {
 
                         SvgIcon {
                             icon: appTile.app ? appTile.app.icon : "application-x-executable"
+                            fallbackIcon: "application-x-executable"
                             size: 36
                             Layout.alignment: Qt.AlignHCenter
                         }

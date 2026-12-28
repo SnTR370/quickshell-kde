@@ -94,7 +94,7 @@ ColumnLayout {
             implicitWidth: Math.max(54, valLabel.implicitWidth + 12)
             implicitHeight: 24
             radius: Theme.radiusSmall
-            color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.45 : 0.65)
+            color: Theme.inputFill
             border.width: 1
             border.color: root.outOfRange ? Theme.alpha(Theme.warning, 0.55) : Theme.divider
 

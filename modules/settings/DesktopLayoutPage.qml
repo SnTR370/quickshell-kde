@@ -68,7 +68,7 @@ ColumnLayout {
                         ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
                         : (presetBtn.isActive
                             ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.12 : 0.08)
-                            : (prMouse.pressed ? Theme.pressFill : (prMouse.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.28 : 0.45))))
+                            : (prMouse.pressed ? Theme.pressFill : (prMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)))
                     border.width: (presetBtn.isPending || presetBtn.isActive) ? 2 : 1
                     border.color: presetBtn.isPending
                         ? Theme.primary
@@ -225,7 +225,7 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: previewCol.implicitHeight + 20
             radius: Theme.radiusSmall
-            color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.36 : 0.55)
+            color: Theme.panelFill
             border.color: Theme.alpha(Theme.primary, 0.45)
             border.width: 1
 

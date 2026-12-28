@@ -72,23 +72,15 @@ Item {
                 radius: popupBubble.radius
             }
 
-            Rectangle {
+            Surface {
                 id: popupBubble
                 width: Math.min(popupLabel.implicitWidth + 16, root._maxPopupWidth)
                 height: popupLabel.implicitHeight + 8
+                elevation: 2
                 radius: Theme.radiusMedium
-                color: Theme.alpha(Theme.card, Math.min(0.96, ConfigService.popupOpacity + 0.08))
+                color: Theme.glassSurfaceColor(ConfigService.popupOpacity)
                 border.color: Theme.glassBorder
                 border.width: 1
-
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    radius: Math.max(0, parent.radius - 1)
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Theme.glassHighlight
-                }
 
                 Text {
                     id: popupLabel
@@ -114,13 +106,14 @@ Item {
         anchors.bottomMargin: root.offset
         z: 9999
 
-        Rectangle {
+        Surface {
             id: bubble
             anchors.centerIn: parent
             width: Math.min(label.implicitWidth + 16, 360)
             height: label.implicitHeight + 8
+            elevation: 2
             radius: Theme.radiusMedium
-            color: Theme.alpha(Theme.card, Math.min(0.96, ConfigService.popupOpacity + 0.08))
+            color: Theme.glassSurfaceColor(ConfigService.popupOpacity)
             border.color: Theme.glassBorder
             border.width: 1
             opacity: inlineBubbleHost.visible ? 1.0 : 0.0

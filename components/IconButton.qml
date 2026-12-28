@@ -146,6 +146,7 @@ Item {
         id: bgRect
         anchors.fill: parent
         radius: root.radius
+        opacity: root.enabled ? 1.0 : 0.42
         color: root.active ? root.activeColor : (mouseArea.pressed ? Theme.pressFill : ((mouseArea.containsMouse || root.activeFocus) ? root.hoverColor : root.backgroundColor))
         border.color: root.activeFocus ? Theme.accent : (root.active ? Theme.alpha(Theme.contrastColor(root.activeColor), 0.22) : (mouseArea.containsMouse ? Theme.glassBorder : "transparent"))
         border.width: root.activeFocus ? 2 : 1
@@ -202,7 +203,7 @@ Item {
         id: mouseArea
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
 
         onClicked: mouse => {

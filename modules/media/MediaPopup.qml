@@ -156,6 +156,7 @@ AnchoredPopup {
                 backgroundColor: Theme.primary
                 hoverColor: Qt.lighter(Theme.primary, 1.1)
                 radius: Math.round(size / 2)
+                enabled: MprisService.canTogglePlaying
                 onClicked: MprisService.playPause()
             }
 

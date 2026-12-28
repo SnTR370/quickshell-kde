@@ -121,7 +121,7 @@ ColumnLayout {
                     radius: Theme.radiusSmall
                     color: root.barSelectionSummary.allSelected
                         ? Theme.primary
-                        : (bAllMouse.pressed ? Theme.pressFill : (bAllMouse.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.36 : 0.48)))
+                        : (bAllMouse.pressed ? Theme.pressFill : (bAllMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
                     border.width: 1
                     border.color: (root.barSelectionSummary.allSelected || barAllBtn.activeFocus) ? Theme.primary : Theme.divider
 
@@ -195,7 +195,7 @@ ColumnLayout {
                                 ? Theme.pressFill
                                 : (barRowMouse.containsMouse
                                     ? Theme.hoverFill
-                                    : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.44)))
+                                    : Theme.subtleFill))
                         border.width: barMonitorRow.activeFocus ? 2 : 1
                         border.color: barMonitorRow.activeFocus
                             ? Theme.primary
@@ -380,7 +380,7 @@ ColumnLayout {
                     radius: Theme.radiusSmall
                     color: root.dockSelectionSummary.allSelected
                         ? Theme.primary
-                        : (dAllMouse.pressed ? Theme.pressFill : (dAllMouse.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.36 : 0.48)))
+                        : (dAllMouse.pressed ? Theme.pressFill : (dAllMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
                     border.width: 1
                     border.color: (root.dockSelectionSummary.allSelected || dockAllBtn.activeFocus) ? Theme.primary : Theme.divider
 
@@ -455,7 +455,7 @@ ColumnLayout {
                                 ? Theme.pressFill
                                 : (dockRowMouse.containsMouse
                                     ? Theme.hoverFill
-                                    : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.44)))
+                                    : Theme.subtleFill))
                         border.width: dockMonitorRow.activeFocus ? 2 : 1
                         border.color: dockMonitorRow.activeFocus
                             ? Theme.primary
@@ -641,7 +641,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: profRowCol.implicitHeight + 20
                 radius: Theme.radiusSmall
-                color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.48)
+                color: Theme.panelFill
                 border.width: 1
                 border.color: profRow.expanded ? Theme.alpha(Theme.primary, 0.45) : Theme.divider
 

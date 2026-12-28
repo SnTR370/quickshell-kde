@@ -36,6 +36,11 @@ Variants {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "quickshell:notifications"
 
+        BackgroundEffect.blurRegion: Region {
+            item: (ConfigService.blurEnabled && toastWin.visible && NotificationService.activeToasts.length > 0) ? toastColumn : null
+            radius: Theme.radiusLarge
+        }
+
         ColumnLayout {
             id: toastColumn
             anchors.top: parent.top

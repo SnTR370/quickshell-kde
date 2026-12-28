@@ -502,10 +502,13 @@ console.log(JSON.stringify({{ customized, afterBarReset, afterDockReset }}));
         self.assertIn("minimumValue: 0.20", dock_page)
 
         # Opacity must modulate background surface material only, not foreground items
+        theme = read("services/theme/Theme.qml")
+        self.assertIn("function glassSurfaceColor(opacity)", theme)
+        self.assertIn("return alpha(root.background, opacity);", theme)
         bar = read("modules/bar/Bar.qml")
-        self.assertIn("color: Theme.alpha(Theme.background, ConfigService.barOpacity)", bar)
+        self.assertIn("color: Theme.glassSurfaceColor(ConfigService.barOpacity)", bar)
         dock = read("modules/dock/Dock.qml")
-        self.assertIn("color: Theme.alpha(Theme.background, ConfigService.dockOpacity)", dock)
+        self.assertIn("color: Theme.glassSurfaceColor(ConfigService.dockOpacity)", dock)
         self.assertIn("onIconSizeChanged:", dock)
         self.assertIn("dockWindow.bumpIconGeometryEpoch();", dock)
         sep = read("modules/dock/DockSeparator.qml")
@@ -696,7 +699,7 @@ console.log(JSON.stringify({{
     def test_03_control_center_layout_scaling_background_opacity_and_settings_ui(self):
         anchored = read("components/AnchoredPopup.qml")
         self.assertIn("property real backgroundOpacity: ConfigService.popupOpacity", anchored)
-        self.assertIn("color: Theme.alpha(Theme.background, root.backgroundOpacity)", anchored)
+        self.assertIn("color: Theme.glassSurfaceColor(root.backgroundOpacity)", anchored)
 
         popup = read("modules/controlcenter/ControlCenterPopup.qml")
         self.assertIn("backgroundOpacity: ConfigService.controlCenterOpacity", popup)

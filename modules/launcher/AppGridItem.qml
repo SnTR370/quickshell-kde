@@ -67,6 +67,7 @@ Item {
 
             SvgIcon {
                 icon: (root.app && root.app.icon) ? root.app.icon : "application-x-executable"
+                fallbackIcon: "application-x-executable"
                 size: root.iconSize
                 Layout.preferredWidth: root.iconSize
                 Layout.preferredHeight: root.iconSize

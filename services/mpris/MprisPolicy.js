@@ -69,15 +69,99 @@ function isPlayingPlayer(player) {
 function describePlayer(player) {
     var key = playerKey(player);
     var remote = isRemotePlayer(player);
+    var caps = playerCapabilities(player);
     return {
         key: key,
         isRemote: remote,
         isLocal: !remote,
         isPlaying: isPlayingPlayer(player),
+        canControl: caps.canControl,
+        canPlay: caps.canPlay,
+        canPause: caps.canPause,
+        canTogglePlaying: caps.canTogglePlaying,
+        canGoNext: caps.canGoNext,
+        canGoPrevious: caps.canGoPrevious,
+        canSeek: caps.canSeek,
         identity: String((player && player.identity) ? player.identity : ""),
         dbusName: String((player && player.dbusName) ? player.dbusName : ""),
         desktopEntry: String((player && player.desktopEntry) ? player.desktopEntry : "")
     };
+}
+
+function canPlayFromFlags(canControl, canPlay) {
+    return Boolean(canControl) && Boolean(canPlay);
+}
+
+function canPauseFromFlags(canControl, canPause) {
+    return Boolean(canControl) && Boolean(canPause);
+}
+
+function canToggleFromFlags(isPlaying, canControl, canPlay, canPause) {
+    if (!canControl) return false;
+    return isPlaying ? Boolean(canPause) : Boolean(canPlay);
+}
+
+function playerCapabilities(player) {
+    if (!player || typeof player !== "object") {
+        return {
+            canControl: false,
+            canPlay: false,
+            canPause: false,
+            canTogglePlaying: false,
+            canGoNext: false,
+            canGoPrevious: false,
+            canSeek: false
+        };
+    }
+    var ctrl = Boolean(player.canControl);
+    var playing = isPlayingPlayer(player);
+    var canPlay = canPlayFromFlags(ctrl, player.canPlay);
+    var canPause = canPauseFromFlags(ctrl, player.canPause);
+    return {
+        canControl: ctrl,
+        canPlay: canPlay,
+        canPause: canPause,
+        canTogglePlaying: canToggleFromFlags(playing, ctrl, player.canPlay, player.canPause),
+        canGoNext: ctrl && Boolean(player.canGoNext),
+        canGoPrevious: ctrl && Boolean(player.canGoPrevious),
+        canSeek: ctrl && Boolean(player.canSeek)
+    };
+}
+
+// Resolve the exact safe MPRIS transport method for a play/pause request.
+// Returns "pause", "play", or "none" so callers never invoke play() when
+// canPlay is false, pause() when canPause is false, or any action when
+// canControl is false.
+function resolvePlayPauseAction(player) {
+    if (!player || typeof player !== "object" || !player.canControl) {
+        return "none";
+    }
+    if (isPlayingPlayer(player)) {
+        return player.canPause ? "pause" : "none";
+    }
+    return player.canPlay ? "play" : "none";
+}
+
+function canExecuteTransport(player, action) {
+    if (!player || typeof player !== "object" || !player.canControl) {
+        return false;
+    }
+    switch (action) {
+        case "play":
+            return Boolean(player.canPlay);
+        case "pause":
+            return Boolean(player.canPause);
+        case "playPause":
+            return resolvePlayPauseAction(player) !== "none";
+        case "next":
+            return Boolean(player.canGoNext);
+        case "previous":
+            return Boolean(player.canGoPrevious);
+        case "seek":
+            return Boolean(player.canSeek);
+        default:
+            return false;
+    }
 }
 
 function selectPlayer(players, options) {
@@ -167,6 +251,16 @@ function selectPlayer(players, options) {
         for (var l = 0; l < locals.length; l++) {
             if (isPlayingPlayer(locals[l])) {
                 return resultFor(locals[l], false);
+            }
+        }
+        // Among non-playing local players, prefer one that actually advertises
+        // playback capability over an idle unplayable browser/placeholder player.
+        for (var c = 0; c < locals.length; c++) {
+            var cand = locals[c];
+            if (cand && cand.canControl !== false && (cand.canPlay !== false || cand.canPause !== false)) {
+                if (cand.canPlay !== false) {
+                    return resultFor(cand, false);
+                }
             }
         }
         return resultFor(locals[0], false);

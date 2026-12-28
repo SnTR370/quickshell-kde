@@ -121,6 +121,7 @@ AnchoredPopup {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: root.app ? root.app.icon : root.appId
+                    fallbackIcon: "application-x-executable"
                     size: 16
                 }
             }
@@ -229,9 +230,9 @@ AnchoredPopup {
                                 implicitWidth: moveOutLabel.implicitWidth + 10
                                 implicitHeight: 20
                                 radius: Theme.radiusSmall
-                                color: moveOutMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.alpha(Theme.surface, 0.6)
+                                color: moveOutMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.subtleFill
                                 border.width: 1
-                                border.color: moveOutMouse.containsMouse ? Theme.primary : Theme.border
+                                border.color: moveOutMouse.containsMouse ? Theme.primary : Theme.divider
                                 Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
                                 Behavior on border.color { ColorAnimation { duration: Theme.animDurationFast } }
 
@@ -311,11 +312,11 @@ AnchoredPopup {
                         opacity: winItem.canMinimize ? 1.0 : 0.45
                         color: (winItem.canMinimize && minimizeWinMouse.containsMouse)
                             ? Theme.alpha(Theme.primary, 0.22)
-                            : (winItem.isMinimized ? Theme.alpha(Theme.accent, 0.2) : Theme.alpha(Theme.surface, 0.6))
+                            : (winItem.isMinimized ? Theme.alpha(Theme.accent, 0.2) : Theme.subtleFill)
                         border.width: 1
                         border.color: (winItem.canMinimize && minimizeWinMouse.containsMouse)
                             ? Theme.primary
-                            : (winItem.isMinimized ? Theme.accent : Theme.border)
+                            : (winItem.isMinimized ? Theme.accent : Theme.divider)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         Text {
@@ -352,11 +353,11 @@ AnchoredPopup {
                         opacity: winItem.canMaximize ? 1.0 : 0.45
                         color: (winItem.canMaximize && maximizeWinMouse.containsMouse)
                             ? Theme.alpha(Theme.primary, 0.22)
-                            : (winItem.isMaximized ? Theme.alpha(Theme.accent, 0.2) : Theme.alpha(Theme.surface, 0.6))
+                            : (winItem.isMaximized ? Theme.alpha(Theme.accent, 0.2) : Theme.subtleFill)
                         border.width: 1
                         border.color: (winItem.canMaximize && maximizeWinMouse.containsMouse)
                             ? Theme.primary
-                            : (winItem.isMaximized ? Theme.accent : Theme.border)
+                            : (winItem.isMaximized ? Theme.accent : Theme.divider)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         Text {
@@ -393,11 +394,11 @@ AnchoredPopup {
                         opacity: winItem.canFullScreen ? 1.0 : 0.45
                         color: (winItem.canFullScreen && fullscreenWinMouse.containsMouse)
                             ? Theme.alpha(Theme.primary, 0.22)
-                            : (winItem.isFullScreen ? Theme.alpha(Theme.accent, 0.2) : Theme.alpha(Theme.surface, 0.6))
+                            : (winItem.isFullScreen ? Theme.alpha(Theme.accent, 0.2) : Theme.subtleFill)
                         border.width: 1
                         border.color: (winItem.canFullScreen && fullscreenWinMouse.containsMouse)
                             ? Theme.primary
-                            : (winItem.isFullScreen ? Theme.accent : Theme.border)
+                            : (winItem.isFullScreen ? Theme.accent : Theme.divider)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         Text {
@@ -434,11 +435,11 @@ AnchoredPopup {
                         opacity: winItem.canKeepAbove ? 1.0 : 0.45
                         color: (winItem.canKeepAbove && keepAboveWinMouse.containsMouse)
                             ? Theme.alpha(Theme.primary, 0.22)
-                            : (winItem.isKeepAbove ? Theme.alpha(Theme.accent, 0.2) : Theme.alpha(Theme.surface, 0.6))
+                            : (winItem.isKeepAbove ? Theme.alpha(Theme.accent, 0.2) : Theme.subtleFill)
                         border.width: 1
                         border.color: (winItem.canKeepAbove && keepAboveWinMouse.containsMouse)
                             ? Theme.primary
-                            : (winItem.isKeepAbove ? Theme.accent : Theme.border)
+                            : (winItem.isKeepAbove ? Theme.accent : Theme.divider)
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         Text {
@@ -484,9 +485,9 @@ AnchoredPopup {
                             implicitWidth: moveDeskLabel.implicitWidth + 10
                             implicitHeight: 20
                             radius: Theme.radiusSmall
-                            color: moveDeskMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.alpha(Theme.surface, 0.6)
+                            color: moveDeskMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.subtleFill
                             border.width: 1
-                            border.color: moveDeskMouse.containsMouse ? Theme.primary : Theme.border
+                            border.color: moveDeskMouse.containsMouse ? Theme.primary : Theme.divider
                             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                             Text {
@@ -520,9 +521,9 @@ AnchoredPopup {
                         implicitWidth: allDesksLabel.implicitWidth + 10
                         implicitHeight: 20
                         radius: Theme.radiusSmall
-                        color: allDesksMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.alpha(Theme.surface, 0.6)
+                        color: allDesksMouse.containsMouse ? Theme.alpha(Theme.primary, 0.22) : Theme.subtleFill
                         border.width: 1
-                        border.color: allDesksMouse.containsMouse ? Theme.primary : Theme.border
+                        border.color: allDesksMouse.containsMouse ? Theme.primary : Theme.divider
                         Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
 
                         Text {
@@ -625,6 +626,7 @@ AnchoredPopup {
 
                     SvgIcon {
                         icon: (quickActionRow.modelData && quickActionRow.modelData.icon) ? quickActionRow.modelData.icon : "list-add"
+                        fallbackIcon: "list-add"
                         size: 14
                         color: Theme.foreground
                     }

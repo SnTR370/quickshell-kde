@@ -468,7 +468,7 @@ ColumnLayout {
                 radius: Theme.radiusSmall
                 color: root.livePreviewStatus.tone === "warn"
                     ? Theme.alpha(Theme.warning, 0.14)
-                    : (root.livePreviewStatus.tone === "ok" ? Theme.alpha(Theme.primary, 0.12) : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.45))
+                    : (root.livePreviewStatus.tone === "ok" ? Theme.alpha(Theme.primary, 0.12) : Theme.panelFill)
                 border.width: 1
                 border.color: root.livePreviewStatus.tone === "warn"
                     ? Theme.alpha(Theme.warning, 0.45)
@@ -630,7 +630,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: stackRowCol.implicitHeight + 18
                     radius: Theme.radiusSmall
-                    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.48)
+                    color: Theme.panelFill
                     border.width: 1
                     border.color: stackRow.expanded ? Theme.alpha(Theme.primary, 0.45) : Theme.divider
 

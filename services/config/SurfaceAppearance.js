@@ -277,3 +277,48 @@ function loadBarAppearance(parsed, existingOverrides) {
         scales: scales
     };
 }
+
+// Standardized glass surface composition helpers (shared between Theme.qml,
+// Surface.qml, and rendering verification tests).
+//
+// Outer glass surfaces paint `Theme.background` at exact configured surface
+// opacity. Elevated floating surfaces (elevation >= 2) add a delicate top
+// specular sheen and 1px rim scaled proportionally to the surface's own alpha
+// so perceived transparency remains consistent between dark and light themes
+// and between attached and elevated surfaces across 20%..100% opacity.
+var GLASS_SHEEN_MAX_DARK = 0.036;
+var GLASS_SHEEN_MAX_LIGHT = 0.060;
+var GLASS_HIGHLIGHT_MAX_DARK = 0.075;
+var GLASS_HIGHLIGHT_MAX_LIGHT = 0.240;
+
+function _unitAlpha(val) {
+    var n = Number(val);
+    if (!Number.isFinite(n)) return 0.0;
+    return Math.max(0.0, Math.min(1.0, n));
+}
+
+function glassSheenAlpha(isDarkTheme, surfaceAlpha) {
+    var a = _unitAlpha(surfaceAlpha);
+    if (a <= 0.001) return 0.0;
+    var maxAlpha = isDarkTheme ? GLASS_SHEEN_MAX_DARK : GLASS_SHEEN_MAX_LIGHT;
+    return Math.round(maxAlpha * a * 10000) / 10000;
+}
+
+function glassHighlightAlpha(isDarkTheme, surfaceAlpha) {
+    var a = _unitAlpha(surfaceAlpha);
+    if (a <= 0.001) return 0.0;
+    var maxAlpha = isDarkTheme ? GLASS_HIGHLIGHT_MAX_DARK : GLASS_HIGHLIGHT_MAX_LIGHT;
+    return Math.round(maxAlpha * (0.45 + 0.55 * a) * 10000) / 10000;
+}
+
+function compositeAlpha(baseAlpha, overlayAlpha) {
+    var a = _unitAlpha(baseAlpha);
+    var b = _unitAlpha(overlayAlpha);
+    return Math.round((1.0 - (1.0 - a) * (1.0 - b)) * 10000) / 10000;
+}
+
+function effectiveOuterGlassAlpha(surfaceAlpha, isDarkTheme, elevated) {
+    var a = _unitAlpha(surfaceAlpha);
+    if (!elevated || a <= 0.001) return Math.round(a * 10000) / 10000;
+    return compositeAlpha(a, glassSheenAlpha(isDarkTheme, a));
+}

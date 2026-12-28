@@ -211,7 +211,7 @@ AnchoredPopup {
                 Layout.fillWidth: true
                 implicitHeight: 6
                 radius: 3
-                color: Theme.surfaceVariant
+                color: Theme.alpha(Theme.foreground, Theme.isDarkTheme ? 0.14 : 0.12)
 
                 Rectangle {
                     anchors.left: parent.left

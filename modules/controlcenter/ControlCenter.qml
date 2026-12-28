@@ -78,7 +78,7 @@ Surface {
     }
     elevation: embeddedInPopup ? 0 : 2
     radius: embeddedInPopup ? 0 : Theme.radiusLarge
-    color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.background, ConfigService.controlCenterOpacity)
+    color: embeddedInPopup ? "transparent" : Theme.glassSurfaceColor(ConfigService.controlCenterOpacity)
     border.color: embeddedInPopup ? "transparent" : Theme.glassBorder
     border.width: embeddedInPopup ? 0 : 1
 

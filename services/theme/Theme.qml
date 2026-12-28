@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "../config/SurfaceAppearance.js" as SurfaceAppearance
 
 Singleton {
     id: root
@@ -64,27 +65,36 @@ Singleton {
 
     // Adaptive light/dark glass & elevation tokens derived from active theme
     // so both dark/light presets and custom user themes keep clean depth
-    // without metallic glare or white haze.
+    // without metallic glare, milky light haze, or stacked opaque layers.
     readonly property bool isDarkTheme: isDark(root.background)
     readonly property color glassHighlight: root.isDarkTheme
         ? Qt.rgba(0.92, 0.96, 1.0, 0.075)
-        : Qt.rgba(1.0, 1.0, 1.0, 0.44)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.24)
     readonly property color glassSheenTop: root.isDarkTheme
-        ? Qt.rgba(0.92, 0.96, 1.0, 0.042)
-        : Qt.rgba(1.0, 1.0, 1.0, 0.28)
+        ? Qt.rgba(0.92, 0.96, 1.0, 0.036)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.060)
     readonly property color glassSheenBottom: "transparent"
     readonly property color glassBackdrop: root.isDarkTheme
         ? Qt.rgba(0.02, 0.04, 0.08, 0.30)
         : Qt.rgba(0.06, 0.10, 0.18, 0.14)
     readonly property color glassBorder: root.isDarkTheme
-        ? Qt.rgba(0.90, 0.95, 1.0, 0.13)
-        : Qt.rgba(0.08, 0.14, 0.24, 0.11)
+        ? Qt.rgba(0.90, 0.95, 1.0, 0.14)
+        : Qt.rgba(0.08, 0.14, 0.24, 0.14)
     readonly property color surfaceElevated: root.isDarkTheme
         ? lighten(root.surface, 0.08)
         : darken(root.surface, 0.03)
     readonly property color subtleFill: root.isDarkTheme
         ? Qt.rgba(1.0, 1.0, 1.0, 0.055)
         : Qt.rgba(0.06, 0.12, 0.24, 0.045)
+    // Restrained inner pane fill (sidebars, recessed frames) that preserves
+    // outer glass transparency without collapsing into a double-opaque slab.
+    readonly property color panelFill: root.isDarkTheme
+        ? Qt.rgba(0.0, 0.0, 0.0, 0.10)
+        : Qt.rgba(0.06, 0.12, 0.24, 0.055)
+    // Restrained editable field / segmented track / value-pill fill.
+    readonly property color inputFill: root.isDarkTheme
+        ? Qt.rgba(0.0, 0.0, 0.0, 0.16)
+        : Qt.rgba(1.0, 1.0, 1.0, 0.18)
     readonly property color hoverFill: root.isDarkTheme
         ? Qt.rgba(1.0, 1.0, 1.0, 0.105)
         : Qt.rgba(0.06, 0.12, 0.24, 0.08)
@@ -92,8 +102,8 @@ Singleton {
         ? Qt.rgba(1.0, 1.0, 1.0, 0.16)
         : Qt.rgba(0.06, 0.12, 0.24, 0.13)
     readonly property color divider: root.isDarkTheme
-        ? Qt.rgba(0.88, 0.94, 1.0, 0.09)
-        : Qt.rgba(0.08, 0.14, 0.24, 0.085)
+        ? Qt.rgba(0.88, 0.94, 1.0, 0.10)
+        : Qt.rgba(0.08, 0.14, 0.24, 0.10)
 
     // Typography
     property string fontFamily: "Noto Sans, sans-serif"
@@ -122,6 +132,24 @@ Singleton {
     // Utility functions for color adjustments
     function alpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
+    }
+
+    // Canonical outer glass background fill shared across all QS-KDE surfaces.
+    function glassSurfaceColor(opacity) {
+        return alpha(root.background, opacity);
+    }
+
+    // Alpha-proportional top glass sheen so elevated surfaces stay consistent
+    // with attached surfaces and across light/dark themes at low opacity.
+    function glassSheenColor(surfaceAlpha) {
+        const a = SurfaceAppearance.glassSheenAlpha(root.isDarkTheme, surfaceAlpha);
+        return root.isDarkTheme ? Qt.rgba(0.92, 0.96, 1.0, a) : Qt.rgba(1.0, 1.0, 1.0, a);
+    }
+
+    // Alpha-proportional 1px inner rim highlight for elevated bordered glass.
+    function glassHighlightColor(surfaceAlpha) {
+        const a = SurfaceAppearance.glassHighlightAlpha(root.isDarkTheme, surfaceAlpha);
+        return root.isDarkTheme ? Qt.rgba(0.92, 0.96, 1.0, a) : Qt.rgba(1.0, 1.0, 1.0, a);
     }
 
     function lighten(c, amount) {

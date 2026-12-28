@@ -77,7 +77,7 @@ Rectangle {
         : (root.otherDesktop ? I18n.tr("dock.previewOtherDesktop") : (root.maximized ? I18n.tr("dock.previewMaximized") : ""))
 
     radius: Theme.radiusSmall
-    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.56 : 0.48)
+    color: Theme.panelFill
     border.width: 1
     border.color: Theme.glassBorder
     clip: true
@@ -190,13 +190,14 @@ Rectangle {
     }
 
     // Honest static fallback curtain (covers streamHostLoader until a real compositor
-    // frame arrives, or permanently when unsupported/capped/unavailable — never fakes video).
+    // frame arrives, or remains transparent when no live stream is active so it does
+    // not stack extra opacity on top of the preview slot frame).
     Rectangle {
         id: fallbackCurtain
         anchors.fill: parent
         anchors.margins: 1
         radius: Math.max(0, root.radius - 1)
-        color: Theme.alpha(Theme.surfaceElevated, Theme.isDarkTheme ? 0.74 : 0.84)
+        color: root.streamRequested ? Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.42 : 0.48) : "transparent"
         visible: opacity > 0.01
         opacity: root.isLive ? 0.0 : 1.0
         Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast } }
@@ -208,6 +209,7 @@ Rectangle {
             SvgIcon {
                 Layout.alignment: Qt.AlignHCenter
                 icon: root.fallbackIcon
+                fallbackIcon: "window-duplicate"
                 size: 32
                 color: root.minimized ? Theme.foregroundMuted : Theme.accent
             }

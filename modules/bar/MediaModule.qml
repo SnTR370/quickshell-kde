@@ -44,6 +44,7 @@ Surface {
             radius: size / 2
             icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
             iconColor: MprisService.isPlaying ? Theme.primary : Theme.accent
+            enabled: MprisService.canTogglePlaying
             onClicked: MprisService.playPause()
         }
 

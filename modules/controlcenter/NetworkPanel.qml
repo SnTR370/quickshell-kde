@@ -324,7 +324,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: 34
                 radius: Theme.radiusSmall
-                color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.65 : 0.85)
+                color: Theme.inputFill
                 border.width: 1
                 border.color: pskInput.activeFocus ? Theme.primary : Theme.glassBorder
 

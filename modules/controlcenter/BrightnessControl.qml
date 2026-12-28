@@ -250,7 +250,7 @@ Surface {
                     Layout.fillWidth: true
                     implicitHeight: root.s(6, 5)
                     radius: Math.round(implicitHeight / 2)
-                    color: Theme.surfaceVariant
+                    color: Theme.alpha(Theme.foreground, Theme.isDarkTheme ? 0.14 : 0.12)
 
                     Rectangle {
                         anchors.left: parent.left

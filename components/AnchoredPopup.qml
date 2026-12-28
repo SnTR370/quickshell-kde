@@ -362,7 +362,7 @@ PopupWindow {
         anchors.fill: parent
         elevation: 2
         radius: Theme.radiusLarge
-        color: Theme.alpha(Theme.background, root.backgroundOpacity)
+        color: Theme.glassSurfaceColor(root.backgroundOpacity)
         border.color: Theme.glassBorder
         border.width: 1
         opacity: (Theme.reducedMotion || root._entered) ? 1.0 : 0.01

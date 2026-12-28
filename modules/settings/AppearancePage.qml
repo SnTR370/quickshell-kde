@@ -121,7 +121,7 @@ ColumnLayout {
                     radius: Theme.radiusMedium
                     color: themeCard.isApplied
                         ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.12)
-                        : (tMouse.pressed ? Theme.pressFill : (tMouse.containsMouse ? Theme.hoverFill : Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.30 : 0.45)))
+                        : (tMouse.pressed ? Theme.pressFill : (tMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill))
                     border.width: themeCard.isApplied ? 2 : 1
                     border.color: themeCard.isApplied
                         ? Theme.primary
