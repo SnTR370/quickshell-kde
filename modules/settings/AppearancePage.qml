@@ -15,6 +15,47 @@ ColumnLayout {
         ? ThemeService.appliedThemeId
         : Theme.activeThemeId
 
+    // Session-only selected quick popup for independent scale & opacity editing
+    property string selectedPopupKey: "calendar"
+    readonly property var quickPopupCatalog: [
+        { key: "calendar", labelKey: "settings.appearance.popup.calendar", icon: "office-calendar" },
+        { key: "media", labelKey: "settings.appearance.popup.media", icon: "media-playback-start" },
+        { key: "audio", labelKey: "settings.appearance.popup.audio", icon: "audio-volume-high" },
+        { key: "brightness", labelKey: "settings.appearance.popup.brightness", icon: "brightness-high" },
+        { key: "network", labelKey: "settings.appearance.popup.network", icon: "network-wireless" },
+        { key: "battery", labelKey: "settings.appearance.popup.battery", icon: "battery-good" },
+        { key: "power", labelKey: "settings.appearance.popup.power", icon: "system-shutdown" },
+        { key: "menus", labelKey: "settings.appearance.popup.menus", icon: "application-menu" }
+    ]
+
+    function selectedPopupLabel() {
+        void(I18n.language);
+        for (let i = 0; i < root.quickPopupCatalog.length; i++) {
+            if (root.quickPopupCatalog[i].key === root.selectedPopupKey) {
+                return I18n.tr(root.quickPopupCatalog[i].labelKey);
+            }
+        }
+        return root.selectedPopupKey;
+    }
+
+    readonly property real selectedPopupOpacity: {
+        void(ConfigService.globalOpacity);
+        void(ConfigService.surfaceOpacityOverrides);
+        return ConfigService.surfaceOpacity(root.selectedPopupKey);
+    }
+    readonly property bool selectedPopupHasOpacityOverride: {
+        void(ConfigService.surfaceOpacityOverrides);
+        return ConfigService.hasSurfaceOpacityOverride(root.selectedPopupKey);
+    }
+    readonly property real selectedPopupScale: {
+        void(ConfigService.surfaceScales);
+        return ConfigService.surfaceScale(root.selectedPopupKey);
+    }
+    readonly property bool selectedPopupHasScaleOverride: {
+        void(ConfigService.surfaceScales);
+        return ConfigService.hasSurfaceScaleOverride(root.selectedPopupKey);
+    }
+
     Layout.fillWidth: true
     spacing: 18
 
@@ -309,6 +350,120 @@ ColumnLayout {
             resetActionText: I18n.tr("common.default")
             onValueModified: val => ConfigService.setSettingsScale(parseFloat(val.toFixed(2)))
             onResetRequested: ConfigService.setSettingsScale(ConfigService.defaultSettingsScale)
+        }
+    }
+
+    // 2b. Independent Quick Popups & Menus (Per-Popup Scale & Opacity)
+    SettingsSection {
+        title: I18n.tr("settings.appearance.quickPopupsTitle")
+        description: I18n.tr("settings.appearance.quickPopupsDesc")
+        sectionKey: "popup-surfaces"
+        activeHighlightKey: root.highlightKey
+        actionText: I18n.tr("settings.appearance.resetAllPopups")
+        actionIcon: "edit-undo"
+        actionTooltip: I18n.tr("settings.appearance.resetAllPopupsTooltip")
+        onActionClicked: ConfigService.resetAllQuickPopupAppearances()
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: root.quickPopupCatalog
+
+                Rectangle {
+                    id: popupChip
+                    required property var modelData
+                    readonly property bool isSelected: root.selectedPopupKey === modelData.key
+                    readonly property bool hasCustom: {
+                        void(ConfigService.surfaceOpacityOverrides);
+                        void(ConfigService.surfaceScales);
+                        return ConfigService.hasSurfaceOpacityOverride(modelData.key)
+                            || ConfigService.hasSurfaceScaleOverride(modelData.key);
+                    }
+                    implicitWidth: popupChipRow.implicitWidth + 16
+                    implicitHeight: 30
+                    radius: Theme.radiusSmall
+                    color: popupChip.isSelected
+                        ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.16)
+                        : (pChipMouse.containsMouse ? Theme.hoverFill : Theme.subtleFill)
+                    border.width: 1
+                    border.color: popupChip.isSelected
+                        ? Theme.primary
+                        : (popupChip.hasCustom ? Theme.alpha(Theme.primary, 0.45) : Theme.divider)
+
+                    RowLayout {
+                        id: popupChipRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        SvgIcon {
+                            icon: popupChip.modelData.icon
+                            fallbackIcon: "preferences-desktop"
+                            size: 13
+                            color: popupChip.isSelected ? Theme.primary : Theme.foregroundMuted
+                        }
+
+                        Text {
+                            text: I18n.tr(popupChip.modelData.labelKey)
+                            color: popupChip.isSelected ? Theme.foreground : Theme.foregroundMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeCaption
+                            font.weight: popupChip.isSelected ? Font.DemiBold : Font.Medium
+                        }
+
+                        Rectangle {
+                            visible: popupChip.hasCustom
+                            implicitWidth: 6
+                            implicitHeight: 6
+                            radius: 3
+                            color: Theme.primary
+                        }
+                    }
+
+                    MouseArea {
+                        id: pChipMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.selectedPopupKey = popupChip.modelData.key
+                    }
+                }
+            }
+        }
+
+        SettingsSliderRow {
+            showDivider: true
+            title: I18n.tr("settings.appearance.popupScaleLabel", { name: root.selectedPopupLabel() })
+            description: I18n.tr("settings.appearance.popupScaleDesc")
+            minimumValue: 0.80
+            maximumValue: 1.30
+            stepSize: 0.05
+            value: root.selectedPopupScale
+            valueText: Math.round(root.selectedPopupScale * 100) + "%"
+            showResetAction: root.selectedPopupHasScaleOverride
+            resetActionText: I18n.tr("common.default")
+            onValueModified: val => ConfigService.setSurfaceScale(root.selectedPopupKey, parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceScale(root.selectedPopupKey)
+        }
+
+        SettingsSliderRow {
+            showDivider: true
+            title: I18n.tr("settings.appearance.popupOpacityLabel", { name: root.selectedPopupLabel() })
+            description: root.selectedPopupHasOpacityOverride
+                ? I18n.tr("common.customOverride")
+                : (ConfigService.hasSurfaceOpacityOverride("popup")
+                    ? I18n.tr("settings.appearance.popupFollowingShared")
+                    : I18n.tr("common.followingGlobal"))
+            minimumValue: 0.20
+            maximumValue: 1.00
+            stepSize: 0.02
+            value: root.selectedPopupOpacity
+            valueText: Math.round(root.selectedPopupOpacity * 100) + "%"
+            showResetAction: root.selectedPopupHasOpacityOverride
+            resetActionText: I18n.tr("common.followGlobal")
+            onValueModified: val => ConfigService.setSurfaceOpacityOverride(root.selectedPopupKey, parseFloat(val.toFixed(2)))
+            onResetRequested: ConfigService.clearSurfaceOpacityOverride(root.selectedPopupKey)
         }
     }
 

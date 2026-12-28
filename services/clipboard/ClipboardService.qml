@@ -14,19 +14,24 @@ import "ClipboardPolicy.js" as ClipboardPolicy
 // panel. When a user removes Plasma panels to use QS-KDE, org.kde.klipper
 // leaves D-Bus and KGlobalAccel's Meta+V shortcut has no active handler.
 //
-// This service checks D-Bus ownership of org.kde.klipper first. If Plasma's
-// Klipper is already running, it stays hands-off ("external"). Only when
-// org.kde.klipper has no owner in a live KDE/KWin session (and the setting is
-// enabled) does it lazily load KlipperHost.qml, which instantiates KDE's own
-// KlipperInterface -> Klipper::self(). Works regardless of Top Bar visibility,
-// never duplicates a daemon, and NEVER reads or logs clipboard contents.
+// Non-competition & privacy invariants:
+//   - Always probes `org.freedesktop.DBus.NameHasOwner("org.kde.klipper")`
+//     BEFORE ever activating KlipperHost.qml.
+//   - Fails closed if the D-Bus probe fails or returns a non-boolean result
+//     (never loads KlipperHost without positive proof that no external owner
+//     exists).
+//   - Tracks `_singletonInitializedInProcess` for the lifetime of the process
+//     (matching `Klipper::self()` in libklipper.so.6) so disabling the toggle
+//     mid-session never misidentifies our own process as external Plasma.
+//   - NEVER reads, inspects, caches, or logs clipboard contents.
 Singleton {
     id: root
 
     property bool _externalOwnerActive: false
     property bool _ownerChecked: false
+    property bool _ownerCheckOk: false
     property bool _hostFailed: false
-    property bool _hostingOurselves: false
+    property bool _singletonInitializedInProcess: false
 
     readonly property bool isLiveKdeSession: KWinService.isKWin && KWinService.isWayland
     readonly property bool hostLoaded: klipperHostLoader.status === Loader.Ready && klipperHostLoader.item !== null
@@ -35,6 +40,8 @@ Singleton {
         isLiveKdeSession: root.isLiveKdeSession,
         enabled: ConfigService.clipboardHistoryEnabled,
         externalOwnerActive: root._externalOwnerActive,
+        ownerChecked: root._ownerChecked,
+        ownerCheckOk: root._ownerCheckOk,
         hostFailed: root._hostFailed,
         hostLoaded: root.hostLoaded
     })
@@ -89,44 +96,45 @@ Singleton {
             const raw = ownerCheckProc.buf.trim().toLowerCase();
             ownerCheckProc.buf = "";
             root._ownerChecked = true;
-            if (exitCode === 0) {
+            if (exitCode === 0 && (raw === "true" || raw === "false")) {
+                root._ownerCheckOk = true;
                 const hasOwner = (raw === "true");
-                // Only treat org.kde.klipper as external when WE are not the
-                // process currently hosting KlipperHost.
-                root._externalOwnerActive = hasOwner && !root._hostingOurselves;
+                // Only treat org.kde.klipper as external when WE have not
+                // initialized libklipper's process-wide singleton ourselves.
+                root._externalOwnerActive = hasOwner && !root._singletonInitializedInProcess;
+            } else {
+                // Fail-closed: never load KlipperHost without verified ownership check.
+                root._ownerCheckOk = false;
+                Log.warn("ClipboardService", "Unable to verify org.kde.klipper D-Bus ownership; staying hands-off");
             }
         }
     }
 
     Loader {
         id: klipperHostLoader
-        active: root.isLiveKdeSession
-            && root._ownerChecked
-            && ConfigService.clipboardHistoryEnabled
-            && !root._externalOwnerActive
-            && !root._hostFailed
+        active: root.policyState.shouldLoadHost
         source: "KlipperHost.qml"
 
         onStatusChanged: {
             if (status === Loader.Ready) {
-                root._hostingOurselves = true;
+                root._singletonInitializedInProcess = true;
                 Log.info("ClipboardService", "Activated native KDE Klipper host (Super+V ready)");
             } else if (status === Loader.Error) {
-                root._hostingOurselves = false;
                 root._hostFailed = true;
                 Log.warn("ClipboardService", "KDE Klipper QML plugin unavailable; falling back cleanly");
-            } else if (status === Loader.Null) {
-                root._hostingOurselves = false;
             }
         }
     }
 
-    // Re-check ownership periodically ONLY when we aren't hosting Klipper
+    // Re-check ownership periodically ONLY when we haven't initialized Klipper
     // ourselves (e.g. if the user removes their Plasma panel mid-session,
     // QS-KDE picks up native Klipper automatically without a restart).
     Timer {
         interval: 15000
-        running: root.isLiveKdeSession && ConfigService.clipboardHistoryEnabled && !root._hostingOurselves && !root._hostFailed
+        running: root.isLiveKdeSession
+            && ConfigService.clipboardHistoryEnabled
+            && !root._singletonInitializedInProcess
+            && !root._hostFailed
         repeat: true
         onTriggered: root.refreshOwnership()
     }
@@ -137,8 +145,6 @@ Singleton {
             if (ConfigService.clipboardHistoryEnabled) {
                 root._hostFailed = false;
                 root.refreshOwnership();
-            } else {
-                root._hostingOurselves = false;
             }
         }
     }

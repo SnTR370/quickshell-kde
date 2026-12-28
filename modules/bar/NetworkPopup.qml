@@ -8,14 +8,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("network.title")
-    implicitWidth: 332
-    implicitHeight: Math.min(popupLayout.implicitHeight + 28, 520)
+    backgroundOpacity: ConfigService.networkPopupOpacity
+    uiScale: ConfigService.networkPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(332, 266))
+    implicitHeight: root.clampPopupHeight(Math.min(popupLayout.implicitHeight + root.sp(28, 20), root.sp(520, 400)))
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(10, 7)
 
         RowLayout {
             Layout.fillWidth: true
@@ -93,7 +95,8 @@ AnchoredPopup {
         NetworkPanel {
             Layout.fillWidth: true
             active: root.visible
-            maxListHeight: 260
+            uiScale: root.uiScale
+            maxListHeight: root.sp(260, 190)
             onOpenSettingsRequested: root.close()
         }
     }

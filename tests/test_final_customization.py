@@ -713,8 +713,11 @@ console.log(JSON.stringify({{
         self.assertNotIn("scale: ConfigService.controlCenterScale", cc)
 
         cc_page = read("modules/settings/ControlCenterPage.qml")
+        en_catalog = read("services/i18n/translations/en.js")
         self.assertIn('I18n.tr("settings.cc.scale")', cc_page)
         self.assertIn('I18n.tr("settings.cc.opacity")', cc_page)
+        self.assertIn('"settings.cc.scale": "Control Center Scale"', en_catalog)
+        self.assertIn('"settings.cc.opacity": "Control Center Opacity"', en_catalog)
         self.assertIn("ConfigService.setControlCenterScale(", cc_page)
         self.assertIn("ConfigService.setControlCenterOpacity(", cc_page)
         self.assertIn("ConfigService.resetControlCenterAppearance()", cc_page)

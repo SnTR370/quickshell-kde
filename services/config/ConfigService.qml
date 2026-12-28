@@ -53,15 +53,36 @@ Singleton {
     readonly property var visibleBarRight: BarModules.filterVisibleSlot(root.barRight, root.barModuleVisibility)
     readonly property int hiddenBarModuleCount: BarModules.hiddenModuleCount(root.barModuleVisibility, ModuleRegistry.getAvailableModuleIds())
 
-    // --- Unified Surface Appearance (Global Opacity + Per-Surface Overrides) ---
+    // --- Unified Surface Appearance (Global Opacity + Per-Surface Overrides & Scales) ---
+    readonly property bool barConfigLoaded: barStore.loaded
     property real globalOpacity: SurfaceAppearance.DEFAULT_GLOBAL_OPACITY
     property var surfaceOpacityOverrides: ({})
+    property var surfaceScales: ({})
     readonly property int surfaceOpacityOverrideCount: SurfaceAppearance.countOverrides(root.surfaceOpacityOverrides)
+    readonly property int surfaceScaleOverrideCount: SurfaceAppearance.countScaleOverrides(root.surfaceScales)
     readonly property real barOpacity: SurfaceAppearance.effectiveOpacity("bar", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real controlCenterOpacity: SurfaceAppearance.effectiveOpacity("controlCenter", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real launcherOpacity: SurfaceAppearance.effectiveOpacity("launcher", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real popupOpacity: SurfaceAppearance.effectiveOpacity("popup", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real settingsOpacity: SurfaceAppearance.effectiveOpacity("settings", root.globalOpacity, root.surfaceOpacityOverrides)
+
+    // Independent per-popup opacity & scale bindings (all inherit Global Opacity / 100% scale by default)
+    readonly property real calendarOpacity: SurfaceAppearance.effectiveOpacity("calendar", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real calendarScale: SurfaceAppearance.effectiveScale("calendar", root.surfaceScales)
+    readonly property real mediaPopupOpacity: SurfaceAppearance.effectiveOpacity("media", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real mediaPopupScale: SurfaceAppearance.effectiveScale("media", root.surfaceScales)
+    readonly property real audioPopupOpacity: SurfaceAppearance.effectiveOpacity("audio", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real audioPopupScale: SurfaceAppearance.effectiveScale("audio", root.surfaceScales)
+    readonly property real brightnessPopupOpacity: SurfaceAppearance.effectiveOpacity("brightness", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real brightnessPopupScale: SurfaceAppearance.effectiveScale("brightness", root.surfaceScales)
+    readonly property real networkPopupOpacity: SurfaceAppearance.effectiveOpacity("network", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real networkPopupScale: SurfaceAppearance.effectiveScale("network", root.surfaceScales)
+    readonly property real batteryPopupOpacity: SurfaceAppearance.effectiveOpacity("battery", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real batteryPopupScale: SurfaceAppearance.effectiveScale("battery", root.surfaceScales)
+    readonly property real powerPopupOpacity: SurfaceAppearance.effectiveOpacity("power", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real powerPopupScale: SurfaceAppearance.effectiveScale("power", root.surfaceScales)
+    readonly property real menusOpacity: SurfaceAppearance.effectiveOpacity("menus", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real menusScale: SurfaceAppearance.effectiveScale("menus", root.surfaceScales)
 
     onBarOpacityChanged: Theme.barOpacity = root.barOpacity
     onDockOpacityChanged: Theme.dockOpacity = root.dockOpacity
@@ -394,6 +415,9 @@ Singleton {
                 }
                 root.surfaceOpacityOverrides = mergedOverrides;
             }
+            if (!mod["surfaceScales"] && loadedApp.scales) {
+                root.surfaceScales = SurfaceAppearance.sanitizeScales(loadedApp.scales);
+            }
             if (typeof parsed.controlCenterScale === "number" && Number.isFinite(parsed.controlCenterScale) && !mod["controlCenterScale"]) {
                 root.controlCenterScale = Math.round(Math.max(0.80, Math.min(1.30, parsed.controlCenterScale)) * 100) / 100;
             }
@@ -635,6 +659,7 @@ Singleton {
             "moduleVisibility": root.barModuleVisibility || {},
             "globalOpacity": root.globalOpacity,
             "surfaceOpacityOverrides": root.surfaceOpacityOverrides || {},
+            "surfaceScales": root.surfaceScales || {},
             "opacity": root.barOpacity,
             "controlCenterScale": root.controlCenterScale,
             "controlCenterOpacity": root.controlCenterOpacity,
@@ -853,8 +878,58 @@ Singleton {
     }
 
     // --- Unified Surface Appearance Operations (Phase 4) ---
+    function surfaceOpacity(surfaceKey) {
+        return SurfaceAppearance.effectiveOpacity(surfaceKey, root.globalOpacity, root.surfaceOpacityOverrides);
+    }
+
     function hasSurfaceOpacityOverride(surfaceKey) {
         return SurfaceAppearance.hasOverride(surfaceKey, root.surfaceOpacityOverrides);
+    }
+
+    function surfaceScale(surfaceKey) {
+        return SurfaceAppearance.effectiveScale(surfaceKey, root.surfaceScales);
+    }
+
+    function hasSurfaceScaleOverride(surfaceKey) {
+        return SurfaceAppearance.hasScaleOverride(surfaceKey, root.surfaceScales);
+    }
+
+    function setSurfaceScale(surfaceKey, scale) {
+        if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+        if (!SurfaceAppearance.isQuickPopupKey(surfaceKey)) return;
+        root._markBarModified("surfaceScales");
+        root.surfaceScales = SurfaceAppearance.setScale(root.surfaceScales, surfaceKey, scale);
+        saveBarConfig();
+    }
+
+    function clearSurfaceScale(surfaceKey) {
+        if (!SurfaceAppearance.hasScaleOverride(surfaceKey, root.surfaceScales)) return false;
+        root._markBarModified("surfaceScales");
+        root.surfaceScales = SurfaceAppearance.clearScale(root.surfaceScales, surfaceKey);
+        saveBarConfig();
+        return true;
+    }
+
+    function resetQuickPopupAppearance(surfaceKey) {
+        if (!SurfaceAppearance.isQuickPopupKey(surfaceKey)) return false;
+        const hadOp = SurfaceAppearance.hasOverride(surfaceKey, root.surfaceOpacityOverrides);
+        const hadSc = SurfaceAppearance.hasScaleOverride(surfaceKey, root.surfaceScales);
+        if (!hadOp && !hadSc) return false;
+        root._markBarModified("surfaceOpacityOverrides");
+        root._markBarModified("surfaceScales");
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearOverride(root.surfaceOpacityOverrides, surfaceKey);
+        root.surfaceScales = SurfaceAppearance.clearScale(root.surfaceScales, surfaceKey);
+        saveBarConfig();
+        return true;
+    }
+
+    function resetAllQuickPopupAppearances() {
+        root._markBarModified("surfaceOpacityOverrides");
+        root._markBarModified("surfaceScales");
+        root.surfaceOpacityOverrides = SurfaceAppearance.clearQuickPopupOverrides(root.surfaceOpacityOverrides);
+        root.surfaceScales = SurfaceAppearance.clearAllScales();
+        saveBarConfig();
+        return true;
     }
 
     function setGlobalOpacity(op) {

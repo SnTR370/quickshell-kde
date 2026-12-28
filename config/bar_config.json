@@ -12,6 +12,7 @@
   "moduleVisibility": {},
   "globalOpacity": 0.78,
   "surfaceOpacityOverrides": {},
+  "surfaceScales": {},
   "opacity": 0.78,
   "monitors": "all",
   "blur": true,

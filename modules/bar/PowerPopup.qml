@@ -7,8 +7,10 @@ import "../../components"
 AnchoredPopup {
     id: root
 
-    implicitWidth: 204
-    implicitHeight: powerCol.implicitHeight + 20
+    backgroundOpacity: ConfigService.powerPopupOpacity
+    uiScale: ConfigService.powerPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(204, 170))
+    implicitHeight: root.clampPopupHeight(powerCol.implicitHeight + root.sp(20, 14))
 
     property bool dryRun: false
     signal actionTriggered()
@@ -23,8 +25,8 @@ AnchoredPopup {
     ColumnLayout {
         id: powerCol
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 5
+        anchors.margins: root.sp(10, 7)
+        spacing: root.sp(5, 3)
 
         Text {
             text: I18n.tr("session.title")
@@ -45,7 +47,7 @@ AnchoredPopup {
         // Lock
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 32
+            implicitHeight: root.sp(32, 26)
             radius: Theme.radiusSmall
             color: lockMouse.pressed ? Theme.pressFill : (lockMouse.containsMouse ? Theme.hoverFill : "transparent")
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -81,7 +83,7 @@ AnchoredPopup {
         // Log Out
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 32
+            implicitHeight: root.sp(32, 26)
             radius: Theme.radiusSmall
             color: logoutMouse.pressed ? Theme.pressFill : (logoutMouse.containsMouse ? Theme.hoverFill : "transparent")
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -117,7 +119,7 @@ AnchoredPopup {
         // Restart
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 32
+            implicitHeight: root.sp(32, 26)
             radius: Theme.radiusSmall
             color: rebootMouse.pressed ? Theme.alpha(Theme.warning, 0.24) : (rebootMouse.containsMouse ? Theme.alpha(Theme.warning, 0.14) : "transparent")
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }
@@ -153,7 +155,7 @@ AnchoredPopup {
         // Shut Down
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 32
+            implicitHeight: root.sp(32, 26)
             radius: Theme.radiusSmall
             color: shutdownMouse.pressed ? Theme.alpha(Theme.error, 0.26) : (shutdownMouse.containsMouse ? Theme.alpha(Theme.error, 0.16) : "transparent")
             Behavior on color { ColorAnimation { duration: Theme.animDurationFast } }

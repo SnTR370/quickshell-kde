@@ -8,14 +8,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("media.title")
-    implicitWidth: 344
-    implicitHeight: popupLayout.implicitHeight + 28
+    backgroundOpacity: ConfigService.mediaPopupOpacity
+    uiScale: ConfigService.mediaPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(344, 276))
+    implicitHeight: root.clampPopupHeight(popupLayout.implicitHeight + root.sp(28, 20))
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 12
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(12, 8)
 
         // Header: Player identity, local/remote + status badge and close button
         RowLayout {
@@ -65,7 +67,7 @@ AnchoredPopup {
         // Track info card
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 70
+            implicitHeight: root.sp(70, 56)
             radius: Theme.radiusMedium
             color: Theme.subtleFill
             border.width: 1
@@ -73,12 +75,12 @@ AnchoredPopup {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 12
+                anchors.margins: root.sp(8, 6)
+                spacing: root.sp(12, 8)
 
                 Rectangle {
-                    implicitWidth: 52
-                    implicitHeight: 52
+                    implicitWidth: root.sp(52, 42)
+                    implicitHeight: root.sp(52, 42)
                     radius: Theme.radiusSmall
                     color: Theme.surfaceVariant
                     border.width: 1
@@ -112,7 +114,7 @@ AnchoredPopup {
                         text: MprisService.trackTitle || I18n.tr("media.noTrack")
                         color: Theme.foreground
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeMedium
+                        font.pixelSize: root.sp(Theme.fontSizeMedium, 11)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -122,7 +124,7 @@ AnchoredPopup {
                         text: MprisService.trackArtist || I18n.tr("media.unknownArtist")
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
+                        font.pixelSize: root.sp(Theme.fontSizeSmall, 10)
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -133,36 +135,36 @@ AnchoredPopup {
         // Playback controls
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 14
+            spacing: root.sp(14, 10)
 
             IconButton {
-                size: 32
-                radius: 16
+                size: root.sp(32, 26)
+                radius: Math.round(size / 2)
                 backgroundColor: Theme.subtleFill
                 icon: "media-skip-backward"
-                iconSize: 15
+                iconSize: root.sp(15, 12)
                 iconColor: Theme.foreground
                 enabled: MprisService.canGoPrevious
                 onClicked: MprisService.previous()
             }
 
             IconButton {
-                size: 42
+                size: root.sp(42, 34)
                 icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
-                iconSize: 19
+                iconSize: root.sp(19, 15)
                 iconColor: Theme.contrastColor(Theme.primary)
                 backgroundColor: Theme.primary
                 hoverColor: Qt.lighter(Theme.primary, 1.1)
-                radius: 21
+                radius: Math.round(size / 2)
                 onClicked: MprisService.playPause()
             }
 
             IconButton {
-                size: 32
-                radius: 16
+                size: root.sp(32, 26)
+                radius: Math.round(size / 2)
                 backgroundColor: Theme.subtleFill
                 icon: "media-skip-forward"
-                iconSize: 15
+                iconSize: root.sp(15, 12)
                 iconColor: Theme.foreground
                 enabled: MprisService.canGoNext
                 onClicked: MprisService.next()

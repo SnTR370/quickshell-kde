@@ -80,6 +80,30 @@ console.log(JSON.stringify({
         self.assertIn("bottom: launcherWin.layoutSpec.anchors.bottom", src)
         self.assertIn("left: launcherWin.layoutSpec.anchors.left", src)
         self.assertIn("right: launcherWin.layoutSpec.anchors.right", src)
+        # Behavioral proof: LauncherGeometry never stretches all 4 edges (at most 1 anchor true).
+        anchor_audit = run_node_module(
+            "modules/launcher/LauncherGeometry.js",
+            """
+const cases = [];
+for (const placement of ["center", "dock"]) {
+    for (const edge of ["top", "bottom", "left", "right"]) {
+        for (const dockAvailable of [true, false]) {
+            const lay = M.computeLayout({
+                placement, scale: 1.0, screenWidth: 1920, screenHeight: 1080,
+                dockAvailable, dockProfile: { edge, floating: true, iconSize: 44, edgeOffset: 8 }
+            });
+            const trueCount = Object.values(lay.anchors).filter(Boolean).length;
+            cases.push({ placement, edge, dockAvailable, trueCount, w: lay.width, h: lay.height });
+        }
+    }
+}
+console.log(JSON.stringify(cases));
+""",
+        )
+        for c in anchor_audit:
+            self.assertLessEqual(c["trueCount"], 1, f"Launcher anchored >1 edge: {c}")
+            self.assertLess(c["w"], 1920)
+            self.assertLess(c["h"], 1080)
         self.assertIn("mask: Region {\n            item: mainContainer\n        }", src)
         self.assertIn("Window.onActiveChanged:", src)
         # Window attached property must be on Item-derived mainContainer, not PanelWindow

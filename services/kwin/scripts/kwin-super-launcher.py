@@ -11,12 +11,19 @@ Mechanism (verified against KDE Plasma 6.8 KGlobalAccelD):
 - Registers a managed X-KDE-GlobalAccel-CommandShortcut desktop entry pointing
   to `qs-kde-launcher-toggle.sh` (which triggers Quickshell's `launcher` IPC
   handler on the active KWin output regardless of Top Bar visibility).
-- Conflict handling & restoration: before claiming `Meta`, queries KGlobalAccel
-  for any existing action owning `Meta` (typically `plasmashell` /
-  `activate application launcher`), persists its exact shortcut key list to
-  `<config-dir>/super_launcher_backup.json`, detaches ONLY `Meta` (preserving
-  secondary bindings such as `Alt+F1`), and restores the exact prior binding
-  when disabled.
+- Safety & crash-recovery invariants:
+  1. Backup-before-mutation: queries KGlobalAccel for any existing Meta owner
+     and atomically writes + fsyncs `<config-dir>/super_launcher_backup.json`
+     BEFORE creating any desktop entry or modifying KGlobalAccel.
+  2. Minimal conflict detachment: detaches ONLY `[Qt::Key_Meta]`, preserving
+     secondary bindings such as `Alt+F1`.
+  3. Post-registration verification + rollback on failure: verifies QS-KDE
+     actually acquired Meta; if any step fails, immediately unregisters QS-KDE,
+     removes the managed desktop file, and restores the prior KDE binding.
+  4. Honest restoration on disable/uninstall: refuses to delete symlinks or
+     unmanaged files lacking `X-QS-KDE-Managed=true`, and preserves the backup
+     file (returning `ok: false`) if KGlobalAccel restoration fails or is
+     temporarily unreachable.
 - Zero global input interception, zero privileged hooks, zero duplicate daemons.
 """
 
@@ -78,7 +85,6 @@ def render_desktop_entry(toggle_script_path: str) -> str:
     exec_path = str(toggle_script_path).strip()
     if not exec_path or any(ch in exec_path for ch in ("\n", "\r", '"')):
         raise ValueError(f"Unsafe toggle script path: {exec_path!r}")
-    # Quote Exec path if it contains whitespace per Desktop Entry Spec.
     exec_field = f'"{exec_path}"' if any(c.isspace() for c in exec_path) else exec_path
     return (
         "[Desktop Entry]\n"
@@ -147,12 +153,16 @@ def remove_meta_from_sequences(sequences: list[list[int]]) -> list[list[int]]:
 
 
 def atomic_write_text(path: str, content: str, mode: int = 0o644) -> None:
+    if os.path.islink(path):
+        raise OSError(f"Refusing to overwrite symlink: {path}")
     parent = os.path.dirname(path)
     os.makedirs(parent, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix=".qs-kde-tmp-", dir=parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.chmod(tmp_path, mode)
         os.replace(tmp_path, path)
     except Exception:
@@ -161,6 +171,28 @@ def atomic_write_text(path: str, content: str, mode: int = 0o644) -> None:
         except OSError:
             pass
         raise
+
+
+def is_managed_desktop_entry(path: str) -> bool:
+    """Return True iff `path` is a regular non-symlink file carrying our marker."""
+    if not path or os.path.islink(path) or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+            return MANAGED_MARKER in fh.read()
+    except OSError:
+        return False
+
+
+def remove_managed_desktop_entry(apps_dir: str) -> bool:
+    dpath = desktop_entry_path(apps_dir)
+    if not is_managed_desktop_entry(dpath):
+        return False
+    try:
+        os.unlink(dpath)
+        return True
+    except OSError:
+        return False
 
 
 class DBusRunner:
@@ -247,7 +279,7 @@ def query_action_keys(runner: DBusRunner, action_id: list[str]) -> list[list[int
 
 def load_backup(config_dir: str) -> "dict | None":
     path = backup_file_path(config_dir)
-    if not os.path.isfile(path):
+    if os.path.islink(path) or not os.path.isfile(path):
         return None
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -255,6 +287,65 @@ def load_backup(config_dir: str) -> "dict | None":
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def _restore_backed_up_owner(runner: DBusRunner, prev: dict) -> bool:
+    comp = str(prev.get("component") or "").strip()
+    act = str(prev.get("action") or "").strip()
+    keys = prev.get("keys")
+    if not comp or not act or not isinstance(keys, list) or not keys:
+        return False
+    quad = [
+        comp,
+        act,
+        str(prev.get("componentFriendly") or comp),
+        str(prev.get("actionFriendly") or act),
+    ]
+    cur_keys = query_action_keys(runner, quad)
+    merged = []
+    for seq in list(keys) + list(cur_keys):
+        if isinstance(seq, list) and seq:
+            normalized = [int(k) for k in seq]
+            if normalized not in merged:
+                merged.append(normalized)
+    ok_rest, _, _ = runner.call(
+        "org.kde.kglobalaccel",
+        "/kglobalaccel",
+        "org.kde.KGlobalAccel.setForeignShortcutKeys",
+        [
+            format_gvariant_string_list(quad),
+            format_gvariant_key_sequences(merged),
+        ],
+    )
+    return ok_rest
+
+
+def _rollback_failed_enable(
+    runner: DBusRunner,
+    apps_dir: str,
+    config_dir: str,
+    detached_owner: "dict | None",
+    created_backup: bool,
+) -> bool:
+    """Undo partial mutations if enable_super_launcher fails mid-way."""
+    runner.call(
+        "org.kde.kglobalaccel",
+        "/kglobalaccel",
+        "org.kde.KGlobalAccel.unregister",
+        [COMPONENT_ID, ACTION_ID],
+    )
+    remove_managed_desktop_entry(apps_dir)
+    if detached_owner is None:
+        return True
+    restored = _restore_backed_up_owner(runner, detached_owner)
+    if restored and created_backup:
+        bpath = backup_file_path(config_dir)
+        try:
+            if not os.path.islink(bpath) and os.path.isfile(bpath):
+                os.unlink(bpath)
+        except OSError:
+            pass
+    return restored
 
 
 def get_status(runner: DBusRunner, config_dir: str) -> dict:
@@ -313,58 +404,107 @@ def enable_super_launcher(
             "message": "KGlobalAccel is unavailable (requires a KDE Plasma / KWin session).",
         }
 
-    # 1. Write the managed command-shortcut desktop entry.
+    # Pre-validate desktop entry content BEFORE touching backup or KGlobalAccel.
+    desktop_content = render_desktop_entry(toggle_script_path)
     dpath = desktop_entry_path(apps_dir)
-    atomic_write_text(dpath, render_desktop_entry(toggle_script_path), mode=0o644)
+    if os.path.lexists(dpath) and not is_managed_desktop_entry(dpath):
+        return {
+            "ok": False,
+            "supported": True,
+            "active": False,
+            "status": "error",
+            "message": f"Refusing to overwrite unmanaged file or symlink at {dpath}.",
+        }
 
-    # 2. Detect existing owner of modifier-only Meta and back it up before
-    #    detaching ONLY Meta (preserving e.g. Alt+F1).
+    # 1. Read-only conflict inspection + DURABLE BACKUP BEFORE ANY MUTATION.
     conflict_resolved = False
     previous_owner = None
+    detached_owner = None
+    created_backup = False
     existing_backup = load_backup(config_dir)
     owner = query_meta_owner(runner)
+    foreign_quad = None
+    remaining_keys = None
 
     if owner and not (owner["component"] == COMPONENT_ID and owner["action"] == ACTION_ID):
-        action_quad = [
+        foreign_quad = [
             owner["component"],
             owner["action"],
             owner["componentFriendly"],
             owner["actionFriendly"],
         ]
-        prev_keys = query_action_keys(runner, action_quad)
+        prev_keys = query_action_keys(runner, foreign_quad)
         if not prev_keys:
             prev_keys = [[QT_KEY_META]]
+        owner_snapshot = {
+            "component": owner["component"],
+            "action": owner["action"],
+            "componentFriendly": owner["componentFriendly"],
+            "actionFriendly": owner["actionFriendly"],
+            "keys": prev_keys,
+        }
         if existing_backup is None:
             backup_payload = {
                 "schema": 1,
-                "previousOwner": {
-                    "component": owner["component"],
-                    "action": owner["action"],
-                    "componentFriendly": owner["componentFriendly"],
-                    "actionFriendly": owner["actionFriendly"],
-                    "keys": prev_keys,
-                },
+                "previousOwner": owner_snapshot,
             }
-            atomic_write_text(
-                backup_file_path(config_dir),
-                json.dumps(backup_payload, indent=2) + "\n",
-                mode=0o600,
-            )
-            previous_owner = backup_payload["previousOwner"]
+            try:
+                atomic_write_text(
+                    backup_file_path(config_dir),
+                    json.dumps(backup_payload, indent=2) + "\n",
+                    mode=0o600,
+                )
+            except OSError as exc:
+                return {
+                    "ok": False,
+                    "supported": True,
+                    "active": False,
+                    "status": "error",
+                    "message": f"Failed to write shortcut backup before mutation: {exc}",
+                }
+            created_backup = True
+            previous_owner = owner_snapshot
         else:
             previous_owner = existing_backup.get("previousOwner")
-
         remaining_keys = remove_meta_from_sequences(prev_keys)
+    elif existing_backup is not None:
+        previous_owner = existing_backup.get("previousOwner")
+
+    # 2. Write the managed command-shortcut desktop entry.
+    try:
+        atomic_write_text(dpath, desktop_content, mode=0o644)
+    except OSError as exc:
+        if created_backup:
+            try:
+                os.unlink(backup_file_path(config_dir))
+            except OSError:
+                pass
+        return {
+            "ok": False,
+            "supported": True,
+            "active": False,
+            "status": "error",
+            "message": f"Failed to write managed desktop entry: {exc}",
+        }
+
+    # 3. Detach ONLY Meta from the backed-up foreign owner (preserving Alt+F1 etc.).
+    if foreign_quad is not None and remaining_keys is not None:
         ok_detach, _, err_detach = runner.call(
             "org.kde.kglobalaccel",
             "/kglobalaccel",
             "org.kde.KGlobalAccel.setForeignShortcutKeys",
             [
-                format_gvariant_string_list(action_quad),
+                format_gvariant_string_list(foreign_quad),
                 format_gvariant_key_sequences(remaining_keys),
             ],
         )
         if not ok_detach:
+            remove_managed_desktop_entry(apps_dir)
+            if created_backup:
+                try:
+                    os.unlink(backup_file_path(config_dir))
+                except OSError:
+                    pass
             return {
                 "ok": False,
                 "supported": True,
@@ -374,10 +514,9 @@ def enable_super_launcher(
                 "message": f"Failed to detach Meta from {owner['component']}: {err_detach.strip()}",
             }
         conflict_resolved = True
-    elif existing_backup is not None:
-        previous_owner = existing_backup.get("previousOwner")
+        detached_owner = previous_owner
 
-    # 3. Register QS-KDE Launcher command shortcut and bind Meta (16777250).
+    # 4. Register QS-KDE Launcher command shortcut and bind Meta (16777250).
     our_quad = [COMPONENT_ID, ACTION_ID, COMPONENT_FRIENDLY, ACTION_FRIENDLY]
     ok_reg, _, err_reg = runner.call(
         "org.kde.kglobalaccel",
@@ -386,12 +525,14 @@ def enable_super_launcher(
         [format_gvariant_string_list(our_quad)],
     )
     if not ok_reg:
+        rolled_back = _rollback_failed_enable(runner, apps_dir, config_dir, detached_owner, created_backup)
         return {
             "ok": False,
             "supported": True,
             "active": False,
             "status": "error",
-            "message": f"KGlobalAccel doRegister failed: {err_reg.strip()}",
+            "rolledBack": rolled_back,
+            "message": f"KGlobalAccel doRegister failed (prior shortcut {'restored' if rolled_back else 'backup preserved'}): {err_reg.strip()}",
         }
 
     ok_set, _, err_set = runner.call(
@@ -405,12 +546,30 @@ def enable_super_launcher(
         ],
     )
     if not ok_set:
+        rolled_back = _rollback_failed_enable(runner, apps_dir, config_dir, detached_owner, created_backup)
         return {
             "ok": False,
             "supported": True,
             "active": False,
             "status": "error",
-            "message": f"KGlobalAccel setShortcutKeys failed: {err_set.strip()}",
+            "rolledBack": rolled_back,
+            "message": f"KGlobalAccel setShortcutKeys failed (prior shortcut {'restored' if rolled_back else 'backup preserved'}): {err_set.strip()}",
+        }
+
+    # 5. Post-verify ownership: fail closed & roll back if another action still holds Meta.
+    post_owner = query_meta_owner(runner)
+    if not (post_owner and post_owner.get("component") == COMPONENT_ID and post_owner.get("action") == ACTION_ID):
+        rolled_back = _rollback_failed_enable(runner, apps_dir, config_dir, detached_owner, created_backup)
+        return {
+            "ok": False,
+            "supported": True,
+            "active": False,
+            "status": "conflict",
+            "owner": post_owner,
+            "rolledBack": rolled_back,
+            "message": "KGlobalAccel did not assign Meta to QS-KDE (prior shortcut restored)."
+            if rolled_back
+            else "KGlobalAccel did not assign Meta to QS-KDE (backup preserved for manual recovery).",
         }
 
     return {
@@ -431,6 +590,7 @@ def disable_super_launcher(
 ) -> dict:
     reachable = kglobalaccel_reachable(runner)
     restored_owner = None
+    removed_desktop = False
 
     if reachable:
         runner.call(
@@ -440,54 +600,42 @@ def disable_super_launcher(
             [COMPONENT_ID, ACTION_ID],
         )
 
-    # Remove managed desktop entry ONLY if we own it.
-    dpath = desktop_entry_path(apps_dir)
-    if os.path.isfile(dpath):
-        try:
-            with open(dpath, "r", encoding="utf-8", errors="ignore") as fh:
-                content = fh.read()
-            if MANAGED_MARKER in content:
-                os.unlink(dpath)
-        except OSError:
-            pass
+    # Remove managed desktop entry ONLY if it is a non-symlink with our marker.
+    removed_desktop = remove_managed_desktop_entry(apps_dir)
 
     # Restore previously backed-up KDE shortcut owner (e.g. plasmashell).
     bpath = backup_file_path(config_dir)
     backup = load_backup(config_dir)
-    if backup and isinstance(backup.get("previousOwner"), dict) and reachable:
+    if backup and isinstance(backup.get("previousOwner"), dict):
+        if not reachable:
+            return {
+                "ok": False,
+                "supported": False,
+                "active": False,
+                "status": "unavailable",
+                "hasBackup": True,
+                "removedDesktop": removed_desktop,
+                "message": "KGlobalAccel is unavailable; removed managed desktop entry and preserved shortcut backup for restoration inside KDE.",
+            }
         prev = backup["previousOwner"]
-        comp = str(prev.get("component") or "").strip()
-        act = str(prev.get("action") or "").strip()
-        keys = prev.get("keys")
-        if comp and act and isinstance(keys, list) and keys:
-            quad = [
-                comp,
-                act,
-                str(prev.get("componentFriendly") or comp),
-                str(prev.get("actionFriendly") or act),
-            ]
-            # Merge backed-up Meta with any current shortcuts still on that action.
-            cur_keys = query_action_keys(runner, quad)
-            merged = []
-            for seq in list(keys) + list(cur_keys):
-                if isinstance(seq, list) and seq and seq not in merged:
-                    merged.append([int(k) for k in seq])
-            ok_rest, _, _ = runner.call(
-                "org.kde.kglobalaccel",
-                "/kglobalaccel",
-                "org.kde.KGlobalAccel.setForeignShortcutKeys",
-                [
-                    format_gvariant_string_list(quad),
-                    format_gvariant_key_sequences(merged),
-                ],
-            )
-            if ok_rest:
-                restored_owner = prev
-                try:
+        if _restore_backed_up_owner(runner, prev):
+            restored_owner = prev
+            try:
+                if not os.path.islink(bpath) and os.path.isfile(bpath):
                     os.unlink(bpath)
-                except OSError:
-                    pass
-    elif os.path.isfile(bpath) and not backup:
+            except OSError:
+                pass
+        else:
+            return {
+                "ok": False,
+                "supported": True,
+                "active": False,
+                "status": "restore-failed",
+                "hasBackup": True,
+                "removedDesktop": removed_desktop,
+                "message": f"Unregistered QS-KDE shortcut, but failed to restore {prev.get('component', 'previous owner')}; backup preserved at {bpath}.",
+            }
+    elif not os.path.islink(bpath) and os.path.isfile(bpath) and not backup:
         try:
             os.unlink(bpath)
         except OSError:
@@ -498,6 +646,8 @@ def disable_super_launcher(
         "supported": reachable,
         "active": False,
         "status": "disabled" if reachable else "unavailable",
+        "hasBackup": False,
+        "removedDesktop": removed_desktop,
         "restoredOwner": restored_owner,
         "message": (
             "Super (Meta) launcher shortcut disabled and prior KDE shortcut restored."

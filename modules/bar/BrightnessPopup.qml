@@ -9,14 +9,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("brightness.title")
-    implicitWidth: 326
-    implicitHeight: Math.min(popupLayout.implicitHeight + 28, 460)
+    backgroundOpacity: ConfigService.brightnessPopupOpacity
+    uiScale: ConfigService.brightnessPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(326, 260))
+    implicitHeight: root.clampPopupHeight(Math.min(popupLayout.implicitHeight + root.sp(28, 20), root.sp(460, 360)))
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 12
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(12, 8)
 
         // Header
         RowLayout {
@@ -85,7 +87,7 @@ AnchoredPopup {
             id: dispScroll
             visible: BrightnessService.displays && BrightnessService.displays.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(dispListCol.implicitHeight, 260)
+            Layout.preferredHeight: Math.min(dispListCol.implicitHeight, root.sp(260, 190))
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 

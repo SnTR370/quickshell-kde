@@ -8,8 +8,10 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("bar.calendarTitle")
-    implicitWidth: 308
-    implicitHeight: calLayout.implicitHeight + 28
+    backgroundOpacity: ConfigService.calendarOpacity
+    uiScale: ConfigService.calendarScale
+    implicitWidth: root.clampPopupWidth(root.sp(308, 252))
+    implicitHeight: root.clampPopupHeight(calLayout.implicitHeight + root.sp(28, 20))
 
     property var now: new Date()
     property int viewYear: now.getFullYear()
@@ -73,8 +75,8 @@ AnchoredPopup {
     ColumnLayout {
         id: calLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(10, 6)
 
         // Current Time & Locale Date Header
         RowLayout {
@@ -89,7 +91,7 @@ AnchoredPopup {
                     text: I18n.formatTime(root.now, true)
                     color: Theme.foreground
                     font.family: Theme.fontFamilyMono
-                    font.pixelSize: Theme.fontSizeTitle
+                    font.pixelSize: root.sp(Theme.fontSizeTitle, 14)
                     font.weight: Font.DemiBold
                 }
 
@@ -97,7 +99,7 @@ AnchoredPopup {
                     text: I18n.formatLongDate(root.now)
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.sp(Theme.fontSizeSmall, 10)
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -212,7 +214,7 @@ AnchoredPopup {
                     id: dayCell
                     required property var modelData
                     Layout.fillWidth: true
-                    implicitHeight: 32
+                    implicitHeight: root.sp(32, 24)
                     radius: Theme.radiusSmall
                     color: dayCell.modelData.isToday
                         ? Theme.primary
@@ -230,7 +232,7 @@ AnchoredPopup {
                                 ? Theme.foreground
                                 : Theme.alpha(Theme.foregroundMuted, 0.48))
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
+                        font.pixelSize: root.sp(Theme.fontSizeSmall, 10)
                         font.weight: dayCell.modelData.isToday ? Font.Bold : (dayCell.modelData.inCurrentMonth ? Font.Medium : Font.Normal)
                     }
 

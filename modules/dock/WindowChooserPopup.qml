@@ -156,10 +156,15 @@ AnchoredPopup {
 
     signal windowSelected()
 
-    implicitWidth: root.livePreviewsEnabled
-        ? ((root.hoverMode && root.appWindows.length <= 1) ? 286 : 308)
-        : 268
-    implicitHeight: chooserLayout.implicitHeight + 20
+    backgroundOpacity: ConfigService.menusOpacity
+    uiScale: ConfigService.menusScale
+    implicitWidth: root.clampPopupWidth(root.sp(
+        root.livePreviewsEnabled
+            ? ((root.hoverMode && root.appWindows.length <= 1) ? 286 : 308)
+            : 268,
+        220
+    ))
+    implicitHeight: root.clampPopupHeight(chooserLayout.implicitHeight + root.sp(20, 14))
 
     ListModel {
         id: windowListModel

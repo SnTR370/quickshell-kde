@@ -336,6 +336,26 @@ PopupWindow {
     property alias surface: popupSurface
     // Surface background alpha only (never modulates foreground text/icons/controls)
     property real backgroundOpacity: ConfigService.popupOpacity
+    // Independent layout-level scale for quick popups (clamped 0.80..1.30; crisp text/icons)
+    property real uiScale: 1.0
+
+    function sp(px, minPx) {
+        const sc = Math.max(0.80, Math.min(1.30, Number(root.uiScale) || 1.0));
+        const floor = (minPx !== undefined && minPx > 0) ? minPx : 1;
+        return Math.max(floor, Math.round(px * sc));
+    }
+
+    function clampPopupWidth(targetW) {
+        const scr = root.parentWindow ? root.parentWindow.screen : null;
+        const maxW = (scr && scr.width > 0) ? Math.max(220, Math.floor(scr.width - 48)) : 1200;
+        return Math.min(maxW, Math.round(targetW));
+    }
+
+    function clampPopupHeight(targetH) {
+        const scr = root.parentWindow ? root.parentWindow.screen : null;
+        const maxH = (scr && scr.height > 0) ? Math.max(200, Math.floor(scr.height - 80)) : 800;
+        return Math.min(maxH, Math.round(targetH));
+    }
 
     Surface {
         id: popupSurface

@@ -81,14 +81,16 @@ AnchoredPopup {
         }
     }
 
-    implicitWidth: 320
-    implicitHeight: stackCol.implicitHeight + 20
+    backgroundOpacity: ConfigService.menusOpacity
+    uiScale: ConfigService.menusScale
+    implicitWidth: root.clampPopupWidth(root.sp(320, 256))
+    implicitHeight: root.clampPopupHeight(stackCol.implicitHeight + root.sp(20, 14))
 
     ColumnLayout {
         id: stackCol
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 6
+        anchors.margins: root.sp(10, 7)
+        spacing: root.sp(6, 4)
 
         // Header
         RowLayout {

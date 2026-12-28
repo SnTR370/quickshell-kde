@@ -316,11 +316,15 @@ class TestStaticContracts(unittest.TestCase):
 
     def test_settings_ui_preset_section(self):
         src = read("modules/settings/DesktopLayoutPage.qml")
+        en_catalog = read("services/i18n/translations/en.js")
         self.assertIn('I18n.tr("settings.layout.title")', src)
+        self.assertIn('"settings.layout.title": "Layout Presets"', en_catalog)
         self.assertIn("ConfigService.applyLayoutPreset(root.pendingPresetId)", src)
         self.assertIn("ConfigService.getLayoutPresetDiff(root.pendingPresetId)", src)
         self.assertIn('I18n.tr("settings.layout.applyPreset")', src)
+        self.assertIn('"settings.layout.applyPreset": "Apply Preset"', en_catalog)
         self.assertIn('I18n.tr("settings.layout.whatChanges"', src)
+        self.assertIn("What will change", en_catalog)
         self.assertIn("enabled: presetPreview.pendingChanges.length > 0", src)
 
     def test_control_center_has_settings_entry(self):

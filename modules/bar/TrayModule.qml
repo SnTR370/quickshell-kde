@@ -184,10 +184,12 @@ Surface {
             anchorItem: chevronBtn
             edge: root.surfaceEdge
             popupKind: "tray-overflow"
+            backgroundOpacity: ConfigService.menusOpacity
+            uiScale: ConfigService.menusScale
             onClosed: root.overflowOpen = false
 
-            implicitWidth: Math.max(52, overflowGrid.implicitWidth + 20)
-            implicitHeight: Math.max(52, overflowGrid.implicitHeight + 20)
+            implicitWidth: Math.max(overflowPopup.sp(52, 42), overflowGrid.implicitWidth + overflowPopup.sp(20, 14))
+            implicitHeight: Math.max(overflowPopup.sp(52, 42), overflowGrid.implicitHeight + overflowPopup.sp(20, 14))
 
             GridLayout {
                 id: overflowGrid

@@ -37,14 +37,16 @@ AnchoredPopup {
         return ok;
     }
 
-    implicitWidth: 240
-    implicitHeight: menuLayout.implicitHeight + 20
+    backgroundOpacity: ConfigService.menusOpacity
+    uiScale: ConfigService.menusScale
+    implicitWidth: root.clampPopupWidth(root.sp(240, 196))
+    implicitHeight: root.clampPopupHeight(menuLayout.implicitHeight + root.sp(20, 14))
 
     ColumnLayout {
         id: menuLayout
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 5
+        anchors.margins: root.sp(10, 7)
+        spacing: root.sp(5, 3)
 
         // Header
         RowLayout {

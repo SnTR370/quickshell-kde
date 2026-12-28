@@ -8,14 +8,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("power.batteryAndPower")
-    implicitWidth: 320
-    implicitHeight: popupLayout.implicitHeight + 28
+    backgroundOpacity: ConfigService.batteryPopupOpacity
+    uiScale: ConfigService.batteryPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(320, 260))
+    implicitHeight: root.clampPopupHeight(popupLayout.implicitHeight + root.sp(28, 20))
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(10, 7)
 
         RowLayout {
             Layout.fillWidth: true
@@ -53,6 +55,7 @@ AnchoredPopup {
 
         PowerPanel {
             Layout.fillWidth: true
+            uiScale: root.uiScale
         }
     }
 }

@@ -2144,6 +2144,130 @@ def _converge_failed_transaction(paths: Paths, journal: dict) -> "list[str]":
     return failures
 
 
+_SUPER_SHORTCUT_DESKTOP_NAME = "qs-kde-launcher-toggle.desktop"
+_SUPER_SHORTCUT_MARKER = "X-QS-KDE-Managed=true"
+_SUPER_SHORTCUT_BACKUP_NAME = "super_launcher_backup.json"
+
+
+def _is_managed_super_desktop(path: str) -> bool:
+    if not path or os.path.islink(path) or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+            return _SUPER_SHORTCUT_MARKER in fh.read()
+    except OSError:
+        return False
+
+
+def _find_super_shortcut_helper(paths: Paths) -> "str | None":
+    candidates = []
+    if os.path.islink(paths.current):
+        target = os.readlink(paths.current)
+        if target.startswith("releases" + os.sep):
+            candidates.append(
+                os.path.join(
+                    paths.data_root,
+                    target,
+                    "services",
+                    "kwin",
+                    "scripts",
+                    "kwin-super-launcher.py",
+                )
+            )
+    repo_helper = os.path.abspath(
+        os.path.join(
+            os.path.dirname(os.path.realpath(__file__)),
+            "..",
+            "services",
+            "kwin",
+            "scripts",
+            "kwin-super-launcher.py",
+        )
+    )
+    candidates.append(repo_helper)
+    for cand in candidates:
+        if os.path.isfile(cand) and not os.path.islink(cand):
+            return cand
+    return None
+
+
+def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None:
+    """Clean up QS-KDE's managed KGlobalAccel Super shortcut desktop entry and
+    restore any backed-up prior KDE Meta shortcut during uninstall.
+
+    Never touches symlinks, unmanaged desktop files, or user config files
+    other than clearing `super_launcher_backup.json` once restoration succeeds.
+    """
+    apps_dir = os.path.join(paths.data_home, "applications")
+    desktop_path = os.path.join(apps_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
+    backup_path = os.path.join(paths.user_config_dir, _SUPER_SHORTCUT_BACKUP_NAME)
+
+    has_managed_desktop = _is_managed_super_desktop(desktop_path)
+    has_backup = not os.path.islink(backup_path) and os.path.isfile(backup_path)
+    if not has_managed_desktop and not has_backup:
+        return
+
+    if dry_run:
+        if has_managed_desktop:
+            print(f"  {'shortcut':12} {desktop_path}")
+        if has_backup:
+            print(
+                f"  {'restore':12} restore backed-up KDE Meta shortcut from {backup_path}"
+            )
+        return
+
+    helper = _find_super_shortcut_helper(paths)
+    if helper:
+        try:
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    helper,
+                    "disable",
+                    "--apps-dir",
+                    apps_dir,
+                    "--config-dir",
+                    paths.user_config_dir,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            payload = {}
+            raw = (proc.stdout or "").strip()
+            if raw:
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    payload = {}
+            if payload.get("restoredOwner"):
+                comp = payload["restoredOwner"].get("component", "previous KDE owner")
+                print(f"  restored     KDE Meta shortcut ({comp})")
+            elif payload.get("removedDesktop"):
+                print(f"  removed      {desktop_path}")
+            if payload.get("hasBackup"):
+                print(
+                    f"  note: shortcut backup preserved at {backup_path} "
+                    "(KGlobalAccel was unreachable during uninstall; restore in KDE System Settings -> Shortcuts)"
+                )
+            return
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"  warning: super shortcut cleanup helper failed: {exc}")
+
+    # Fallback when helper script is missing: only unlink marker-verified non-symlink desktop file.
+    if has_managed_desktop:
+        try:
+            os.unlink(desktop_path)
+            print(f"  removed      {desktop_path}")
+        except OSError as exc:
+            print(f"  warning: cannot remove {desktop_path}: {exc}")
+    if has_backup:
+        print(
+            f"  note: shortcut backup preserved at {backup_path}; "
+            "restore Meta in KDE System Settings -> Shortcuts if needed"
+        )
+
+
 def cmd_uninstall(args, paths: Paths) -> int:
     if not os.path.isdir(paths.data_root):
         raise InstallerError(
@@ -2214,9 +2338,14 @@ def cmd_uninstall(args, paths: Paths) -> int:
         print(f"  {'manifest':12} {paths.manifest}")
         if os.path.isdir(paths.user_config_dir):
             print(f"  (preserved)  {paths.user_config_dir}")
+        _cleanup_managed_super_shortcut(paths, dry_run=True)
         if args.dry_run:
             print("[dry-run] no changes were made.")
             return EXIT_OK
+
+        # Restore any managed KDE Super shortcut BEFORE deleting release dirs
+        # so the installed helper script is still available on disk.
+        _cleanup_managed_super_shortcut(paths, dry_run=False)
 
         failures = []
         # Remove an uncommitted new-version tree the manifest never recorded

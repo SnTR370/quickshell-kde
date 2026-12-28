@@ -91,14 +91,16 @@ AnchoredPopup {
         KWinService.refreshDesktops();
     }
 
-    implicitWidth: Math.max(232, Math.min(350, menuLayout.implicitWidth + 24))
-    implicitHeight: menuLayout.implicitHeight + 20
+    backgroundOpacity: ConfigService.menusOpacity
+    uiScale: ConfigService.menusScale
+    implicitWidth: root.clampPopupWidth(Math.max(root.sp(232, 196), Math.min(root.sp(350, 280), menuLayout.implicitWidth + root.sp(24, 18))))
+    implicitHeight: root.clampPopupHeight(menuLayout.implicitHeight + root.sp(20, 14))
 
     ColumnLayout {
         id: menuLayout
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 5
+        anchors.margins: root.sp(10, 7)
+        spacing: root.sp(5, 3)
 
         // App Header
         RowLayout {

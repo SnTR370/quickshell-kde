@@ -206,6 +206,132 @@ class TestSuperLauncherShortcut(unittest.TestCase):
         self.assertIn("function toggle(outputName: string)", shell_src)
         self.assertIn("ShortcutService", shell_src)
 
+    def test_03_backup_before_mutation_rollback_on_failure_and_uninstall_cleanup(self):
+        mod = load_py_module("kwin_super_launcher_audit", "services/kwin/scripts/kwin-super-launcher.py")
+        meta = mod.QT_KEY_META
+        alt_f1 = 134217776
+
+        # 1. Mid-enable failure (setShortcutKeys fails) MUST write backup BEFORE
+        #    any KGlobalAccel mutation, and MUST roll back plasmashell's Meta +
+        #    delete the managed desktop entry!
+        state = {("plasmashell", "activate application launcher"): [[meta], [alt_f1]]}
+        backup_existed_before_detach = {"seen": False}
+
+        with tempfile.TemporaryDirectory(prefix="qskde-super-rollback-") as tmp:
+            apps_dir = os.path.join(tmp, "applications")
+            cfg_dir = os.path.join(tmp, "config")
+            bpath = mod.backup_file_path(cfg_dir)
+
+            class FailingSetRunner:
+                def available(self) -> bool:
+                    return True
+
+                def call(self, dest, obj_path, method, args, timeout=5):
+                    if method == "org.freedesktop.DBus.NameHasOwner":
+                        return True, "(true,)", ""
+                    if method == "org.kde.KGlobalAccel.actionList":
+                        for (comp, act), seqs in state.items():
+                            if [meta] in seqs:
+                                return True, f"(['{comp}', '{act}', 'Plasma', 'Activate Launcher'],)", ""
+                        return True, "(@as [],)", ""
+                    if method == "org.kde.KGlobalAccel.shortcutKeys":
+                        fields = mod.parse_gvariant_action_list(args[0])
+                        seqs = state.get((fields[0], fields[1]), [])
+                        return True, f"({mod.format_gvariant_key_sequences(seqs)},)", ""
+                    if method == "org.kde.KGlobalAccel.setForeignShortcutKeys":
+                        fields = mod.parse_gvariant_action_list(args[0])
+                        new_seqs = mod.parse_gvariant_key_sequences(args[1])
+                        if [meta] not in new_seqs:
+                            backup_existed_before_detach["seen"] = os.path.isfile(bpath)
+                        state[(fields[0], fields[1])] = new_seqs
+                        return True, "([],)", ""
+                    if method == "org.kde.KGlobalAccel.doRegister":
+                        return True, "()", ""
+                    if method == "org.kde.KGlobalAccel.setShortcutKeys":
+                        return False, "", "injected KGlobalAccel rejection"
+                    if method == "org.kde.KGlobalAccel.unregister":
+                        return True, "(true,)", ""
+                    return False, "", f"unexpected {method}"
+
+            res_fail = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", apps_dir, cfg_dir)
+            self.assertFalse(res_fail["ok"])
+            self.assertTrue(res_fail.get("rolledBack"))
+            self.assertTrue(backup_existed_before_detach["seen"], "Backup must exist BEFORE detaching prior owner")
+            self.assertEqual(
+                sorted(state[("plasmashell", "activate application launcher")]),
+                sorted([[meta], [alt_f1]]),
+            )
+            self.assertFalse(os.path.exists(mod.desktop_entry_path(apps_dir)))
+            self.assertFalse(os.path.exists(bpath))
+
+            # 2. Refuses symlink at desktop entry path
+            os.makedirs(apps_dir, exist_ok=True)
+            victim = os.path.join(tmp, "victim.txt")
+            with open(victim, "w", encoding="utf-8") as fh:
+                fh.write("keep")
+            os.symlink(victim, mod.desktop_entry_path(apps_dir))
+            res_sym = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", apps_dir, cfg_dir)
+            self.assertFalse(res_sym["ok"])
+            self.assertIn("unmanaged", res_sym["message"].lower())
+            with open(victim, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "keep")
+            os.unlink(mod.desktop_entry_path(apps_dir))
+
+            # 3. Restore failure on disable preserves backup and reports restore-failed honestly
+            mod.atomic_write_text(
+                bpath,
+                json.dumps({
+                    "schema": 1,
+                    "previousOwner": {
+                        "component": "plasmashell",
+                        "action": "activate application launcher",
+                        "componentFriendly": "Plasma",
+                        "actionFriendly": "Activate Launcher",
+                        "keys": [[meta], [alt_f1]],
+                    },
+                }),
+                mode=0o600,
+            )
+
+            class FailingRestoreRunner(FailingSetRunner):
+                def call(self, dest, obj_path, method, args, timeout=5):
+                    if method == "org.kde.KGlobalAccel.setForeignShortcutKeys":
+                        return False, "", "dbus restore error"
+                    return super().call(dest, obj_path, method, args, timeout)
+
+            res_rf = mod.disable_super_launcher(FailingRestoreRunner(), apps_dir, cfg_dir)
+            self.assertFalse(res_rf["ok"])
+            self.assertEqual(res_rf["status"], "restore-failed")
+            self.assertTrue(os.path.isfile(bpath), "Backup must be preserved when restore fails")
+
+        # 4. ShortcutService crash-recovery reconciliation gated on barConfigLoaded
+        ss_src = read("services/kwin/ShortcutService.qml")
+        self.assertIn("ConfigService.barConfigLoaded", ss_src)
+        self.assertIn("needsCrashReconcile", ss_src)
+
+        # 5. Arena Installer uninstall cleans up managed desktop entry (dry-run = no-op, real = cleaned)
+        arena = load_py_module("arena_installer_super_uninstall", "installer/arena_installer.py")
+        with tempfile.TemporaryDirectory(prefix="qskde-arena-super-uninst-") as tmp:
+            env = {
+                "HOME": tmp,
+                "XDG_DATA_HOME": os.path.join(tmp, ".local", "share"),
+                "XDG_CONFIG_HOME": os.path.join(tmp, ".config"),
+            }
+            paths = arena.Paths(env)
+            apps_dir = os.path.join(paths.data_home, "applications")
+            os.makedirs(apps_dir, exist_ok=True)
+            os.makedirs(paths.user_config_dir, exist_ok=True)
+            desk = os.path.join(apps_dir, arena._SUPER_SHORTCUT_DESKTOP_NAME)
+            with open(desk, "w", encoding="utf-8") as fh:
+                fh.write(mod.render_desktop_entry("/opt/qskde/toggle.sh"))
+            # Dry-run leaves file untouched
+            arena._cleanup_managed_super_shortcut(paths, dry_run=True)
+            self.assertTrue(os.path.isfile(desk))
+            # Real cleanup removes managed desktop file safely (even when D-Bus is absent)
+            with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": ""}, clear=False):
+                arena._cleanup_managed_super_shortcut(paths, dry_run=False)
+            self.assertFalse(os.path.exists(desk))
+
 
 # =============================================================================
 # PHASE 1.2 — SUPER+V CLIPBOARD HISTORY (NATIVE KLIPPER, ZERO LOGGING)
@@ -216,13 +342,15 @@ class TestSuperVClipboardIntegration(unittest.TestCase):
             "services/clipboard/ClipboardPolicy.js",
             """
 console.log(JSON.stringify({
-    nonKde: M.resolveMode({ isLiveKdeSession: false, enabled: true, externalOwnerActive: false, hostFailed: false, hostLoaded: false }),
-    externalPlasma: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: true, hostFailed: false, hostLoaded: false }),
-    externalEvenWhenDisabled: M.resolveMode({ isLiveKdeSession: true, enabled: false, externalOwnerActive: true, hostFailed: false, hostLoaded: false }),
-    disabledNoPlasma: M.resolveMode({ isLiveKdeSession: true, enabled: false, externalOwnerActive: false, hostFailed: false, hostLoaded: false }),
-    startingHost: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, hostFailed: false, hostLoaded: false }),
-    hostedReady: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, hostFailed: false, hostLoaded: true }),
-    hostFailed: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, hostFailed: true, hostLoaded: false }),
+    nonKde: M.resolveMode({ isLiveKdeSession: false, enabled: true, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: false }),
+    externalPlasma: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: true, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: false }),
+    externalEvenWhenDisabled: M.resolveMode({ isLiveKdeSession: true, enabled: false, externalOwnerActive: true, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: false }),
+    disabledNoPlasma: M.resolveMode({ isLiveKdeSession: true, enabled: false, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: false }),
+    uncheckedWait: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, ownerChecked: false, ownerCheckOk: false, hostFailed: false, hostLoaded: false }),
+    probeFailedClosed: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: false, hostFailed: false, hostLoaded: false }),
+    startingHost: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: false }),
+    hostedReady: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: true, hostFailed: false, hostLoaded: true }),
+    hostFailed: M.resolveMode({ isLiveKdeSession: true, enabled: true, externalOwnerActive: false, ownerChecked: true, ownerCheckOk: true, hostFailed: true, hostLoaded: false }),
 }));
 """,
         )
@@ -240,6 +368,13 @@ console.log(JSON.stringify({
         self.assertFalse(out["disabledNoPlasma"]["shouldLoadHost"])
         self.assertFalse(out["disabledNoPlasma"]["canOpenHistory"])
 
+        # Fail-closed before ownership check finishes OR if D-Bus ownership probe fails
+        self.assertEqual(out["uncheckedWait"]["mode"], "starting")
+        self.assertFalse(out["uncheckedWait"]["shouldLoadHost"])
+        self.assertEqual(out["probeFailedClosed"]["mode"], "unavailable")
+        self.assertFalse(out["probeFailedClosed"]["shouldLoadHost"])
+        self.assertFalse(out["probeFailedClosed"]["canOpenHistory"])
+
         self.assertEqual(out["startingHost"]["mode"], "starting")
         self.assertTrue(out["startingHost"]["shouldLoadHost"])
 
@@ -254,6 +389,9 @@ console.log(JSON.stringify({
         host = read("services/clipboard/KlipperHost.qml")
         self.assertIn("org.freedesktop.DBus.NameHasOwner", svc)
         self.assertIn('"org.kde.klipper"', svc)
+        self.assertIn("active: root.policyState.shouldLoadHost", svc)
+        self.assertIn("_ownerCheckOk", svc)
+        self.assertIn("_singletonInitializedInProcess", svc)
         self.assertIn("org.kde.klipper.klipper.showKlipperPopupMenu", svc)
         self.assertIn("import org.kde.plasma.private.clipboard", host)
         self.assertIn("KlipperInterface", host)
@@ -549,18 +687,91 @@ console.log(JSON.stringify({ allFollow, withOverrides, afterApplyAll, ab01Effect
 
     def test_02_all_shell_surfaces_bind_unified_background_opacity(self):
         expected_bindings = {
-            "modules/bar/Bar.qml": "ConfigService.barOpacity",
-            "modules/dock/Dock.qml": "ConfigService.dockOpacity",
-            "modules/launcher/LauncherWindow.qml": "ConfigService.launcherOpacity",
-            "modules/controlcenter/ControlCenterPopup.qml": "ConfigService.controlCenterOpacity",
-            "components/AnchoredPopup.qml": "ConfigService.popupOpacity",
-            "components/Tooltip.qml": "ConfigService.popupOpacity",
-            "modules/osd/BrightnessOSD.qml": "ConfigService.popupOpacity",
-            "modules/notifications/NotificationCard.qml": "ConfigService.popupOpacity",
-            "modules/settings/SettingsWindow.qml": "ConfigService.settingsOpacity",
+            "modules/bar/Bar.qml": ("ConfigService.barOpacity",),
+            "modules/dock/Dock.qml": ("ConfigService.dockOpacity",),
+            "modules/launcher/LauncherWindow.qml": ("ConfigService.launcherOpacity", "ConfigService.launcherScale"),
+            "modules/controlcenter/ControlCenterPopup.qml": ("ConfigService.controlCenterOpacity", "ConfigService.controlCenterScale"),
+            "components/AnchoredPopup.qml": ("ConfigService.popupOpacity", "property real uiScale: 1.0"),
+            "components/Tooltip.qml": ("ConfigService.popupOpacity",),
+            "modules/osd/BrightnessOSD.qml": ("ConfigService.popupOpacity",),
+            "modules/notifications/NotificationCard.qml": ("ConfigService.popupOpacity",),
+            "modules/settings/SettingsWindow.qml": ("ConfigService.settingsOpacity", "ConfigService.settingsScale"),
+            # Every individual quick popup binds BOTH its own independent opacity AND scale
+            "modules/bar/CalendarPopup.qml": ("ConfigService.calendarOpacity", "ConfigService.calendarScale"),
+            "modules/media/MediaPopup.qml": ("ConfigService.mediaPopupOpacity", "ConfigService.mediaPopupScale"),
+            "modules/bar/AudioPopup.qml": ("ConfigService.audioPopupOpacity", "ConfigService.audioPopupScale"),
+            "modules/bar/BrightnessPopup.qml": ("ConfigService.brightnessPopupOpacity", "ConfigService.brightnessPopupScale"),
+            "modules/bar/NetworkPopup.qml": ("ConfigService.networkPopupOpacity", "ConfigService.networkPopupScale"),
+            "modules/bar/BatteryPopup.qml": ("ConfigService.batteryPopupOpacity", "ConfigService.batteryPopupScale"),
+            "modules/bar/PowerPopup.qml": ("ConfigService.powerPopupOpacity", "ConfigService.powerPopupScale"),
+            "modules/dock/DockMenu.qml": ("ConfigService.menusOpacity", "ConfigService.menusScale"),
+            "modules/dock/WindowChooserPopup.qml": ("ConfigService.menusOpacity", "ConfigService.menusScale"),
+            "modules/dock/StackPopup.qml": ("ConfigService.menusOpacity", "ConfigService.menusScale"),
+            "modules/dock/StackMenu.qml": ("ConfigService.menusOpacity", "ConfigService.menusScale"),
+            "modules/bar/TrayModule.qml": ("ConfigService.menusOpacity", "ConfigService.menusScale"),
         }
-        for rel, token in expected_bindings.items():
-            self.assertIn(token, read(rel), f"{rel} must bind {token}")
+        for rel, tokens in expected_bindings.items():
+            src = read(rel)
+            for token in tokens:
+                self.assertIn(token, src, f"{rel} must bind {token}")
+
+    def test_03_independent_quick_popup_opacity_and_scale_controls(self):
+        out = run_node_module(
+            "services/config/SurfaceAppearance.js",
+            """
+// 1. Hierarchical opacity resolution: popup-specific -> shared "popup" -> globalOpacity
+let ov = M.setOverride({}, "popup", 0.65);
+ov = M.setOverride(ov, "calendar", 0.92);
+ov = M.setOverride(ov, "media", 0.50);
+const opChecks = {
+    calendar: M.effectiveOpacity("calendar", 0.78, ov),
+    media: M.effectiveOpacity("media", 0.78, ov),
+    audioInheritsShared: M.effectiveOpacity("audio", 0.78, ov),
+    barInheritsGlobal: M.effectiveOpacity("bar", 0.78, ov),
+    count: M.countOverrides(ov),
+};
+// Clearing all overrides resets EVERY popup back to globalOpacity
+const afterGlobalApply = M.clearAllOverrides();
+const allBackToGlobal = M.QUICK_POPUP_KEYS.every(k => M.effectiveOpacity(k, 0.78, afterGlobalApply) === 0.78);
+
+// 2. Independent quick-popup scale clamping & persistence
+let sc = {};
+sc = M.setScale(sc, "calendar", 1.25);
+sc = M.setScale(sc, "media", 0.60); // clamps to 0.80
+sc = M.setScale(sc, "power", 1.90); // clamps to 1.30
+sc = M.setScale(sc, "audio", 1.00); // default -> not stored as override
+const scaleChecks = {
+    calendar: M.effectiveScale("calendar", sc),
+    media: M.effectiveScale("media", sc),
+    power: M.effectiveScale("power", sc),
+    audio: M.effectiveScale("audio", sc),
+    networkDefault: M.effectiveScale("network", sc),
+    overrideCount: M.countScaleOverrides(sc),
+    hasCal: M.hasScaleOverride("calendar", sc),
+    hasAudio: M.hasScaleOverride("audio", sc),
+};
+const loaded = M.loadBarAppearance({ globalOpacity: 0.74, surfaceOpacityOverrides: ov, surfaceScales: sc }, {});
+
+console.log(JSON.stringify({ opChecks, allBackToGlobal, scaleChecks, loadedScales: loaded.scales, loadedOverrides: loaded.overrides }));
+""",
+        )
+        self.assertAlmostEqual(out["opChecks"]["calendar"], 0.92, places=2)
+        self.assertAlmostEqual(out["opChecks"]["media"], 0.50, places=2)
+        self.assertAlmostEqual(out["opChecks"]["audioInheritsShared"], 0.65, places=2)
+        self.assertAlmostEqual(out["opChecks"]["barInheritsGlobal"], 0.78, places=2)
+        self.assertEqual(out["opChecks"]["count"], 3)
+        self.assertTrue(out["allBackToGlobal"])
+
+        self.assertAlmostEqual(out["scaleChecks"]["calendar"], 1.25, places=2)
+        self.assertAlmostEqual(out["scaleChecks"]["media"], 0.80, places=2)
+        self.assertAlmostEqual(out["scaleChecks"]["power"], 1.30, places=2)
+        self.assertAlmostEqual(out["scaleChecks"]["audio"], 1.00, places=2)
+        self.assertAlmostEqual(out["scaleChecks"]["networkDefault"], 1.00, places=2)
+        self.assertEqual(out["scaleChecks"]["overrideCount"], 3)
+        self.assertTrue(out["scaleChecks"]["hasCal"])
+        self.assertFalse(out["scaleChecks"]["hasAudio"])
+        self.assertEqual(out["loadedScales"], {"calendar": 1.25, "media": 0.8, "power": 1.3})
+        self.assertAlmostEqual(out["loadedOverrides"]["calendar"], 0.92, places=2)
 
 
 # =============================================================================

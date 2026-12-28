@@ -9,14 +9,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: I18n.tr("audio.title")
-    implicitWidth: 332
-    implicitHeight: Math.min(popupLayout.implicitHeight + 28, 520)
+    backgroundOpacity: ConfigService.audioPopupOpacity
+    uiScale: ConfigService.audioPopupScale
+    implicitWidth: root.clampPopupWidth(root.sp(332, 266))
+    implicitHeight: root.clampPopupHeight(Math.min(popupLayout.implicitHeight + root.sp(28, 20), root.sp(520, 400)))
 
     ColumnLayout {
         id: popupLayout
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: root.sp(14, 10)
+        spacing: root.sp(10, 7)
 
         // Output Header
         RowLayout {
@@ -121,7 +123,7 @@ AnchoredPopup {
             id: popupOutScroll
             visible: AudioService.outputDevices.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(popupOutCol.implicitHeight, 120)
+            Layout.preferredHeight: Math.min(popupOutCol.implicitHeight, root.sp(120, 92))
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -138,7 +140,7 @@ AnchoredPopup {
                         required property var modelData
                         readonly property bool isSelected: Boolean(AudioService.defaultSink && modelData && AudioService.defaultSink.id === modelData.id)
                         Layout.fillWidth: true
-                        implicitHeight: 30
+                        implicitHeight: root.sp(30, 24)
                         radius: Theme.radiusSmall
                         color: outRow.isSelected
                             ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
@@ -242,7 +244,7 @@ AnchoredPopup {
             id: popupInScroll
             visible: AudioService.inputDevices.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(popupInCol.implicitHeight, 100)
+            Layout.preferredHeight: Math.min(popupInCol.implicitHeight, root.sp(100, 78))
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -259,7 +261,7 @@ AnchoredPopup {
                         required property var modelData
                         readonly property bool isSelected: Boolean(AudioService.defaultSource && modelData && AudioService.defaultSource.id === modelData.id)
                         Layout.fillWidth: true
-                        implicitHeight: 30
+                        implicitHeight: root.sp(30, 24)
                         radius: Theme.radiusSmall
                         color: inRow.isSelected
                             ? Theme.alpha(Theme.accent, Theme.isDarkTheme ? 0.22 : 0.14)

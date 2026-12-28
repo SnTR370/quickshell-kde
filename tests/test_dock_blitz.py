@@ -195,8 +195,12 @@ Scope {
         self.assertIn("function sanitizeDockPinned(list)", cfg_service_qml)
         self.assertIn("function movePinnedApp(appId, direction)", app_service_qml)
         self.assertIn("function reorderPinnedApps(fromIndexOrAppId, toIndexOrAppId)", app_service_qml)
+        with open(os.path.join(REPO_DIR, "services/i18n/translations/en.js"), encoding="utf-8") as fh:
+            en_catalog = fh.read()
         self.assertIn('root.isVerticalDock ? I18n.tr("dock.moveUp") : I18n.tr("dock.moveLeft")', self.menu_qml)
         self.assertIn('root.isVerticalDock ? I18n.tr("dock.moveDown") : I18n.tr("dock.moveRight")', self.menu_qml)
+        for token in ('"dock.moveUp": "Move Up"', '"dock.moveDown": "Move Down"', '"dock.moveLeft": "Move Left"', '"dock.moveRight": "Move Right"'):
+            self.assertIn(token, en_catalog)
 
     def test_11_runtime_window_cycling_forward_reverse_and_edge_cases(self):
         """Live QML Runtime Test: Verify forward/reverse wheel window cycling, 0/1/multi windows, window close/open during cycle, and stale indices."""
