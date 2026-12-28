@@ -10,7 +10,7 @@ var NAV_GROUPS = [
         pages: [
             { id: "appearance", title: "Appearance", subtitle: "Themes, glass blur, and motion preferences", icon: "preferences-desktop-theme" },
             { id: "layout", title: "Desktop Layout", subtitle: "Preview and apply ready-made Bar and Dock arrangements", icon: "preferences-desktop" },
-            { id: "bar", title: "Top Bar", subtitle: "Panel visibility, size, opacity, surface mode, and placement", icon: "view-top-bottom" },
+            { id: "bar", title: "Top Bar", subtitle: "Panel visibility, size, opacity, surface mode, and placement", icon: "view-split-top-bottom" },
             { id: "dock", title: "Dock", subtitle: "Appearance, hide behavior, magnification, live previews, and stacks", icon: "view-grid" },
             { id: "controlcenter", title: "Control Center", subtitle: "Independent popup scale and glass background opacity", icon: "configure" }
         ]
@@ -230,4 +230,111 @@ function searchSettings(rawQuery) {
         return a.title.localeCompare(b.title);
     });
     return scored.slice(0, 10);
+}
+
+function _uniqueNonEmptyNames(names) {
+    var out = [];
+    if (!Array.isArray(names)) return out;
+    for (var i = 0; i < names.length; i++) {
+        var name = String(names[i] || "").trim();
+        if (name.length > 0 && out.indexOf(name) === -1) {
+            out.push(name);
+        }
+    }
+    return out;
+}
+
+function isMonitorIncluded(screenName, filter) {
+    var name = String(screenName || "").trim();
+    if (name.length === 0) return false;
+    if (!filter || filter === "all" || filter === "primary" || filter === "default") return true;
+    if (Array.isArray(filter)) {
+        if (filter.length === 0) return true;
+        return filter.indexOf(name) !== -1;
+    }
+    if (typeof filter === "string") {
+        return filter === name;
+    }
+    return false;
+}
+
+// Summarize current monitor filter against connected output names so Displays
+// UI can display exact multi-selection state (including when "all" is active).
+function summarizeMonitorSelection(filter, connectedNames) {
+    var connected = _uniqueNonEmptyNames(connectedNames);
+    var included = [];
+    for (var i = 0; i < connected.length; i++) {
+        if (isMonitorIncluded(connected[i], filter)) {
+            included.push(connected[i]);
+        }
+    }
+    var isAllToken = !filter || filter === "all" || filter === "primary" || filter === "default"
+        || (Array.isArray(filter) && filter.length === 0);
+    var allSelected = connected.length > 0 ? (included.length === connected.length) : isAllToken;
+    return {
+        isAllToken: isAllToken,
+        allSelected: allSelected,
+        includedCount: included.length,
+        totalCount: connected.length,
+        includedNames: included
+    };
+}
+
+// Pure multi-selection toggle matching ConfigService.toggleBarMonitor /
+// toggleDockMonitor semantics:
+// - Never permits removing the last active connected output (no silent empty
+//   list and no surprise re-enabling of excluded monitors).
+// - Selecting every connected output normalizes cleanly to "all".
+function toggleMonitorSelection(currentFilter, screenName, connectedNames) {
+    var target = String(screenName || "").trim();
+    if (target.length === 0) {
+        return { changed: false, nextFilter: currentFilter, blockedLast: false };
+    }
+    var connected = _uniqueNonEmptyNames(connectedNames);
+    var currentList = [];
+    if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
+        currentList = connected.slice();
+    } else if (Array.isArray(currentFilter)) {
+        if (currentFilter.length === 0) {
+            currentList = connected.slice();
+        } else {
+            currentList = _uniqueNonEmptyNames(currentFilter);
+        }
+    } else if (typeof currentFilter === "string") {
+        currentList = _uniqueNonEmptyNames([currentFilter]);
+    }
+
+    var idx = currentList.indexOf(target);
+    if (idx !== -1) {
+        var remaining = currentList.slice();
+        remaining.splice(idx, 1);
+        if (connected.length > 0) {
+            var remainingConnected = 0;
+            for (var i = 0; i < connected.length; i++) {
+                if (remaining.indexOf(connected[i]) !== -1) remainingConnected += 1;
+            }
+            if (remainingConnected === 0) {
+                return { changed: false, nextFilter: currentFilter, blockedLast: true };
+            }
+        } else if (remaining.length === 0) {
+            return { changed: false, nextFilter: currentFilter, blockedLast: true };
+        }
+        currentList = remaining;
+    } else {
+        currentList.push(target);
+    }
+
+    var coversAllConnected = connected.length > 0;
+    for (var j = 0; j < connected.length; j++) {
+        if (currentList.indexOf(connected[j]) === -1) {
+            coversAllConnected = false;
+            break;
+        }
+    }
+
+    return {
+        changed: true,
+        nextFilter: coversAllConnected ? "all" : currentList,
+        blockedLast: false
+    };
 }

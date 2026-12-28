@@ -146,6 +146,7 @@ ColumnLayout {
 
                             SvgIcon {
                                 icon: presetBtn.modelData.icon
+                                fallbackIcon: "preferences-desktop"
                                 size: 14
                                 color: Theme.primary
                             }

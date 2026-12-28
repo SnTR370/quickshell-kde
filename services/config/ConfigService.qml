@@ -767,36 +767,80 @@ Singleton {
         saveBarConfig();
     }
 
-    function toggleBarMonitor(screenName) {
-        if (!screenName) return;
+    function _computeToggledMonitors(currentFilter, screenName) {
+        const target = String(screenName || "").trim();
+        if (target.length === 0) {
+            return { changed: false, nextFilter: currentFilter, blockedLast: false };
+        }
         const screens = Quickshell.screens || [];
+        const connected = [];
+        for (let i = 0; i < screens.length; i++) {
+            const name = screens[i] && screens[i].name ? String(screens[i].name).trim() : "";
+            if (name.length > 0 && connected.indexOf(name) === -1) {
+                connected.push(name);
+            }
+        }
         let currentList = [];
-        if (root.barMonitors === "all") {
-            for (let i = 0; i < screens.length; i++) {
-                currentList.push(screens[i].name);
+        if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
+            currentList = connected.slice();
+        } else if (Array.isArray(currentFilter)) {
+            if (currentFilter.length === 0) {
+                currentList = connected.slice();
+            } else {
+                for (let i = 0; i < currentFilter.length; i++) {
+                    const entry = String(currentFilter[i] || "").trim();
+                    if (entry.length > 0 && currentList.indexOf(entry) === -1) {
+                        currentList.push(entry);
+                    }
+                }
             }
-        } else if (Array.isArray(root.barMonitors)) {
-            currentList = root.barMonitors.slice();
-        } else if (typeof root.barMonitors === "string") {
-            currentList = [root.barMonitors];
+        } else if (typeof currentFilter === "string") {
+            const trimmed = currentFilter.trim();
+            if (trimmed.length > 0) currentList = [trimmed];
         }
 
-        const idx = currentList.indexOf(screenName);
+        const idx = currentList.indexOf(target);
         if (idx !== -1) {
-            if (currentList.length <= 1) {
-                root.setBarMonitors("all");
-                return;
+            const remaining = currentList.slice();
+            remaining.splice(idx, 1);
+            if (connected.length > 0) {
+                let remainingConnected = 0;
+                for (let i = 0; i < connected.length; i++) {
+                    if (remaining.indexOf(connected[i]) !== -1) remainingConnected += 1;
+                }
+                if (remainingConnected === 0) {
+                    // Never allow removing the last active connected monitor:
+                    // avoids hiding all surfaces or unexpectedly re-enabling excluded outputs.
+                    return { changed: false, nextFilter: currentFilter, blockedLast: true };
+                }
+            } else if (remaining.length === 0) {
+                return { changed: false, nextFilter: currentFilter, blockedLast: true };
             }
-            currentList.splice(idx, 1);
+            currentList = remaining;
         } else {
-            currentList.push(screenName);
+            currentList.push(target);
         }
 
-        if (currentList.length >= screens.length && screens.length > 0) {
-            root.setBarMonitors("all");
-        } else {
-            root.setBarMonitors(currentList);
+        let coversAllConnected = connected.length > 0;
+        for (let i = 0; i < connected.length; i++) {
+            if (currentList.indexOf(connected[i]) === -1) {
+                coversAllConnected = false;
+                break;
+            }
         }
+
+        return {
+            changed: true,
+            nextFilter: coversAllConnected ? "all" : currentList,
+            blockedLast: false
+        };
+    }
+
+    function toggleBarMonitor(screenName) {
+        const result = root._computeToggledMonitors(root.barMonitors, screenName);
+        if (!result.changed) return false;
+        root.setBarMonitors(result.nextFilter);
+        return true;
     }
 
     function setBlurEnabled(b) {
@@ -1127,35 +1171,10 @@ Singleton {
     }
 
     function toggleDockMonitor(screenName) {
-        if (!screenName) return;
-        const screens = Quickshell.screens || [];
-        let currentList = [];
-        if (root.dockMonitors === "all") {
-            for (let i = 0; i < screens.length; i++) {
-                currentList.push(screens[i].name);
-            }
-        } else if (Array.isArray(root.dockMonitors)) {
-            currentList = root.dockMonitors.slice();
-        } else if (typeof root.dockMonitors === "string") {
-            currentList = [root.dockMonitors];
-        }
-
-        const idx = currentList.indexOf(screenName);
-        if (idx !== -1) {
-            if (currentList.length <= 1) {
-                root.setDockMonitors("all");
-                return;
-            }
-            currentList.splice(idx, 1);
-        } else {
-            currentList.push(screenName);
-        }
-
-        if (currentList.length >= screens.length && screens.length > 0) {
-            root.setDockMonitors("all");
-        } else {
-            root.setDockMonitors(currentList);
-        }
+        const result = root._computeToggledMonitors(root.dockMonitors, screenName);
+        if (!result.changed) return false;
+        root.setDockMonitors(result.nextFilter);
+        return true;
     }
 
     function isDockPinned(appId) {

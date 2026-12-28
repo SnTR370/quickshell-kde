@@ -443,6 +443,7 @@ Variants {
 
                                                     SvgIcon {
                                                         icon: srRow.modelData.icon
+                                                        fallbackIcon: "preferences-desktop"
                                                         size: 13
                                                         color: Theme.primary
                                                     }
@@ -563,6 +564,7 @@ Variants {
 
                                                         SvgIcon {
                                                             icon: navItem.modelData.icon
+                                                            fallbackIcon: "preferences-desktop"
                                                             size: 15
                                                             color: navItem.isCurrent ? Theme.primary : Theme.foregroundMuted
                                                         }

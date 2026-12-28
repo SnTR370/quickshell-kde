@@ -273,7 +273,7 @@ ColumnLayout {
 
             IconButton {
                 text: "Top Bar Appearance"
-                icon: "view-top-bottom"
+                icon: "view-split-top-bottom"
                 size: 30
                 radius: Theme.radiusSmall
                 backgroundColor: Theme.subtleFill
