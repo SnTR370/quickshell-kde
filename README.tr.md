@@ -6,15 +6,15 @@
 
 **Quickshell (Qt 6 / QML) ile geliştirilmiş, KWin Wayland üzerinde KDE Plasma 6 için birleştirilebilir masaüstü kabuğu.** KDE masaüstü ortamını koruyarak bar, dock, başlatıcı, hızlı ayarlar ve diğer masaüstü yüzeylerini kendi düzenine göre şekillendir.
 
-[English](README.md) · [Türkçe](README.tr.md) · [Sürüm (`ab.0.03v`)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.03v) · [Sürüm notları](docs/releases/ab.0.03v.md) · [Belgeler](#belgeler) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
+[English](README.md) · [Türkçe](README.tr.md) · [Sürüm (`ab.0.1`)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Sürüm notları](docs/releases/ab.0.1.md) · [Belgeler](#belgeler) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
 
-[![Ön sürüm: ab.0.03v](https://img.shields.io/badge/pre--release-ab.0.03v-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.03v)
+[![Ön sürüm: ab.0.1](https://img.shields.io/badge/pre--release-ab.0.1-287da8)](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1)
 [![Kanal: alpha/beta](https://img.shields.io/badge/channel-alpha%2Fbeta-d97706)](CHANGELOG.md)
 [![Doğrulama: varsayılan güvenli](https://img.shields.io/badge/validation-safe--by--default-16835d)](#sürüm-doğrulaması)
 [![Lisans: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 > [!IMPORTANT]
-> **Üçüncü birleşik geliştirme ön sürümü — `ab.0.03v` (24 Aralık 2026).** Deneysel bir ön sürümdür; **günlük kullanım için onaylanmış (certified daily-driver) bir sürüm değildir.** Mevcut Plasma düzenini bozmadan kontrollü bir KDE Wayland oturumunda değerlendir.
+> **Geliştirme ön sürümü — `ab.0.1` (28 Aralık 2026).** Ön sürüm olarak yayımlanmıştır; **evrensel olarak onaylanmış kararlı bir üretim sürümü değildir.** Bakımcının Arch Linux / KDE Plasma 6 / KWin Wayland çift ekran ortamında kabul testlerinden geçmiştir; mevcut Plasma düzenini bozmadan kontrollü bir KDE Wayland oturumunda değerlendir.
 
 ## Masaüstün, düzenin.
 
@@ -33,13 +33,13 @@ quickshell-kde, KDE ekosisteminden ayrılmadan özelleştirilebilir bir kabuk is
 
 | Yüzey | Birleşik kaynak ağacındaki yetenekler |
 | --- | --- |
-| **Bar** | Yüzen veya sabit, dört kenar yerleşimi, modül yuvaları, çalışma alanları, sistem çekmecesi ve taşma menüsü. |
-| **Dock** | Otomatik gizleme / Intellihide, ikon büyütme, çalışan uygulama göstergeleri, sürükleyerek sıralama, yığınlar, klavye navigasyonu ve pencere eylemleri. |
-| **Başlatıcı** | İndekslenmiş masaüstü uygulamalarında Spotlight tarzı arama. |
-| **Kontrol Merkezi** | Yerel servislerle ses, parlaklık, medya ve oturum kontrollerine hızlı erişim. |
-| **Açılır pencereler ve OSD** | Çıpalı menüler, bağlamsal pencere seçimi ve ekran üzeri geri bildirim. |
-| **Ayarlar ve temalar** | Yüzey ve monitör seçimi, JSON temaları, Everyday / Classic / Minimal düzen önayarları. |
-| **Bildirimler** | İsteğe bağlı bildirim sunucusu; Plasma ile çakışmayı önlemek için varsayılan olarak kapalı. |
+| **Bar** | Yüzen veya sabit, Alan Ayırma (Reserve Space) veya Katman (Overlay) politikası, dört kenar yerleşimi, özelleştirilebilir yükseklik ve cam opaklığı, bütünleşik Takvim, Ağ/Ses/Pil/Parlaklık hızlı açılır pencereleri, çalışma alanları, sistem çekmecesi ve sıfır ekran dahil bağımsız monitör ataması. |
+| **Dock** | Akıcı `SmoothedAnimation` ikon büyütme, KDE yerel PipeWire canlı pencere önizlemeleri, Otomatik gizleme / Intellihide, özelleştirilebilir ikon boyutu ve cam opaklığı, monitör bazlı profiller, çalışan göstergeler, sürükleyerek sıralama, klasör/uygulama yığınları, klavye navigasyonu ve Meta+1..9 kısayolları. |
+| **Başlatıcı** | Ekran sınırlarına uyumlu masaüstü açılır penceresi, hızlı uygulama araması, kategoriler, klavye navigasyonu ve dış tıklama/Escape ile kapanma. |
+| **Kontrol Merkezi** | Kabuk içi Ağ, Ses aygıtları/seviyesi, bağımsız çoklu ekran Parlaklık, Pil/Güç profilleri, Medya ve KDE onaylı oturum eylemleri; özelleştirilebilir düzen ölçeği ve cam opaklığı. |
+| **Açılır pencereler ve OSD** | Wayland `grabFocus` çıpalı menüler, pasif üzerine gelme önizlemeleri ve KDE Plasma'da yinelenmeyen yerel OSD varsayılanı (isteğe bağlı bağımsız OSD tercihi). |
+| **Ayarlar ve temalar** | Sekiz kanonik kategorili ve eşanlamlı aramalı yeniden tasarlanmış Ayarlar penceresi, `Aether Glass` / `Aether Light` + beş yerleşik tema, KWin bulanıklığı, Azaltılmış Hareket ve `Everyday` / `Classic` / `Minimal` düzen önayarları. |
+| **Bildirimler** | İsteğe bağlı bağımsız bildirim sunucusu; KDE Plasma bildirimleriyle çakışmamak için varsayılan olarak kapalı. |
 
 KWin entegrasyonunun merkezinde `KWinService` ve `WindowService` bulunur. İsteğe bağlı derlenmiş olay köprüsü (protokol 2), anlık durum sorgularıyla yapılan senkronizasyonu destekler ve olay güdümlü etkinleştirme yoklama azaltımını açar; kaynak sürümle birlikte derlenmiş `.so` ikili dosyaları dağıtılmaz (`libkwineventbridgeplugin.so` ve `libkwineventbridge.so` birlikte `services/kwin/bridge/` içinden yerel olarak derlenmelidir).
 
@@ -53,10 +53,10 @@ Henüz gerçek masaüstü ekran görüntüleri eklenmedi. Üstteki banner proje 
 
 Hedef: Linux, KDE Plasma 6 / KWin Wayland, Quickshell **0.3.2+**, Qt 6 ve Python 3.9+. Depo, Arch Linux'u referans ortamı olarak belgeler; diğer dağıtımlar bu sürüm için doğrulanmış sayılmaz. [Çalışma zamanı gereksinimleri](docs/INSTALLATION.md).
 
-Yayımlanan ön sürüm etiketini (`ab.0.03v`) klonla:
+Yayımlanan ön sürüm etiketini (`ab.0.1`) klonla:
 
 ```sh
-git clone --branch ab.0.03v https://github.com/SnTR370/quickshell-kde.git
+git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
 python3 installer/arena_installer.py install . --dry-run
@@ -75,45 +75,43 @@ Kabuk çalıştığında gerçek masaüstü oturumunda eylemler yürütür; **bi
 
 ## Sürüm doğrulaması
 
-`ab.0.03v` ön sürümü, yetki verilen dört AB-003 çalışmasının tamamını `a.b-0.02v` (`62758983`) tabanı üzerine birleştirir: servis regresyon düzeltmeleri (bildirim zaman aşımı birimleri, reaktif çoklu ekran parlaklığı), yerel arayüz güvenliği (KDE `org.kde.LogoutPrompt` onayı, `Qt.color()` doğrulamalı ve uygulama sonrası kalıcılıklı asenkron `FileView` tema yükleme), KWin köprü güvenilirliği (sınırlı pozitif D-Bus bütçeleri, tüketici onaylı anlık görüntü hazırlığı, KWin sahip değişimi geçersiz kılma, temizlik sahipliği) ve süreç-çökme kurtarmalı Arena Installer v0.2.
+`ab.0.1` ön sürümü, `ab.0.03v` (`1034b5a`) AB-003 güvenilirlik temeli üzerine tam ürün deneyimi yenilemesini getirir: modern yarı saydam cam temaları (`Aether Glass`, `Aether Light`, `Breeze Light`), akıcı `SmoothedAnimation` dock büyütme, KDE yerel PipeWire canlı pencere önizlemeleri, Wayland `grabFocus` menü kapanması ve sınırlı Başlatıcı, kabuk içi hızlı ayarlar (Ağ, Ses, bağımsız çoklu ekran Parlaklık, Pil/Güç, bütünleşik Takvim), bağımsız Üst Bar/Dock/Kontrol Merkezi özelleştirmesi ve arama, düzen önayarları, monitör bazlı Dock profilleri ile sıfır Üst Bar ekranı dahil (`"none"`) bağımsız monitör atamalı 8 kategorili yeni Ayarlar uygulaması.
 
-| Doğrulanan entegrasyon kapsamı (`ab.0.03v`, çalışma zamanı opt-in'leri kapalı) | Sonuç |
+| Doğrulanan sürüm kapsamı (`ab.0.1`, çalışma zamanı opt-in'leri kapalı) | Sonuç |
 | --- | ---: |
-| Yetkilendirilmiş AB-003 gönderimleri | Dördü de entegre edildi (`417216bc`, `228bb6f8`, `53416bf6`, `82c72991` + `8343ff07`) |
-| Tam varsayılan güvenli keşif (`python3 -m unittest discover -s tests`) | 595 başarılı, 43 atlanan, 0 hata |
+| Tam varsayılan güvenli keşif (`python3 -m unittest discover -s tests`) | 751 keşfedildi: 703 başarılı, 48 atlanan, 0 hata |
+| Kontrol Merkezi modül paketi (`modules/controlcenter/test_controlcenter.py`) | 9 keşfedildi: 8 başarılı, 1 atlanan, 0 hata |
 | RUSH denetleyici paketi (`python3 -m unittest discover -s tools/rush/tests`) | 42 başarılı, 0 hata |
-| QML sözdizimi doğrulaması (`shell.qml`, değişen QML dosyaları ve depo taraması) | Başarılı (0 sözdizimi hatası) |
-| Her iki yerel köprü paylaşılan kütüphanesi (`services/kwin/bridge/`, gitignored) | Derlendi ve bağlandı (Qt 6.12 ABI ve protokol-2 doğrulandı) |
+| QML lint doğrulaması (`qmllint`, Qt 6 ve Qt 5) | 88 QML dosyası lint'ten geçti (çıkış 0) |
+| Arena Installer paketleme taraması (`installer/arena_installer.py`) | 160 izlenen çalışma zamanı dosyası doğrulandı, eksik QML/JS/tema yok |
+| Bakımcı çift ekran masaüstü kabul testleri | Arch Linux / KDE Plasma 6 / KWin Wayland üzerinde geçti |
 
-Bu kayıt yerel ve **varsayılan güvenli** doğrulamadır (tüm offscreen, iç içe KWin Wayland rig ve canlı oturum opt-in'leri kapalıdır); **CI rozeti, çalışma zamanı eklenti yükleme kanıtı veya günlük kullanım sertifikasyonu değildir.** Önceki `a.b-0.02v` ve `a.b-0.01v` tabanları için [CHANGELOG.md](CHANGELOG.md) dosyasına bak.
+Bu kayıt yerel ve **varsayılan güvenli** doğrulama ile bakımcının çift ekranlı masaüstü kabul testlerini yansıtır; **CI rozeti veya evrensel kararlı üretim sertifikasyonu değildir.** Önceki `ab.0.03v`, `a.b-0.02v` ve `a.b-0.01v` tabanları için [CHANGELOG.md](CHANGELOG.md) dosyasına bak.
 
 - **Varsayılan güvenli testler ve Colosseum** — standart `unittest` keşfi yalnızca statik sözleşmeleri, deterministik fixture'ları, saf JS testlerini, `qmllint` ve sahte (mock) testleri çalıştırır; çalışma zamanı paketleri kısıtlı özel D-Bus yapılandırmasıyla açık `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` veya `QS_KDE_LIVE_SESSION_TESTS=1` opt-in'i gerektirir (`AGENTS.md`, [izolasyon raporu](docs/development/COLOSSEUM_TEST_ISOLATION_WAVE2.md)). Bu yardımcılar tek başına güvenlik sandbox'ı değildir.
 - **Arena** — sürümlendirilmiş kurulum, güncelleme, geri alma, `repair`, `deactivate`, `activate`, `prune`, `doctor` ve sahipliğe dayalı kaldırma. [Kurulum aracı kılavuzu](installer/README.md).
 
 ### Bakımcı çalışma zamanı gözlemleri
 
-KDE Plasma 6 / KWin Wayland üzerinde kontrollü pilot değerlendirmede gözlemlenenler:
+Arch Linux / KDE Plasma 6 / KWin Wayland üzerinde çift ekranlı fiziksel masaüstü kabul testlerinde doğrulananlar:
 
-- Kabuk başarıyla başlatılıyor.
-- Sabit dock girdisi çalışıyor.
-- Temel otomatik gizleme (autohide) ve intellihide çalışıyor.
-- Yinelenen uygulama başlatması gözlemlenmedi.
-- Pencere yönetimi, ses ve parlaklık kontrolleri çalışıyor.
-- Her iki monitör doğru konumlanıyor.
-- Aynı pilot yapılandırma dizini yeniden kullanıldığında tema/ayar kalıcılığı çalışıyor.
+- Modern cam temaları (`Aether Glass`, `Aether Light`) ve Üst Bar, Dock ile Kontrol Merkezi boyut/ölçek ve arka plan opaklığı özelleştirmeleri canlı uygulanıyor ve yeniden başlatma sonrası korunuyor.
+- Akıcı dock büyütme, takılmadan kapanan canlı PipeWire pencere önizlemeleri ve otomatik gizleme/intellihide/sabit dock modları beklenen biçimde çalışıyor.
+- Üst Bar çalışma alanı ayırma ve katman modu, sınırlı Başlatıcı kapanması ve Wayland menü odak davranışı her iki ekranda tutarlı çalışıyor.
+- Kabuk içi Ağ, Ses, bağımsız çoklu ekran Parlaklık, Pil ve Takvim etkileşimleri yinelenen KDE OSD'si olmadan çalışıyor.
+- 8 kategorili yeni Ayarlar, eşanlamlı arama, düzen önayarları, monitör bazlı Dock profilleri ve sıfır Üst Bar ekranı dahil bağımsız monitör ataması kabul testlerinden geçti.
 
 ### Bilinen sınırlamalar ve henüz doğrulanmayanlar
 
-`ab.0.03v` **günlük kullanım için onaylanmış bir sürüm değildir.** Bu ön sürümle açıklanan bilinen sınırlamalar:
+`ab.0.1` bir **ön sürüm** olarak yayımlanır; evrensel olarak onaylanmış kararlı üretim sürümü değildir. Açıklanan bilinen sınırlamalar:
 
-- Yerel olarak derlenen KWin olay köprüsü eklentisi çalışma zamanında yüklenemedi; anlık görüntü geri dönüşü (snapshot fallback) kullanıldı.
-- Ana sistemdeki Quickshell bir Qt yama-sürümü uyuşmazlığı bildiriyor.
-- Açılır pencere (popup) kapanma, yinelenen OSD, küçültme animasyonu hedefi, yüzen bar ve tekerlek etkinleştirme sorunları gözlemlendi.
-- Canlı önizleme (live preview) dahil değildir (`feat/dock-preview-productization-ab002` ve `test/installed-runtime-ab002` kapsam dışındadır).
-- Yalıtılmış pilot ortamında karışık uygulama temaları gözlemlendi; kök neden henüz doğrulanmadı.
-- Otomatik opt-in çalışma zamanı test paketleri (`QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, `QS_KDE_LIVE_SESSION_TESTS=1`) entegrasyon sırasında çalıştırılmadı; CI ve gerçek ekran görüntüleri henüz hazır değildir.
+- Bakımcı ortamındaki Quickshell, Qt 6.12.0 ile derlenmiş olup sistem Qt 6.12.1 üzerinde çalıştığı için Qt yama-sürümü uyuşmazlığı bildiriyor.
+- Test edilen ortamda `PowerProfiles` servisi mevcut değildir (desteklenmediğinde arayüz bunu dürüstçe gösterir).
+- Flatpak Discord (`xdg-dbus-proxy`) kaynaklı üst akış `StatusNotifierItem` (`IconName`) uyarıları QS-KDE dışında devam etmektedir.
+- Çalışma zamanı doğrulaması bakımcının test ettiği Arch Linux / KDE Plasma 6 / KWin Wayland çift ekran kurulumuyla sınırlıdır; diğer dağıtımlar ve donanımlar onaylanmamıştır.
+- 48 opt-in otomatik çalışma zamanı entegrasyon testi (`QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1`, `QS_KDE_LIVE_SESSION_TESTS=1`) sürüm doğrulamasında çalıştırılmamıştır; otomatik CI ve gerçek masaüstü ekran görüntüleri henüz beklemededir.
 
-[Sürüm notları](docs/releases/ab.0.03v.md) · [Entegrasyon raporu](docs/development/AB003_FINAL_INTEGRATION_REPORT.md) · [Değişiklik günlüğü](CHANGELOG.md)
+[Sürüm notları](docs/releases/ab.0.1.md) · [Ayarlar raporu](docs/development/AB01_SETTINGS_EXPERIENCE_REPORT.md) · [Hızlı Etkileşimler raporu](docs/development/AB01_NATIVE_QUICK_INTERACTIONS_REPORT.md) · [Değişiklik günlüğü](CHANGELOG.md)
 
 ## Mimari
 

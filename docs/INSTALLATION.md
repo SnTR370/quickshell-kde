@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Türkçe](../README.tr.md) · [Arena installer](../installer/README.md)
 
-The target platform for `ab.0.03v` (experimental pre-release; not a certified daily-driver release) is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. Evaluate it in a controlled KDE Wayland session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
+The target platform for `ab.0.1` (development pre-release; not a universally certified stable production release) is Linux with KDE Plasma 6 / KWin Wayland. Arch Linux is the project's documented reference distribution. Evaluate it in a controlled KDE Wayland session or VM before attempting daily use. Do not remove your existing Plasma panels or alter your system configuration just to try the shell.
 
 ## Requirements
 
@@ -29,7 +29,7 @@ Package names are guidance, not an instruction to install blindly. Use trusted d
 
 ## Evaluate a release
 
-From a cloned release tag (`ab.0.03v`), review the source and verify the dependencies before changing anything:
+From a cloned release tag (`ab.0.1`), review the source and verify the dependencies before changing anything:
 
 ```sh
 python3 installer/arena_installer.py doctor
@@ -94,6 +94,6 @@ python3 installer/arena_installer.py uninstall --dry-run
 
 The documented development tools include `qmllint`, `qmltestrunner`, Python `unittest`, `dbus-run-session`, Node.js for pure JS tests, and KWin virtual-compositor rigs. Building the optional bridge plugin requires CMake (`>= 3.21`), a C++17 compiler, and compatible Qt 6 (`>= 6.6`) `Qml`/`DBus` development headers matching Quickshell's Qt 6 line. See [DEVELOPMENT.md](../DEVELOPMENT.md), [AGENTS.md](../AGENTS.md) and the [bridge guide](../services/kwin/bridge/README.md).
 
-Default `python3 -m unittest discover -s tests` runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks. Offscreen QML, nested KWin rigs and live-session tests require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` opt-ins and should be run only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. For `ab.0.03v`, integration verification used the complete safe-by-default test discovery suite (`595 passed, 43 skipped, 0 failed`), RUSH suite (`42 passed`), `qmllint` syntax validation, and a fresh local native bridge compile/link check; in controlled maintainer pilot evaluation the shell ran using snapshot fallback (the native bridge plugin failed to load at runtime and host Quickshell reported a Qt patch-version mismatch). See the [release notes](releases/ab.0.03v.md), [changelog](../CHANGELOG.md), and [AB-003 integration report](development/AB003_FINAL_INTEGRATION_REPORT.md).
+Default `python3 -m unittest discover -s tests` runs only static contracts, deterministic fixtures, pure JS tests, `qmllint`, and mocks. Offscreen QML, nested KWin rigs and live-session tests require explicit `QS_KDE_OFFSCREEN_TESTS=1`, `QS_KDE_WAYLAND_RIG_TESTS=1` or `QS_KDE_LIVE_SESSION_TESTS=1` opt-ins and should be run only in a dedicated isolated environment. Offscreen rendering, private D-Bus and temporary XDG state reduce accidental interference but do not prevent arbitrary code from reaching the host. A worktree alone is not isolation. For `ab.0.1`, release verification used the complete safe-by-default test discovery suite (`751 discovered: 703 passed, 48 skipped, 0 failed`), Control Center module suite (`8 passed, 1 skipped`), RUSH suite (`42 passed`), Qt 6 and Qt 5 `qmllint` across all 88 QML files, Arena Installer packaging verification (`160 tracked runtime files`), and maintainer dual-display desktop acceptance tests on Arch Linux / KDE Plasma 6 / KWin Wayland. See the [release notes](releases/ab.0.1.md), [changelog](../CHANGELOG.md), and the `ab.0.1` development reports under [`docs/development/`](development/).
 
 The original, detailed [release-tag requirements](https://github.com/SnTR370/quickshell-kde/blob/a.b-0.01v/README.md#tested-platforms--dependencies) remain available for reference.

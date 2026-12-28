@@ -1,5 +1,63 @@
 # Changelog
 
+## ab.0.1 — 2026-12-28
+
+Product Experience & Native Quick Interactions Pre-Release (Alpha/Beta), continuing from `ab.0.03v` (`1034b5a`). **This is a pre-release, not a universally certified stable production release.**
+
+### Added & Improved — Visual Identity & Glass Materials
+
+- **Modern translucent glass identity (`themes/aether-glass.json`, `themes/aether-light.json`, `themes/breeze-light.json`, `components/Surface.qml`, `services/theme/Theme.qml`):** Added original `Aether Glass`, `Aether Light`, and `Breeze Light` themes alongside preserved `Breeze Dark`, `Catppuccin Mocha`, `Nord`, and `Tokyo Night`; refined glass depth, subtle rim lighting, background-behind-foreground sheen layering, rounded compositor blur regions, strong light/dark readability, and a Reduced Motion preference.
+
+### Added & Improved — Dock, Live Previews & Window Interaction
+
+- **Smooth dock magnification (`modules/dock/Dock.qml`, `modules/dock/DockItem.qml`, `modules/dock/Magnification.js`):** Switched pointer-driven parabolic magnification to frame-consistent `SmoothedAnimation` with stable hit targets, synchronized running indicators, zero idle overhead, and complete disabling when off.
+- **KDE-native PipeWire live window previews (`modules/dock/WindowChooserPopup.qml`, `modules/dock/WindowPreviewSurface.qml`, `modules/dock/NativePipeWireStreamHost.qml`, `modules/dock/LivePreviewPolicy.js`):** Integrated native hover previews for single- and multi-window apps, selectable multi-window cards, reliable icon-to-preview pointer handoff, generation-guarded finite dismissal timers (eliminating stuck previews and autohide lockout), internal shell surface exclusion (preventing recursive self-previews), automatic stream cleanup on hide/close, configurable stream budget (`1–12` with GPU guidance > 8), and honest title/icon fallback when capture is unavailable.
+- **Window minimization geometry & wheel cycling (`modules/dock/NativeTaskGeometryHost.qml`, `modules/dock/IconGeometry.js`, `modules/dock/DockItem.qml`):** Added optional KDE-native minimize target rectangle publishing with safe delegate lifetimes, and made wheel window cycling a no-op when fewer than two eligible windows exist.
+- **KWin bridge QML loading (`services/kwin/WindowService.qml`):** Resolved `BridgeHost.qml` via local file URL to bypass `qs:@/` module resolution issues.
+
+### Added & Improved — Popups, Launcher, Top Bar & Session Hygiene
+
+- **Unified popup focus & dismissal (`services/core/PopupService.qml`, `services/core/PopupPolicy.js`, `components/AnchoredPopup.qml`):** Enabled Wayland `PopupWindow.grabFocus` for interactive menus while keeping hover previews passive, enforcing single active popup ownership, Escape/outside-click/re-click dismissal, and clean multi-monitor placement.
+- **Bounded Application Launcher (`modules/launcher/LauncherWindow.qml`):** Replaced fullscreen-scrim modal geometry with a centered, screen-bounded desktop popup (`mask: Region { item: mainContainer }`), reliable search focus, keyboard navigation, outside-click dismissal, and corrected `Window.onActiveChanged` attachment on the `Item`-derived `mainContainer` (eliminating `Window.window only supports types derived from Item` startup warnings).
+- **Predictable Top Bar work area (`modules/bar/Bar.qml`, `modules/bar/BarLayout.js`):** Separated Floating vs. Attached surface appearance from Reserve Space (`ExclusionMode.Auto`) vs. Overlay (`ExclusionMode.Ignore`) work-area reservation across all four edges and multiple monitors, with pointer input restricted strictly to `barSurface`.
+- **Native KDE OSD & clean app launch environment (`services/config/ConfigService.qml`, `services/applications/LaunchEnv.js`):** Disabled redundant standalone shell OSD by default in KDE Plasma sessions (preserving native Plasma feedback) and restored user XDG environment variables for applications launched from isolated pilot sessions.
+
+### Added — Native Quick Settings, Integrated Calendar & Independent Brightness
+
+- **In-shell Network, Audio, Battery/Power & Display panels (`modules/bar/NetworkPopup.qml`, `modules/bar/BatteryPopup.qml`, `modules/controlcenter/NetworkPanel.qml`, `modules/controlcenter/AudioDevicePanel.qml`, `modules/controlcenter/PowerPanel.qml`, `services/network/NetworkPolicy.js`, `services/audio/AudioPolicy.js`, `services/battery/PowerPolicy.js`):** Perform ordinary network, audio device/volume/mute, brightness, and battery/power profile interactions directly inside QS-KDE while keeping KDE System Settings as an explicit advanced action.
+- **Integrated Calendar (`modules/bar/CalendarPopup.qml`, `modules/bar/CalendarMath.js`, `modules/bar/ClockModule.qml`):** Top Bar clock opens a locale-sensitive month calendar with today highlight, month navigation, and return-to-today.
+- **Independent multi-display brightness (`services/brightness/BrightnessService.qml`, `services/brightness/BrightnessPolicy.js`, `modules/controlcenter/BrightnessControl.qml`):** Stabilized per-display delegates and D-Bus targeting so adjusting one display never alters another display, with honest disabled controls for unsupported outputs.
+- **Control Center inline navigation & stable popup geometry (`modules/controlcenter/ControlCenter.qml`, `modules/controlcenter/ControlCenterPopup.qml`, `modules/controlcenter/ControlCenterPolicy.js`):** Fixed vertical compression on page transitions with stable single-scroller layout and back navigation.
+
+### Added & Redesigned — Surface Customization & Settings Experience
+
+- **Independent surface customization (`services/config/ConfigService.qml`, `modules/controlcenter/`, `modules/settings/`):** Added live-updating size/scale and background-only opacity controls (with numeric readouts, persistence, and independent resets) for Top Bar (`24–64 px`, `20–100%`), Dock (`28–72 px`, `20–100%`), and Control Center (`80–130%` layout-level scale, `20–100%` background opacity).
+- **Redesigned bounded Settings application (`modules/settings/`):** Replaced the 3,064-line fullscreen-scrim modal with a modular ~`1000 × 720` screen-bounded desktop window featuring persistent sidebar navigation across eight canonical pages (`Appearance`, `Desktop Layout`, `Top Bar`, `Dock` with 4 subpages, `Control Center`, `Displays`, `System Tray`, `System`), synonym-aware search with keyboard navigation, contextual live previews, truthful out-of-range slider handling, preserved `Everyday`/`Classic`/`Minimal` layout presets with diff preview, preserved per-monitor Dock profiles, and zero write-on-navigation.
+- **Independent monitor assignment including zero Top Bar outputs (`modules/settings/DisplaysPage.qml`, `modules/settings/TopBarPage.qml`, `modules/settings/SettingsNavigation.js`, `services/config/ConfigService.qml`):** Replaced ambiguous `Flow` monitor chips with full-width clickable multi-selection rows, preserved Dock's `Last Active` guard, and added backward-compatible explicit `"none"` support so Top Bar can run on zero displays across restarts without modifying `Enable Top Bar` or breaking legacy `[]` → all behavior.
+
+### Inherited Reliability Foundations from AB-003 (`ab.0.03v`)
+
+- Preserves KDE `org.kde.LogoutPrompt` confirmation, async single-flight validated theme loading, normalized notification timeout units, hardened KWin event bridge D-Bus budgets/readiness/cleanup, and Arena Installer v0.2 with `.transaction.json` process-crash recovery.
+
+### Verified Release Results (`ab.0.1`)
+
+Validated under safe-by-default rules (`AGENTS.md`, runtime opt-ins disabled):
+
+- **Complete safe-by-default test discovery (`python3 -m unittest discover -s tests`):** **751 discovered tests — 703 passed, 48 runtime opt-in skipped, 0 failures, 0 errors.**
+- **Control Center module tests (`python3 -m unittest modules/controlcenter/test_controlcenter.py`):** **9 tests — 8 passed, 1 skipped, 0 failures.**
+- **RUSH supervisor suite (`python3 -m unittest discover -s tools/rush/tests`):** **42 passed, 0 failures.**
+- **QML lint validation:** **88 QML files passing lint** under Qt 6 `/usr/lib/qt6/bin/qmllint` and `/usr/bin/qmllint` (exit 0).
+- **Packaging validation:** Arena Installer `scan_source()` confirmed all 160 tracked runtime files (including all new QML, JS, and theme JSON components; zero tracked `.so` binaries) are packaged cleanly.
+- **Maintainer dual-display acceptance:** Passed live KDE Plasma 6 / KWin Wayland dual-display acceptance testing.
+
+### Known Limitations (`ab.0.1`)
+
+- **Pre-release status:** Not a universally certified stable production release; runtime verification is limited to the maintainer's Arch Linux / KDE Plasma 6 / KWin Wayland dual-display setup.
+- **Quickshell / Qt patch-version mismatch:** Host Quickshell in the maintainer environment was built against Qt 6.12.0 while running on Qt 6.12.1.
+- **PowerProfiles unavailability:** `PowerProfiles` service was unavailable in the tested environment (UI degrades honestly when unsupported).
+- **Discord `StatusNotifierItem` warnings:** Flatpak Discord (`xdg-dbus-proxy`) continues to log upstream `org.kde.StatusNotifierItem:IconName` D-Bus `Get` errors.
+- **Skipped opt-in integration tests:** The 48 opt-in offscreen QML, nested KWin Wayland rig, and live-session integration tests were not executed during release verification.
+
 ## ab.0.03v — 2026-12-24
 
 Third Unified Development Pre-Release (Alpha/Beta), published from the completed AB-003 integration candidate (`integration/ab-003`) on baseline `a.b-0.02v` (`62758983`). **This is not a certified daily-driver release.** Note: `ab.0.03v` introduces the repository's new release naming convention; historical releases and tags (`a.b-0.02v`, `a.b-0.01v`, `v0.1.0-beta.1`) are preserved unchanged.
