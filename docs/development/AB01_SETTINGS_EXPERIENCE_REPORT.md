@@ -130,3 +130,31 @@ Following the maintainer's physical desktop pilot (7/7 acceptance of the Setting
 4. **Focused Manual Pilot Check (Live Compositor):**
    - [ ] Top Bar sidebar entry and Appearance -> `Top Bar Appearance` shortcut render a crisp Breeze icon (no magenta/black square).
    - [ ] On **Displays**, clicking anywhere across the full width of `eDP-1` or `HDMI-A-1` rows independently toggles Top Bar or Dock on that monitor, clearly updates switch/badge state, prevents unchecking the sole active monitor (`Last Active`), restores all connected outputs via `All Displays`, and persists across restart.
+
+---
+
+## 7. Top Bar Zero-Monitor Support & Launcher Attached-Property Fix (Follow-Up from `a6f9424`, Maintainer Acceptance 4/4)
+
+1. **Top Bar Zero-Monitor Selection via Explicit `"none"` (`ConfigService.qml`, `SettingsNavigation.js`, `DisplaysPage.qml`, `TopBarPage.qml`):**
+   - **Backward-Compatible Representation:** Introduced the explicit `"none"` string token for `barMonitors` without altering the legacy empty-array (`[]` -> all screens) fallback:
+     - `ConfigService.isScreenAllowed(screenObj, "none")` returns `false` on every monitor while `[]` continues to return `true`.
+     - `ConfigService.setBarMonitors("none")` persists `"monitors": "none"` in `bar_config.json`; `barStore.onLoadedValue` reloads `"none"` verbatim across restarts without silently restoring the Top Bar on unselected displays or mutating the independent `barEnabled` toggle.
+     - `ConfigService._computeToggledMonitors(currentFilter, screenName, allowZero)` enables zero-monitor toggling for Top Bar (`toggleBarMonitor` passes `allowZero = true`) while preserving Dock's last-monitor guard (`toggleDockMonitor` passes `allowZero = false`, and both `setDockMonitors("none")` and `dockStore` normalize `"none"` back to `"all"` so Dock and its Settings button stay reachable).
+   - **UI (`DisplaysPage.qml`, `TopBarPage.qml`, `SettingsNavigation.js`):**
+     - Removed the `Last Active` guard from Top Bar monitor rows only (`barMonitorRow`), added a `"None Selected (0/N)"` badge and clear explanatory caption when zero displays are selected, kept `All Displays` and individual monitor re-selection working cleanly from `"none"`, and updated `TopBarPage.qml` to display `"Hidden on all displays (no outputs selected)."` when `barMonitors === "none"`.
+     - Preserved Dock's `Last Active` guard, per-monitor Dock profiles, and Layout Preset semantics unchanged.
+2. **Launcher Startup Warning (`modules/launcher/LauncherWindow.qml`):**
+   - **Root Cause:** `Window.onActiveChanged:` / `Window.active` was attached directly to `PanelWindow { id: launcherWin }` (line 18:5), which does not derive from `Item`, causing Qt to log `LauncherWindow.qml[18:5]: Window.window only supports types derived from Item`.
+   - **Fix:** Moved `Window.onActiveChanged:` onto the `Item`-derived `Surface { id: mainContainer }` inside `launcherWin` (matching `Dock.qml`), eliminating the invalid attached-property warning while preserving launcher focus handling and outside-click dismissal.
+3. **Validation (Safe-by-Default per `AGENTS.md`):**
+   - `python3 -m unittest tests.test_settings_experience tests.test_native_quick_interactions -v` -> **Ran 24 tests — OK**.
+   - `python3 -m unittest discover -s tests` -> **Ran 751 tests — OK (`skipped=48` opt-in runtime tiers)**.
+   - `python3 -m unittest modules/controlcenter/test_controlcenter.py` -> **Ran 9 tests — OK (`skipped=1`)**.
+   - `python3 -m unittest discover -s tools/rush/tests` -> **Ran 42 tests — OK**.
+   - Qt6 and Qt5 `qmllint` on all 88 QML files -> **Exit 0** (0 warnings in `modules/settings/*.qml`).
+   - `git diff --check` -> **Exit 0**.
+4. **Focused Manual Pilot Check (Live Compositor):**
+   - [ ] Uncheck both `eDP-1` and `HDMI-A-1` under **Top Bar Output Displays** -> Top Bar hides on both displays, badge shows `None Selected (0/2)`, `Enable Top Bar` remains unchanged, and Dock keeps its `Last Active` guard (Settings remains reachable via Dock).
+   - [ ] Restart QS-KDE -> Top Bar remains hidden (`"monitors": "none"` in `bar_config.json`), never silently reappearing on unselected displays.
+   - [ ] Re-select one display (e.g., `HDMI-A-1`) -> Top Bar appears only on that display; click `All Displays` -> Top Bar returns on both displays.
+   - [ ] Startup log no longer emits `LauncherWindow.qml[18:5]: Window.window only supports types derived from Item`, and Launcher still focuses search on open and dismisses on outside click or Escape.
