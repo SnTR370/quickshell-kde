@@ -247,6 +247,7 @@ function _uniqueNonEmptyNames(names) {
 function isMonitorIncluded(screenName, filter) {
     var name = String(screenName || "").trim();
     if (name.length === 0) return false;
+    if (filter === "none") return false;
     if (!filter || filter === "all" || filter === "primary" || filter === "default") return true;
     if (Array.isArray(filter)) {
         if (filter.length === 0) return true;
@@ -259,7 +260,7 @@ function isMonitorIncluded(screenName, filter) {
 }
 
 // Summarize current monitor filter against connected output names so Displays
-// UI can display exact multi-selection state (including when "all" is active).
+// UI can display exact multi-selection state (including "all" and "none").
 function summarizeMonitorSelection(filter, connectedNames) {
     var connected = _uniqueNonEmptyNames(connectedNames);
     var included = [];
@@ -268,37 +269,45 @@ function summarizeMonitorSelection(filter, connectedNames) {
             included.push(connected[i]);
         }
     }
-    var isAllToken = !filter || filter === "all" || filter === "primary" || filter === "default"
-        || (Array.isArray(filter) && filter.length === 0);
+    var isNoneToken = filter === "none";
+    var isAllToken = !isNoneToken && (!filter || filter === "all" || filter === "primary" || filter === "default"
+        || (Array.isArray(filter) && filter.length === 0));
     var allSelected = connected.length > 0 ? (included.length === connected.length) : isAllToken;
+    var noneSelected = isNoneToken || (connected.length > 0 && included.length === 0);
     return {
         isAllToken: isAllToken,
+        isNoneToken: isNoneToken,
         allSelected: allSelected,
+        noneSelected: noneSelected,
         includedCount: included.length,
         totalCount: connected.length,
         includedNames: included
     };
 }
 
-// Pure multi-selection toggle matching ConfigService.toggleBarMonitor /
-// toggleDockMonitor semantics:
-// - Never permits removing the last active connected output (no silent empty
-//   list and no surprise re-enabling of excluded monitors).
+// Pure multi-selection toggle matching ConfigService.toggleBarMonitor (allowZero=true)
+// and ConfigService.toggleDockMonitor (allowZero=false):
+// - When allowZero is true (Top Bar), removing the last active display emits explicit
+//   "none" (never ambiguous legacy []).
+// - When allowZero is false (Dock), removing the last active connected display is blocked.
 // - Selecting every connected output normalizes cleanly to "all".
-function toggleMonitorSelection(currentFilter, screenName, connectedNames) {
+function toggleMonitorSelection(currentFilter, screenName, connectedNames, allowZero) {
+    var allowEmpty = Boolean(allowZero);
     var target = String(screenName || "").trim();
     if (target.length === 0) {
         return { changed: false, nextFilter: currentFilter, blockedLast: false };
     }
     var connected = _uniqueNonEmptyNames(connectedNames);
     var currentList = [];
-    if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
+    if (currentFilter === "none") {
+        currentList = [];
+    } else if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
         currentList = connected.slice();
     } else if (Array.isArray(currentFilter)) {
         if (currentFilter.length === 0) {
             currentList = connected.slice();
         } else {
-            currentList = _uniqueNonEmptyNames(currentFilter);
+            currentList = _uniqueNonEmptyNames(currentFilter).filter(function(n) { return n !== "none"; });
         }
     } else if (typeof currentFilter === "string") {
         currentList = _uniqueNonEmptyNames([currentFilter]);
@@ -314,9 +323,15 @@ function toggleMonitorSelection(currentFilter, screenName, connectedNames) {
                 if (remaining.indexOf(connected[i]) !== -1) remainingConnected += 1;
             }
             if (remainingConnected === 0) {
+                if (allowEmpty) {
+                    return { changed: true, nextFilter: "none", blockedLast: false };
+                }
                 return { changed: false, nextFilter: currentFilter, blockedLast: true };
             }
         } else if (remaining.length === 0) {
+            if (allowEmpty) {
+                return { changed: true, nextFilter: "none", blockedLast: false };
+            }
             return { changed: false, nextFilter: currentFilter, blockedLast: true };
         }
         currentList = remaining;

@@ -231,6 +231,7 @@ Singleton {
 
     function isScreenAllowed(screenObj, filter) {
         if (!screenObj) return false;
+        if (filter === "none") return false;
         if (!filter || filter === "all") return true;
         if (Array.isArray(filter)) {
             if (filter.length === 0) return true; // Safe fallback: empty list means all screens
@@ -434,7 +435,9 @@ Singleton {
                 root.dockMagnifyRadius = Math.max(24, Math.min(320, Math.round(parsed.magnifyRadius)));
             }
             if (parsed.monitors !== undefined && !mod["monitors"]) {
-                root.dockMonitors = (parsed.monitors === "primary" || parsed.monitors === "default") ? "all" : root._jsArray(parsed.monitors);
+                root.dockMonitors = (parsed.monitors === "primary" || parsed.monitors === "default" || parsed.monitors === "none")
+                    ? "all"
+                    : root._jsArray(parsed.monitors);
             }
             if (typeof parsed.opacity === "number" && Number.isFinite(parsed.opacity) && !mod["opacity"]) {
                 root.dockOpacity = Math.max(0.1, Math.min(1.0, parsed.opacity));
@@ -759,7 +762,9 @@ Singleton {
 
     function setBarMonitors(m) {
         root._markBarModified("monitors");
-        if (!m || m === "primary" || m === "default" || (Array.isArray(m) && m.length === 0)) {
+        if (m === "none") {
+            root.barMonitors = "none";
+        } else if (!m || m === "primary" || m === "default" || (Array.isArray(m) && m.length === 0)) {
             root.barMonitors = "all";
         } else {
             root.barMonitors = m;
@@ -767,7 +772,8 @@ Singleton {
         saveBarConfig();
     }
 
-    function _computeToggledMonitors(currentFilter, screenName) {
+    function _computeToggledMonitors(currentFilter, screenName, allowZero) {
+        const allowEmpty = Boolean(allowZero);
         const target = String(screenName || "").trim();
         if (target.length === 0) {
             return { changed: false, nextFilter: currentFilter, blockedLast: false };
@@ -781,7 +787,9 @@ Singleton {
             }
         }
         let currentList = [];
-        if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
+        if (currentFilter === "none") {
+            currentList = [];
+        } else if (!currentFilter || currentFilter === "all" || currentFilter === "primary" || currentFilter === "default") {
             currentList = connected.slice();
         } else if (Array.isArray(currentFilter)) {
             if (currentFilter.length === 0) {
@@ -789,7 +797,7 @@ Singleton {
             } else {
                 for (let i = 0; i < currentFilter.length; i++) {
                     const entry = String(currentFilter[i] || "").trim();
-                    if (entry.length > 0 && currentList.indexOf(entry) === -1) {
+                    if (entry.length > 0 && entry !== "none" && currentList.indexOf(entry) === -1) {
                         currentList.push(entry);
                     }
                 }
@@ -809,11 +817,18 @@ Singleton {
                     if (remaining.indexOf(connected[i]) !== -1) remainingConnected += 1;
                 }
                 if (remainingConnected === 0) {
-                    // Never allow removing the last active connected monitor:
+                    if (allowEmpty) {
+                        // Explicit unambiguous "none" token (distinct from legacy [] == "all").
+                        return { changed: true, nextFilter: "none", blockedLast: false };
+                    }
+                    // Never allow removing the last active connected monitor for Dock:
                     // avoids hiding all surfaces or unexpectedly re-enabling excluded outputs.
                     return { changed: false, nextFilter: currentFilter, blockedLast: true };
                 }
             } else if (remaining.length === 0) {
+                if (allowEmpty) {
+                    return { changed: true, nextFilter: "none", blockedLast: false };
+                }
                 return { changed: false, nextFilter: currentFilter, blockedLast: true };
             }
             currentList = remaining;
@@ -837,7 +852,7 @@ Singleton {
     }
 
     function toggleBarMonitor(screenName) {
-        const result = root._computeToggledMonitors(root.barMonitors, screenName);
+        const result = root._computeToggledMonitors(root.barMonitors, screenName, true);
         if (!result.changed) return false;
         root.setBarMonitors(result.nextFilter);
         return true;
@@ -1162,7 +1177,7 @@ Singleton {
 
     function setDockMonitors(m) {
         root._markDockModified("monitors");
-        if (!m || m === "primary" || m === "default" || (Array.isArray(m) && m.length === 0)) {
+        if (!m || m === "none" || m === "primary" || m === "default" || (Array.isArray(m) && m.length === 0)) {
             root.dockMonitors = "all";
         } else {
             root.dockMonitors = m;
@@ -1171,7 +1186,7 @@ Singleton {
     }
 
     function toggleDockMonitor(screenName) {
-        const result = root._computeToggledMonitors(root.dockMonitors, screenName);
+        const result = root._computeToggledMonitors(root.dockMonitors, screenName, false);
         if (!result.changed) return false;
         root.setDockMonitors(result.nextFilter);
         return true;

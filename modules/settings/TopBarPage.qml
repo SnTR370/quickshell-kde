@@ -223,9 +223,11 @@ ColumnLayout {
         SettingsRow {
             showDivider: true
             title: "Output Displays"
-            description: ConfigService.barMonitors === "all"
-                ? "Currently shown on all connected displays."
-                : "Restricted to selected outputs."
+            description: ConfigService.barMonitors === "none"
+                ? "Hidden on all displays (no outputs selected)."
+                : (ConfigService.barMonitors === "all"
+                    ? "Currently shown on all connected displays."
+                    : "Restricted to selected outputs.")
 
             IconButton {
                 text: "Manage in Displays"

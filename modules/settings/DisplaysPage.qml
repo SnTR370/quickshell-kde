@@ -63,7 +63,7 @@ ColumnLayout {
     // 1. Bar & Dock Output Display Assignment
     SettingsSection {
         title: "Shell Output Assignment"
-        description: "Independently include or exclude each connected display for the Top Bar and Dock. At least one connected display remains active for each surface."
+        description: "Independently include or exclude each connected display for the Top Bar and Dock. The Top Bar may be excluded from all displays; the Dock keeps at least one active display."
         sectionKey: "display-outputs"
         activeHighlightKey: root.highlightKey
         actionText: "KDE Display Settings"
@@ -95,9 +95,13 @@ ColumnLayout {
                     text: root.barSelectionSummary.totalCount > 0
                         ? (root.barSelectionSummary.allSelected
                             ? ("All Displays (" + root.barSelectionSummary.includedCount + "/" + root.barSelectionSummary.totalCount + ")")
-                            : (root.barSelectionSummary.includedCount + " of " + root.barSelectionSummary.totalCount + " Selected"))
-                        : "All Displays"
-                    badgeColor: root.barSelectionSummary.allSelected ? Theme.primary : Theme.accent
+                            : (root.barSelectionSummary.includedCount === 0
+                                ? ("None Selected (0/" + root.barSelectionSummary.totalCount + ")")
+                                : (root.barSelectionSummary.includedCount + " of " + root.barSelectionSummary.totalCount + " Selected")))
+                        : (root.barSelectionSummary.isNoneToken ? "None Selected" : "All Displays")
+                    badgeColor: root.barSelectionSummary.allSelected
+                        ? Theme.primary
+                        : (root.barSelectionSummary.noneSelected ? Theme.foregroundMuted : Theme.accent)
                 }
 
                 Item { Layout.fillWidth: true }
@@ -169,15 +173,14 @@ ColumnLayout {
                         readonly property string screenName: modelData && modelData.name ? String(modelData.name) : ""
                         readonly property string screenMeta: root.formatScreenMeta(modelData)
                         readonly property bool isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)
-                        readonly property bool isLastActive: isIncluded && root.barSelectionSummary.includedCount <= 1
 
                         Layout.fillWidth: true
                         implicitHeight: Math.max(48, barRowLayout.implicitHeight + 16)
                         radius: Theme.radiusSmall
                         color: barMonitorRow.isIncluded
-                            ? (barRowMouse.pressed && !barMonitorRow.isLastActive
+                            ? (barRowMouse.pressed
                                 ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.24 : 0.18)
-                                : (barRowMouse.containsMouse && !barMonitorRow.isLastActive
+                                : (barRowMouse.containsMouse
                                     ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.19 : 0.14)
                                     : Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.13 : 0.09)))
                             : (barRowMouse.pressed
@@ -201,18 +204,12 @@ ColumnLayout {
                         Accessible.checked: barMonitorRow.isIncluded
                         Accessible.focusable: true
                         Accessible.focused: barMonitorRow.activeFocus
-                        Accessible.onPressAction: {
-                            if (!barMonitorRow.isLastActive) {
-                                ConfigService.toggleBarMonitor(barMonitorRow.screenName);
-                            }
-                        }
+                        Accessible.onPressAction: ConfigService.toggleBarMonitor(barMonitorRow.screenName)
 
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                 event.accepted = true;
-                                if (!barMonitorRow.isLastActive) {
-                                    ConfigService.toggleBarMonitor(barMonitorRow.screenName);
-                                }
+                                ConfigService.toggleBarMonitor(barMonitorRow.screenName);
                             }
                         }
 
@@ -271,11 +268,9 @@ ColumnLayout {
                                 }
 
                                 Text {
-                                    text: barMonitorRow.isLastActive
-                                        ? "Active — at least one display must stay selected"
-                                        : (barMonitorRow.isIncluded
-                                            ? "Included — Top Bar shown on this display"
-                                            : "Excluded — click row to show Top Bar here")
+                                    text: barMonitorRow.isIncluded
+                                        ? "Included — Top Bar shown on this display"
+                                        : "Excluded — click row to show Top Bar here"
                                     color: Theme.foregroundMuted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSizeCaption
@@ -285,18 +280,11 @@ ColumnLayout {
                                 }
                             }
 
-                            Badge {
-                                visible: barMonitorRow.isLastActive
-                                text: "Last Active"
-                                badgeColor: Theme.primary
-                            }
-
                             // Pure visual toggle pill; full-row MouseArea handles clicks cleanly
                             Rectangle {
                                 implicitWidth: 40
                                 implicitHeight: 22
                                 radius: 11
-                                opacity: barMonitorRow.isLastActive ? 0.65 : 1.0
                                 color: barMonitorRow.isIncluded
                                     ? Theme.primary
                                     : Theme.alpha(Theme.foreground, Theme.isDarkTheme ? 0.14 : 0.16)
@@ -325,15 +313,21 @@ ColumnLayout {
                             id: barRowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: barMonitorRow.isLastActive ? Qt.ForbiddenCursor : Qt.PointingHandCursor
-                            onClicked: {
-                                if (!barMonitorRow.isLastActive) {
-                                    ConfigService.toggleBarMonitor(barMonitorRow.screenName);
-                                }
-                            }
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: ConfigService.toggleBarMonitor(barMonitorRow.screenName)
                         }
                     }
                 }
+            }
+
+            Text {
+                visible: root.barSelectionSummary.noneSelected
+                text: "No displays selected — Top Bar is hidden while Enable Top Bar remains unchanged. Click any display or All Displays to restore it."
+                color: Theme.foregroundMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeCaption
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
         }
 
