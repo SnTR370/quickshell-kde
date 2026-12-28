@@ -641,6 +641,220 @@ Variants {
                                         }
                                     }
                                 }
+
+                                // Control Center Quick Customization
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: quickCcCol.implicitHeight + 20
+                                    radius: Theme.radiusSmall
+                                    color: Theme.alpha(Theme.background, Theme.isDarkTheme ? 0.28 : 0.45)
+                                    border.width: 1
+                                    border.color: Theme.divider
+
+                                    ColumnLayout {
+                                        id: quickCcCol
+                                        anchors.fill: parent
+                                        anchors.margins: 10
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                text: "Control Center"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.fillWidth: true
+                                            }
+
+                                            IconButton {
+                                                text: "Reset Control Center"
+                                                icon: "edit-undo"
+                                                iconSize: 12
+                                                size: 24
+                                                radius: Theme.radiusSmall
+                                                backgroundColor: Theme.subtleFill
+                                                iconColor: Theme.foreground
+                                                tooltip: "Reset Control Center scale and background opacity to defaults"
+                                                onClicked: ConfigService.resetControlCenterAppearance()
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Control Center Scale"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0.80
+                                                maximumValue: 1.30
+                                                stepSize: 0.05
+                                                value: ConfigService.controlCenterScale
+                                                onValueModified: val => ConfigService.setControlCenterScale(parseFloat(val.toFixed(2)))
+                                            }
+
+                                            Text {
+                                                text: Math.round(ConfigService.controlCenterScale * 100) + "%"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Text {
+                                                text: "Control Center Opacity"
+                                                color: Theme.foregroundMuted
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Slider {
+                                                preserveValueBinding: true
+                                                implicitWidth: 200
+                                                minimumValue: 0.20
+                                                maximumValue: 1.00
+                                                stepSize: 0.02
+                                                value: ConfigService.controlCenterOpacity
+                                                onValueModified: val => ConfigService.setControlCenterOpacity(parseFloat(val.toFixed(2)))
+                                            }
+
+                                            Text {
+                                                text: Math.round(ConfigService.controlCenterOpacity * 100) + "%"
+                                                color: Theme.foreground
+                                                font.family: Theme.fontFamilyMono
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                font.weight: Font.DemiBold
+                                                Layout.preferredWidth: 48
+                                                horizontalAlignment: Text.AlignRight
+                                            }
+                                        }
+
+                                        // Live Visual Preview (shows live glass translucency + real layout scale)
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: ccPreviewSurface.implicitHeight + 16
+                                            radius: Theme.radiusSmall
+                                            clip: true
+                                            border.width: 1
+                                            border.color: Theme.divider
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0.0; color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.34 : 0.26) }
+                                                GradientStop { position: 0.5; color: Theme.alpha(Theme.accent, Theme.isDarkTheme ? 0.24 : 0.18) }
+                                                GradientStop { position: 1.0; color: Theme.alpha(Theme.success, Theme.isDarkTheme ? 0.26 : 0.20) }
+                                            }
+
+                                            Surface {
+                                                id: ccPreviewSurface
+                                                anchors.centerIn: parent
+                                                readonly property real pScale: ConfigService.controlCenterScale
+                                                width: Math.min(parent.width - 16, Math.round(386 * pScale * 0.62))
+                                                implicitHeight: ccPreviewCol.implicitHeight + Math.round(16 * pScale)
+                                                elevation: 1
+                                                radius: Theme.radiusMedium
+                                                color: Theme.alpha(Theme.background, ConfigService.controlCenterOpacity)
+                                                border.color: Theme.glassBorder
+                                                border.width: 1
+
+                                                ColumnLayout {
+                                                    id: ccPreviewCol
+                                                    anchors.fill: parent
+                                                    anchors.margins: Math.max(6, Math.round(8 * ccPreviewSurface.pScale))
+                                                    spacing: Math.max(4, Math.round(6 * ccPreviewSurface.pScale))
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: Math.max(4, Math.round(6 * ccPreviewSurface.pScale))
+
+                                                        SvgIcon {
+                                                            icon: "configure"
+                                                            size: Math.max(11, Math.round(13 * ccPreviewSurface.pScale))
+                                                            color: Theme.primary
+                                                        }
+
+                                                        Text {
+                                                            text: "Control Center Preview"
+                                                            color: Theme.foreground
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: Math.max(10, Math.round(11 * ccPreviewSurface.pScale))
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                            Layout.fillWidth: true
+                                                        }
+
+                                                        Text {
+                                                            text: Math.round(386 * ccPreviewSurface.pScale) + " px • " + Math.round(ConfigService.controlCenterOpacity * 100) + "%"
+                                                            color: Theme.foregroundMuted
+                                                            font.family: Theme.fontFamilyMono
+                                                            font.pixelSize: Math.max(9, Math.round(10 * ccPreviewSurface.pScale))
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: Math.max(4, Math.round(6 * ccPreviewSurface.pScale))
+
+                                                        Rectangle {
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: Math.max(18, Math.round(22 * ccPreviewSurface.pScale))
+                                                            radius: Theme.radiusSmall
+                                                            color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
+                                                            border.width: 1
+                                                            border.color: Theme.alpha(Theme.primary, 0.45)
+
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: "Network"
+                                                                color: Theme.foreground
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: Math.max(9, Math.round(10 * ccPreviewSurface.pScale))
+                                                                font.weight: Font.Medium
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: Math.max(18, Math.round(22 * ccPreviewSurface.pScale))
+                                                            radius: Theme.radiusSmall
+                                                            color: Theme.subtleFill
+                                                            border.width: 1
+                                                            border.color: Theme.divider
+
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: "Audio"
+                                                                color: Theme.foreground
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: Math.max(9, Math.round(10 * ccPreviewSurface.pScale))
+                                                                font.weight: Font.Medium
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
