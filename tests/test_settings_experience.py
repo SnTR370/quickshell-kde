@@ -287,7 +287,245 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
         self.assertIn("SettingsNav.isOutOfSliderRange(", slider_row)
         self.assertIn("Saved value is outside the slider range", slider_row)
 
-    def test_04_qmllint_all_settings_qml_files(self):
+    def test_04_monitor_selection_helpers_behavioral(self):
+        out = run_node_nav(
+            """
+            const two = ["eDP-1", "HDMI-A-1"];
+            const three = ["eDP-1", "HDMI-A-1", "DP-1"];
+
+            // Starting from "all" on 2 displays: both included
+            const sAll = M.summarizeMonitorSelection("all", two);
+            // Exclude HDMI-A-1 -> ["eDP-1"]
+            const r1 = M.toggleMonitorSelection("all", "HDMI-A-1", two);
+            const sOne = M.summarizeMonitorSelection(r1.nextFilter, two);
+            // Attempting to exclude last active eDP-1 must be blocked (no empty list, no surprise "all")
+            const rBlocked = M.toggleMonitorSelection(r1.nextFilter, "eDP-1", two);
+            // Re-including HDMI-A-1 normalizes back to "all"
+            const rReAll = M.toggleMonitorSelection(r1.nextFilter, "HDMI-A-1", two);
+
+            // 3 displays partial selection
+            const t1 = M.toggleMonitorSelection("all", "DP-1", three);
+            const t2 = M.toggleMonitorSelection(t1.nextFilter, "HDMI-A-1", three);
+            const tBlocked = M.toggleMonitorSelection(t2.nextFilter, "eDP-1", three);
+            const t3 = M.toggleMonitorSelection(t2.nextFilter, "HDMI-A-1", three);
+            const t4 = M.toggleMonitorSelection(t3.nextFilter, "DP-1", three);
+
+            // Single-monitor setup blocks excluding sole screen
+            const singleBlocked = M.toggleMonitorSelection("all", "eDP-1", ["eDP-1"]);
+
+            // Legacy/empty compatibility
+            const sEmpty = M.summarizeMonitorSelection([], two);
+            const sPrimary = M.summarizeMonitorSelection("primary", two);
+
+            // Saved disconnected output allows enabling a connected output cleanly
+            const sDisconn = M.summarizeMonitorSelection(["DP-9"], two);
+            const rDisconnAdd = M.toggleMonitorSelection(["DP-9"], "eDP-1", two);
+
+            console.log(JSON.stringify({
+                sAll, r1, sOne, rBlocked, rReAll,
+                t1, t2, tBlocked, t3, t4,
+                singleBlocked, sEmpty, sPrimary, sDisconn, rDisconnAdd
+            }));
+            """
+        )
+        self.assertTrue(out["sAll"]["allSelected"])
+        self.assertEqual(out["sAll"]["includedCount"], 2)
+        self.assertEqual(out["sAll"]["includedNames"], ["eDP-1", "HDMI-A-1"])
+
+        self.assertTrue(out["r1"]["changed"])
+        self.assertFalse(out["r1"]["blockedLast"])
+        self.assertEqual(out["r1"]["nextFilter"], ["eDP-1"])
+
+        self.assertFalse(out["sOne"]["allSelected"])
+        self.assertEqual(out["sOne"]["includedCount"], 1)
+        self.assertEqual(out["sOne"]["includedNames"], ["eDP-1"])
+
+        self.assertFalse(out["rBlocked"]["changed"])
+        self.assertTrue(out["rBlocked"]["blockedLast"])
+        self.assertEqual(out["rBlocked"]["nextFilter"], ["eDP-1"])
+
+        self.assertTrue(out["rReAll"]["changed"])
+        self.assertEqual(out["rReAll"]["nextFilter"], "all")
+
+        self.assertEqual(out["t1"]["nextFilter"], ["eDP-1", "HDMI-A-1"])
+        self.assertEqual(out["t2"]["nextFilter"], ["eDP-1"])
+        self.assertTrue(out["tBlocked"]["blockedLast"])
+        self.assertFalse(out["tBlocked"]["changed"])
+        self.assertEqual(out["t3"]["nextFilter"], ["eDP-1", "HDMI-A-1"])
+        self.assertEqual(out["t4"]["nextFilter"], "all")
+
+        self.assertTrue(out["singleBlocked"]["blockedLast"])
+        self.assertFalse(out["singleBlocked"]["changed"])
+
+        self.assertTrue(out["sEmpty"]["allSelected"])
+        self.assertEqual(out["sEmpty"]["includedCount"], 2)
+        self.assertTrue(out["sPrimary"]["allSelected"])
+
+        self.assertEqual(out["sDisconn"]["includedCount"], 0)
+        self.assertTrue(out["rDisconnAdd"]["changed"])
+        self.assertIn("eDP-1", out["rDisconnAdd"]["nextFilter"])
+
+    def test_05_config_service_monitor_toggles_independent_and_safe(self):
+        """Extract and execute ConfigService.qml monitor selection methods in Node vm."""
+        cfg_src = read("services/config/ConfigService.qml")
+
+        def extract_fn(name):
+            m = re.search(rf"function\s+{name}\s*\([^)]*\)\s*\{{", cfg_src)
+            self.assertIsNotNone(m, f"Missing function {name} in ConfigService.qml")
+            depth = 0
+            start = m.start()
+            i = m.end() - 1
+            while i < len(cfg_src):
+                ch = cfg_src[i]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return cfg_src[start : i + 1]
+                i += 1
+            self.fail(f"Unterminated function {name} in ConfigService.qml")
+
+        fns_js = "\n\n".join(
+            extract_fn(fn)
+            for fn in (
+                "isScreenAllowed",
+                "setBarMonitors",
+                "_computeToggledMonitors",
+                "toggleBarMonitor",
+                "setDockMonitors",
+                "toggleDockMonitor",
+            )
+        )
+
+        script = (
+            "const vm = require('vm');\n"
+            "let barSaves = 0, dockSaves = 0;\n"
+            "const Quickshell = { screens: [{ name: 'eDP-1' }, { name: 'HDMI-A-1' }] };\n"
+            "const root = {\n"
+            "  barMonitors: 'all',\n"
+            "  dockMonitors: 'all',\n"
+            "  _markBarModified() {},\n"
+            "  _markDockModified() {},\n"
+            "};\n"
+            "function saveBarConfig() { barSaves += 1; }\n"
+            "function saveDockConfig() { dockSaves += 1; }\n"
+            f"{fns_js}\n"
+            "root.isScreenAllowed = isScreenAllowed;\n"
+            "root.setBarMonitors = setBarMonitors;\n"
+            "root._computeToggledMonitors = _computeToggledMonitors;\n"
+            "root.toggleBarMonitor = toggleBarMonitor;\n"
+            "root.setDockMonitors = setDockMonitors;\n"
+            "root.toggleDockMonitor = toggleDockMonitor;\n"
+            "// 1. Bar excludes HDMI-A-1 -> ['eDP-1']; Dock stays 'all'\n"
+            "const barExcludeHdmi = root.toggleBarMonitor('HDMI-A-1');\n"
+            "const afterBarExclude = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
+            "// 2. Attempting to exclude sole Bar screen eDP-1 -> strict no-op, no save, never empty or 'all'\n"
+            "const barBlockLast = root.toggleBarMonitor('eDP-1');\n"
+            "const afterBarBlock = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
+            "// 3. Dock independently excludes eDP-1 -> ['HDMI-A-1']; Bar stays ['eDP-1']\n"
+            "const dockExcludeEdp = root.toggleDockMonitor('eDP-1');\n"
+            "const afterDockExclude = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
+            "// 4. Dock blocks excluding sole HDMI-A-1\n"
+            "const dockBlockLast = root.toggleDockMonitor('HDMI-A-1');\n"
+            "const afterDockBlock = { bar: root.barMonitors, dock: root.dockMonitors, barSaves, dockSaves };\n"
+            "// 5. Re-including HDMI-A-1 on Bar restores 'all' while Dock stays ['HDMI-A-1']\n"
+            "const barReincludeHdmi = root.toggleBarMonitor('HDMI-A-1');\n"
+            "const afterBarReinclude = { bar: root.barMonitors, dock: root.dockMonitors };\n"
+            "// 6. Empty array fallback on setDockMonitors([]) -> 'all'\n"
+            "root.setDockMonitors([]);\n"
+            "const afterEmptyFallback = root.dockMonitors;\n"
+            "// 7. Explicit setBarMonitors(['HDMI-A-1']) then setBarMonitors('all')\n"
+            "root.setBarMonitors(['HDMI-A-1']);\n"
+            "const barSinglePersisted = JSON.parse(JSON.stringify({ monitors: root.barMonitors }));\n"
+            "const barAllowsEdp = root.isScreenAllowed(Quickshell.screens[0], barSinglePersisted.monitors);\n"
+            "const barAllowsHdmi = root.isScreenAllowed(Quickshell.screens[1], barSinglePersisted.monitors);\n"
+            "root.setBarMonitors('all');\n"
+            "const barAllAllowsBoth = root.isScreenAllowed(Quickshell.screens[0], root.barMonitors) && root.isScreenAllowed(Quickshell.screens[1], root.barMonitors);\n"
+            "console.log(JSON.stringify({\n"
+            "  barExcludeHdmi, afterBarExclude, barBlockLast, afterBarBlock,\n"
+            "  dockExcludeEdp, afterDockExclude, dockBlockLast, afterDockBlock,\n"
+            "  barReincludeHdmi, afterBarReinclude, afterEmptyFallback,\n"
+            "  barAllowsEdp, barAllowsHdmi, barAllAllowsBoth\n"
+            "}));\n"
+        )
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        res = json.loads(proc.stdout)
+
+        self.assertTrue(res["barExcludeHdmi"])
+        self.assertEqual(res["afterBarExclude"]["bar"], ["eDP-1"])
+        self.assertEqual(res["afterBarExclude"]["dock"], "all")
+        self.assertEqual(res["afterBarExclude"]["barSaves"], 1)
+        self.assertEqual(res["afterBarExclude"]["dockSaves"], 0)
+
+        self.assertFalse(res["barBlockLast"])
+        self.assertEqual(res["afterBarBlock"]["bar"], ["eDP-1"])
+        self.assertEqual(res["afterBarBlock"]["barSaves"], 1)
+
+        self.assertTrue(res["dockExcludeEdp"])
+        self.assertEqual(res["afterDockExclude"]["bar"], ["eDP-1"])
+        self.assertEqual(res["afterDockExclude"]["dock"], ["HDMI-A-1"])
+        self.assertEqual(res["afterDockExclude"]["dockSaves"], 1)
+
+        self.assertFalse(res["dockBlockLast"])
+        self.assertEqual(res["afterDockBlock"]["dock"], ["HDMI-A-1"])
+        self.assertEqual(res["afterDockBlock"]["dockSaves"], 1)
+
+        self.assertTrue(res["barReincludeHdmi"])
+        self.assertEqual(res["afterBarReinclude"]["bar"], "all")
+        self.assertEqual(res["afterBarReinclude"]["dock"], ["HDMI-A-1"])
+
+        self.assertEqual(res["afterEmptyFallback"], "all")
+        self.assertFalse(res["barAllowsEdp"])
+        self.assertTrue(res["barAllowsHdmi"])
+        self.assertTrue(res["barAllAllowsBoth"])
+
+    def test_06_displays_page_full_row_hitbox_and_clear_multiselection(self):
+        displays = read("modules/settings/DisplaysPage.qml")
+        # Circular Flow chip hitbox bug must stay eliminated
+        self.assertNotIn("width: parent.width - 16", displays)
+        self.assertNotIn("selectedIndividually", displays)
+        # Explicit full-width clickable rows for Bar and Dock
+        self.assertIn("id: barMonitorRow", displays)
+        self.assertIn("id: dockMonitorRow", displays)
+        self.assertIn("barSelectionSummary", displays)
+        self.assertIn("dockSelectionSummary", displays)
+        self.assertIn("isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)", displays)
+        self.assertIn("isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)", displays)
+        self.assertIn("isLastActive: isIncluded && root.barSelectionSummary.includedCount <= 1", displays)
+        self.assertIn("isLastActive: isIncluded && root.dockSelectionSummary.includedCount <= 1", displays)
+        self.assertIn("id: barRowMouse", displays)
+        self.assertIn("id: dockRowMouse", displays)
+
+    def test_07_topbar_navigation_icon_valid_and_installed(self):
+        # Missing Breeze icon "view-top-bottom" must not appear anywhere in Settings
+        for path in sorted(glob.glob(os.path.join(REPO, "modules/settings/*"))):
+            if os.path.isfile(path) and (path.endswith(".qml") or path.endswith(".js")):
+                src = read(os.path.relpath(path, REPO))
+                self.assertNotIn("view-top-bottom", src, f"Missing icon name still referenced in {path}")
+
+        app_page = read("modules/settings/AppearancePage.qml")
+        self.assertIn('icon: "view-split-top-bottom"', app_page)
+
+        pages = run_node_nav("console.log(JSON.stringify(M.getAllPages()));")
+        bar_page = next(p for p in pages if p["id"] == "bar")
+        self.assertEqual(bar_page["icon"], "view-split-top-bottom")
+
+        # Verify every sidebar navigation icon resolves in Breeze / Breeze-Dark when installed
+        for theme_dir in ("/usr/share/icons/breeze", "/usr/share/icons/breeze-dark"):
+            if not os.path.isdir(theme_dir):
+                continue
+            for page in pages:
+                icon_name = page["icon"]
+                matches = glob.glob(os.path.join(theme_dir, "**", f"{icon_name}.*"), recursive=True)
+                self.assertGreater(
+                    len(matches),
+                    0,
+                    f"Sidebar icon '{icon_name}' for page '{page['id']}' not found in {theme_dir}",
+                )
+
+    def test_08_qmllint_all_settings_qml_files(self):
         qml_files = sorted(
             os.path.relpath(p, REPO)
             for p in glob.glob(os.path.join(REPO, "modules/settings/*.qml"))
