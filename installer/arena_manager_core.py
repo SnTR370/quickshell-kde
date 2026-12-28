@@ -25,8 +25,9 @@ import time
 import arena_installer as arena
 import arena_releases as releases
 
-# Environment variables that AppImage / PyInstaller inject for the bundled
-# PySide6 runtime and must NEVER bleed into host Quickshell or cmake processes.
+# Environment variables that AppImage, PyInstaller, or Arena Manager's own GUI
+# setup may inject for the bundled PySide6 runtime and must NEVER bleed into
+# host Quickshell, cmake, or other external host subprocesses.
 ISOLATED_ENV_VARS = (
     "LD_LIBRARY_PATH",
     "LD_PRELOAD",
@@ -34,6 +35,13 @@ ISOLATED_ENV_VARS = (
     "QT_QPA_PLATFORM_PLUGIN_PATH",
     "QML_IMPORT_PATH",
     "QML2_IMPORT_PATH",
+    "QT_QUICK_BACKEND",
+    "QSG_RHI_BACKEND",
+    "QT_QUICK_CONTROLS_STYLE",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "FONTCONFIG_FILE",
+    "FONTCONFIG_PATH",
     "PYTHONHOME",
     "PYTHONPATH",
 )
@@ -61,9 +69,20 @@ class CommandResult:
 def host_subprocess_env(base_env: "dict | None" = None) -> dict:
     """Return a clean environment suitable for invoking host tools (such as
     `~/.local/bin/quickshell-kde`, `quickshell`, `cmake`, `qdbus6`) without
-    leaking AppImage or PyInstaller bundled libraries."""
+    leaking AppImage, PyInstaller, or Manager-specific rendering/TLS/Fontconfig
+    environment overrides."""
     src = dict(os.environ if base_env is None else base_env)
     out = dict(src)
+
+    # Restore any explicitly saved original host values (works in BOTH frozen
+    # AppImage mode via AppRun and source mode via arena_manager_app.py).
+    for var in ISOLATED_ENV_VARS:
+        orig_key = f"ARENA_ORIG_{var}"
+        unset_key = f"ARENA_ORIG_{var}_UNSET"
+        if orig_key in src:
+            out[var] = src[orig_key]
+        elif unset_key in src:
+            out.pop(var, None)
 
     # Detect whether any AppImage / PyInstaller bundle markers are active
     meipass = getattr(sys, "_MEIPASS", None)
@@ -78,14 +97,10 @@ def host_subprocess_env(base_env: "dict | None" = None) -> dict:
     if bundled:
         prefixes = [p for p in (src.get("APPDIR"), meipass, "/tmp/.mount_") if p]
         for var in ISOLATED_ENV_VARS:
-            orig_key = f"ARENA_ORIG_{var}"
-            unset_key = f"ARENA_ORIG_{var}_UNSET"
+            if f"ARENA_ORIG_{var}" in src or f"ARENA_ORIG_{var}_UNSET" in src:
+                continue
             pyi_orig_key = f"{var}_ORIG"
-            if orig_key in src:
-                out[var] = src[orig_key]
-            elif unset_key in src:
-                out.pop(var, None)
-            elif pyi_orig_key in src:
+            if pyi_orig_key in src:
                 if src[pyi_orig_key]:
                     out[var] = src[pyi_orig_key]
                 else:
@@ -105,14 +120,16 @@ def host_subprocess_env(base_env: "dict | None" = None) -> dict:
         for var in STRIPPED_BUNDLE_VARS:
             out.pop(var, None)
 
+    # Restore original PATH if AppRun prepended APPDIR/usr/bin
+    if "ARENA_ORIG_PATH" in src:
+        out["PATH"] = src["ARENA_ORIG_PATH"]
+    elif "ARENA_ORIG_PATH_UNSET" in src:
+        out.pop("PATH", None)
+
     # Remove internal bookkeeping keys from child env
     for key in list(out.keys()):
         if key.startswith("ARENA_ORIG_"):
             out.pop(key, None)
-
-    # Restore original PATH if AppRun prepended APPDIR/usr/bin
-    if "ARENA_ORIG_PATH" in src:
-        out["PATH"] = src["ARENA_ORIG_PATH"]
 
     return out
 
@@ -132,7 +149,9 @@ class ArenaManagerController:
             os.path.dirname(os.path.realpath(__file__)),
             "arena_installer.py",
         )
-        self.release_client = release_client or releases.GitHubReleaseClient()
+        self.release_client = release_client or releases.GitHubReleaseClient(
+            env=host_subprocess_env(self._base_env)
+        )
         self._frozen = (
             bool(getattr(sys, "frozen", False))
             if frozen_override is None
@@ -145,15 +164,23 @@ class ArenaManagerController:
         return [sys.executable, self._installer_script, *arena_args]
 
     def _child_env(self, for_arena: bool = False) -> dict:
-        # Both host shell launches and Arena's host-tool checks need clean host
-        # library/Qt paths. When invoking the frozen binary itself (`--arena-cli`),
-        # PyInstaller's bootloader re-initializes its own `_MEIPASS` cleanly,
-        # while child processes inside Arena (`quickshell`, `cmake`, `g++`) get
-        # clean host paths with zero bundled Qt6/PySide6 bleed!
+        """Build child process environment explicitly distinguishing bundled
+        Arena CLI invocations from ordinary host subprocess invocations.
+
+        - Ordinary host subprocess (`for_arena=False`): pure host environment
+          returned by `host_subprocess_env()` with zero Manager/AppImage
+          rendering, TLS, Fontconfig, or Python overrides.
+        - Bundled/local Arena CLI (`for_arena=True`): clean host environment
+          (so Arena's own child tools like `quickshell`/`cmake`/`readelf` see
+          the real host) plus `PYTHONUNBUFFERED=1` for live streaming logs.
+        """
         env = host_subprocess_env(self._base_env)
         if for_arena:
             env["PYTHONUNBUFFERED"] = "1"
         return env
+
+    def get_tls_status(self) -> dict:
+        return self.release_client.ssl_status()
 
     def run_arena(self, arena_args: list, on_log=None, timeout: int = 300) -> CommandResult:
         """Execute an Arena Installer CLI command via argument-based subprocess,

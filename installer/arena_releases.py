@@ -20,6 +20,7 @@ Trust & safety contract:
 """
 
 from dataclasses import dataclass, field
+import html
 import json
 import os
 import re
@@ -48,13 +49,30 @@ ALLOWED_HTTPS_HOSTS = frozenset(
 )
 EXCLUDED_TAG_PREFIXES = ("arena-manager-",)
 
+# Standard read-only Linux system CA trust-store locations probed when
+# OpenSSL's compile-time OPENSSLDIR (e.g. Ubuntu /usr/lib/ssl inside an
+# AppImage) does not exist on the target distribution (e.g. Arch /etc/ssl).
+SYSTEM_CA_BUNDLE_PATHS = (
+    "/etc/ssl/certs/ca-certificates.crt",                  # Arch, Debian, Ubuntu, Alpine, Gentoo, Void
+    "/etc/pki/tls/certs/ca-bundle.crt",                    # Fedora, RHEL, Rocky, Alma
+    "/etc/ssl/ca-bundle.pem",                              # openSUSE
+    "/etc/ssl/cert.pem",                                   # Arch, Alpine, BSD-style symlink
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",   # Fedora/RHEL p11-kit extracted
+    "/etc/ca-certificates/extracted/tls-ca-bundle.pem",    # Arch p11-kit extracted
+)
+SYSTEM_CA_DIR_PATHS = (
+    "/etc/ssl/certs",
+    "/etc/pki/tls/certs",
+)
+_OPENSSL_HASHED_CERT_RE = re.compile(r"^[0-9a-fA-F]{8}\.\d+$")
+
 API_TIMEOUT_SEC = 15
 DOWNLOAD_TIMEOUT_SEC = 60
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # 50 MiB compressed download cap
 MAX_EXTRACTED_FILES = 4000
 MAX_EXTRACTED_BYTES = 128 * 1024 * 1024  # 128 MiB extracted cap
 MAX_REDIRECTS = 5
-USER_AGENT = f"QS-KDE-Arena-Manager/{arena.INSTALLER_RELEASE}"
+USER_AGENT = "QS-KDE-Arena-Manager/0.1.1"
 
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
@@ -64,7 +82,15 @@ class ReleaseError(Exception):
 
 
 class ReleaseNetworkError(ReleaseError):
-    """Network, TLS, timeout, HTTP, or GitHub rate-limit failure."""
+    """Network connectivity, DNS, or timeout failure."""
+
+
+class ReleaseTLSError(ReleaseNetworkError):
+    """TLS certificate verification, hostname check, or CA trust-store failure."""
+
+
+class ReleaseAPIError(ReleaseNetworkError):
+    """GitHub API HTTP error or rate-limit failure."""
 
 
 class ReleaseValidationError(ReleaseError):
@@ -271,6 +297,314 @@ def describe_trust_guarantees(tag_name: str, commit_sha: str = "") -> str:
     )
 
 
+def _is_readable_ca_file(path: "str | None") -> bool:
+    if not path:
+        return False
+    try:
+        return os.path.isfile(path) and os.access(path, os.R_OK) and os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
+def _dir_has_openssl_hashed_certs(path: "str | None") -> bool:
+    """Return True when `path` is a readable directory containing at least one
+    OpenSSL hashed CA symlink/file (`<8-hex>.<n>`). OpenSSL loads `capath`
+    entries lazily during handshake, so `cert_store_stats()` stays 0 until use."""
+    if not path or not os.path.isdir(path) or not os.access(path, os.R_OK):
+        return False
+    try:
+        for entry in os.listdir(path):
+            if _OPENSSL_HASHED_CERT_RE.fullmatch(entry):
+                full = os.path.join(path, entry)
+                if os.path.isfile(full) and os.access(full, os.R_OK):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _new_strict_ssl_context() -> ssl.SSLContext:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    if hasattr(ssl, "TLSVersion"):
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    if hasattr(ssl, "OP_NO_COMPRESSION"):
+        ctx.options |= ssl.OP_NO_COMPRESSION
+    return ctx
+
+
+def build_verified_ssl_context(
+    env: "dict | None" = None,
+    bundle_candidates: tuple = SYSTEM_CA_BUNDLE_PATHS,
+    dir_candidates: tuple = SYSTEM_CA_DIR_PATHS,
+    default_verify_paths=None,
+) -> "tuple[ssl.SSLContext, str]":
+    """Construct a strict TLS client SSLContext (CERT_REQUIRED + check_hostname)
+    backed by verified host CA certificates.
+
+    Precedence:
+      1. Explicit user SSL_CERT_FILE and/or SSL_CERT_DIR (fail closed if broken;
+         never reject a valid SSL_CERT_DIR for lazy OpenSSL capath loading).
+      2. OpenSSL compiled-in default verify paths (cafile / hashed capath).
+      3. Standard Linux system CA bundle files (e.g. Arch
+         /etc/ssl/certs/ca-certificates.crt).
+      4. Standard Linux hashed CA directories (/etc/ssl/certs, /etc/pki/tls/certs).
+    """
+    src_env = os.environ if env is None else env
+    explicit_file = (src_env.get("SSL_CERT_FILE") or "").strip()
+    explicit_dir = (src_env.get("SSL_CERT_DIR") or "").strip()
+
+    if explicit_file or explicit_dir:
+        if explicit_file and not _is_readable_ca_file(explicit_file):
+            raise ReleaseTLSError(
+                f"Configured SSL_CERT_FILE is missing or unreadable: {explicit_file}"
+            )
+        if explicit_dir and (not os.path.isdir(explicit_dir) or not os.access(explicit_dir, os.R_OK)):
+            raise ReleaseTLSError(
+                f"Configured SSL_CERT_DIR is missing or unreadable: {explicit_dir}"
+            )
+        ctx = _new_strict_ssl_context()
+        try:
+            ctx.load_verify_locations(
+                cafile=explicit_file or None,
+                capath=explicit_dir or None,
+            )
+        except (ssl.SSLError, OSError) as exc:
+            raise ReleaseTLSError(
+                f"Failed to load configured TLS CA certificates: {exc}"
+            ) from exc
+        if explicit_file and ctx.cert_store_stats().get("x509_ca", 0) == 0:
+            raise ReleaseTLSError(
+                f"Configured SSL_CERT_FILE contains no valid CA certificates: {explicit_file}"
+            )
+        parts = []
+        if explicit_file:
+            parts.append(f"SSL_CERT_FILE={explicit_file}")
+        if explicit_dir:
+            parts.append(f"SSL_CERT_DIR={explicit_dir}")
+        return ctx, ", ".join(parts)
+
+    dvp = default_verify_paths if default_verify_paths is not None else ssl.get_default_verify_paths()
+    if dvp is not None:
+        if _is_readable_ca_file(getattr(dvp, "cafile", None)):
+            ctx = _new_strict_ssl_context()
+            try:
+                ctx.load_verify_locations(cafile=dvp.cafile)
+                if ctx.cert_store_stats().get("x509_ca", 0) > 0:
+                    return ctx, f"OpenSSL default CA bundle ({dvp.cafile})"
+            except (ssl.SSLError, OSError):
+                pass
+        if _dir_has_openssl_hashed_certs(getattr(dvp, "capath", None)):
+            ctx = _new_strict_ssl_context()
+            try:
+                ctx.load_verify_locations(capath=dvp.capath)
+                return ctx, f"OpenSSL default CA directory ({dvp.capath})"
+            except (ssl.SSLError, OSError):
+                pass
+
+    for bundle in bundle_candidates:
+        if not _is_readable_ca_file(bundle):
+            continue
+        ctx = _new_strict_ssl_context()
+        try:
+            ctx.load_verify_locations(cafile=bundle)
+            if ctx.cert_store_stats().get("x509_ca", 0) > 0:
+                return ctx, f"System CA bundle ({bundle})"
+        except (ssl.SSLError, OSError):
+            continue
+
+    for cadir in dir_candidates:
+        if not _dir_has_openssl_hashed_certs(cadir):
+            continue
+        ctx = _new_strict_ssl_context()
+        try:
+            ctx.load_verify_locations(capath=cadir)
+            return ctx, f"System CA directory ({cadir})"
+        except (ssl.SSLError, OSError):
+            continue
+
+    raise ReleaseTLSError(
+        "No readable system CA certificate bundle or hashed CA directory was found "
+        "(checked OpenSSL defaults and standard paths such as /etc/ssl/certs/ca-certificates.crt). "
+        "Ensure ca-certificates is installed or set SSL_CERT_FILE / SSL_CERT_DIR."
+    )
+
+
+def _format_inline_markdown_safe(escaped_text: str, accent_color: str, code_bg: str) -> str:
+    """Apply safe inline Markdown formatting to ALREADY HTML-escaped text.
+
+    - Converts Markdown images `![alt](url)` to plain text `[Image: alt]` so
+      no remote images or external resources can ever be fetched.
+    - Allows clickable links ONLY for explicit `https://` URLs.
+    """
+    # 1. Neutralize Markdown images first so ![alt](url) never becomes a link or <img>
+    def _img_sub(m):
+        alt = m.group(1).strip() or "embedded image omitted"
+        return f"[Image: {alt}]"
+
+    out = re.sub(r"!\[([^\]]*)\]\([^)]+\)", _img_sub, escaped_text)
+
+    # 2. Protect inline code spans before bold/italic/link substitution
+    code_tokens = []
+
+    def _code_sub(m):
+        idx = len(code_tokens)
+        code_tokens.append(
+            f'<code style="background-color:{code_bg}; font-family:monospace;">&nbsp;{m.group(1)}&nbsp;</code>'
+        )
+        return f"\x00CODE{idx}\x00"
+
+    out = re.sub(r"`([^`]+)`", _code_sub, out)
+
+    # 3. Safe https-only Markdown links (rejects javascript:, file:, data:, http:)
+    def _link_sub(m):
+        label = m.group(1)
+        url = m.group(2).strip()
+        if url.startswith("https://") and not any(ch in url for ch in ('"', "'", "<", ">", " ")):
+            return f'<a href="{url}" style="color:{accent_color}; text-decoration:underline;">{label}</a>'
+        return label
+
+    out = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _link_sub, out)
+
+    # 4. Bold and italic
+    out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
+    out = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", out)
+
+    for idx, snippet in enumerate(code_tokens):
+        out = out.replace(f"\x00CODE{idx}\x00", snippet)
+    return out
+
+
+def render_safe_release_notes_html(markdown_text: str, dark: bool = True) -> str:
+    """Convert GitHub Markdown release notes into safe, readable Qt RichText HTML.
+
+    Security guarantees:
+    - All input text is HTML-escaped before formatting, blocking raw `<script>`,
+      `<img>`, `<iframe>`, `<style>`, or inline event handlers.
+    - Markdown images are converted to plain text (zero automatic remote loads).
+    - Only `https://` URLs are emitted as links.
+    """
+    text = (markdown_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        muted = "#9aa7be" if dark else "#56647c"
+        return f'<p style="color:{muted};">No release notes provided.</p>'
+
+    fg = "#eef2f9" if dark else "#161d2b"
+    muted = "#9aa7be" if dark else "#56647c"
+    accent = "#4da3ff" if dark else "#1f78d8"
+    code_bg = "#1f2636" if dark else "#e8eef7"
+    border = "#2b354a" if dark else "#d5deec"
+
+    blocks = []
+    in_code = False
+    code_lines = []
+    list_kind = None  # "ul" | "ol"
+    list_items = []
+
+    def _flush_list():
+        nonlocal list_kind, list_items
+        if list_kind and list_items:
+            tag = list_kind
+            inner = "".join(f'<li style="margin-bottom:3px;">{item}</li>' for item in list_items)
+            blocks.append(f'<{tag} style="margin-top:4px; margin-bottom:8px;">{inner}</{tag}>')
+        list_kind = None
+        list_items = []
+
+    for raw_line in text.split("\n"):
+        stripped = raw_line.strip()
+        if stripped.startswith("```"):
+            _flush_list()
+            if in_code:
+                escaped_code = html.escape("\n".join(code_lines), quote=True)
+                blocks.append(
+                    f'<pre style="background-color:{code_bg}; color:{fg}; '
+                    f'padding:8px; margin-top:4px; margin-bottom:8px; '
+                    f'font-family:monospace;">{escaped_code}</pre>'
+                )
+                code_lines = []
+                in_code = False
+            else:
+                in_code = True
+            continue
+
+        if in_code:
+            code_lines.append(raw_line)
+            continue
+
+        if not stripped:
+            _flush_list()
+            continue
+
+        if re.fullmatch(r"[-*_]{3,}", stripped):
+            _flush_list()
+            blocks.append(f'<hr style="border-color:{border};"/>')
+            continue
+
+        m_head = re.match(r"^(#{1,4})\s+(.*)$", stripped)
+        if m_head:
+            _flush_list()
+            level = len(m_head.group(1))
+            size_px = {1: 16, 2: 14, 3: 13, 4: 12}[level]
+            content = _format_inline_markdown_safe(
+                html.escape(m_head.group(2).strip(), quote=True), accent, code_bg
+            )
+            blocks.append(
+                f'<p style="font-size:{size_px}px; font-weight:bold; color:{fg}; '
+                f'margin-top:10px; margin-bottom:4px;">{content}</p>'
+            )
+            continue
+
+        m_ul = re.match(r"^[-*+]\s+(.*)$", stripped)
+        if m_ul:
+            if list_kind != "ul":
+                _flush_list()
+                list_kind = "ul"
+            list_items.append(
+                _format_inline_markdown_safe(
+                    html.escape(m_ul.group(1).strip(), quote=True), accent, code_bg
+                )
+            )
+            continue
+
+        m_ol = re.match(r"^\d+\.\s+(.*)$", stripped)
+        if m_ol:
+            if list_kind != "ol":
+                _flush_list()
+                list_kind = "ol"
+            list_items.append(
+                _format_inline_markdown_safe(
+                    html.escape(m_ol.group(1).strip(), quote=True), accent, code_bg
+                )
+            )
+            continue
+
+        if stripped.startswith(">"):
+            _flush_list()
+            quote_txt = stripped.lstrip(">").strip()
+            content = _format_inline_markdown_safe(
+                html.escape(quote_txt, quote=True), accent, code_bg
+            )
+            blocks.append(
+                f'<p style="color:{muted}; margin-left:12px; margin-top:4px; margin-bottom:6px;">'
+                f'<i>{content}</i></p>'
+            )
+            continue
+
+        _flush_list()
+        content = _format_inline_markdown_safe(html.escape(stripped, quote=True), accent, code_bg)
+        blocks.append(f'<p style="color:{fg}; margin-top:2px; margin-bottom:6px;">{content}</p>')
+
+    if in_code and code_lines:
+        escaped_code = html.escape("\n".join(code_lines), quote=True)
+        blocks.append(
+            f'<pre style="background-color:{code_bg}; color:{fg}; padding:8px; '
+            f'font-family:monospace;">{escaped_code}</pre>'
+        )
+    _flush_list()
+    return f'<div style="color:{fg};">' + "".join(blocks) + "</div>"
+
+
 def _validate_url(url: str, allowed_hosts: frozenset, allow_http_local: bool = False) -> urllib.parse.ParseResult:
     parsed = urllib.parse.urlparse(url)
     host = (parsed.hostname or "").lower()
@@ -312,6 +646,10 @@ class GitHubReleaseClient:
         api_timeout: int = API_TIMEOUT_SEC,
         download_timeout: int = DOWNLOAD_TIMEOUT_SEC,
         max_archive_bytes: int = MAX_ARCHIVE_BYTES,
+        env: "dict | None" = None,
+        ssl_context: "ssl.SSLContext | None" = None,
+        bundle_candidates: tuple = SYSTEM_CA_BUNDLE_PATHS,
+        dir_candidates: tuple = SYSTEM_CA_DIR_PATHS,
     ):
         self.api_base = api_base.rstrip("/")
         self.codeload_base = codeload_base.rstrip("/")
@@ -322,13 +660,59 @@ class GitHubReleaseClient:
         self.api_timeout = api_timeout
         self.download_timeout = download_timeout
         self.max_archive_bytes = max_archive_bytes
-        self._ssl_context = ssl.create_default_context()
+        self._env = env
+        self._bundle_candidates = bundle_candidates
+        self._dir_candidates = dir_candidates
+        self._ssl_context = None
+        self._ssl_source = ""
+        self._ssl_error = ""
+        if ssl_context is not None:
+            self._ssl_context = ssl_context
+            self._ssl_source = "custom SSLContext"
+        else:
+            # Never crash Manager startup if host CA discovery fails; store
+            # the recoverable TLS error for Releases and Diagnostics views.
+            self._refresh_ssl_context()
 
-    def _build_opener(self) -> urllib.request.OpenerDirector:
-        handlers = [
-            _SafeRedirectHandler(self.allowed_hosts, self.allow_http_local),
-            urllib.request.HTTPSHandler(context=self._ssl_context),
-        ]
+    def _refresh_ssl_context(self) -> None:
+        try:
+            ctx, src = build_verified_ssl_context(
+                env=self._env,
+                bundle_candidates=self._bundle_candidates,
+                dir_candidates=self._dir_candidates,
+            )
+            self._ssl_context = ctx
+            self._ssl_source = src
+            self._ssl_error = ""
+        except ReleaseTLSError as exc:
+            self._ssl_context = None
+            self._ssl_source = ""
+            self._ssl_error = str(exc)
+
+    def ssl_status(self) -> dict:
+        return {
+            "ok": self._ssl_context is not None,
+            "source": self._ssl_source,
+            "error": self._ssl_error,
+        }
+
+    def _ensure_ssl_context_for_url(self, url: str) -> "ssl.SSLContext | None":
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme == "http" and self.allow_http_local:
+            return None
+        if self._ssl_context is None:
+            self._refresh_ssl_context()
+        if self._ssl_context is None:
+            raise ReleaseTLSError(
+                self._ssl_error or "TLS trust store is unavailable; refusing unverified HTTPS connection."
+            )
+        return self._ssl_context
+
+    def _build_opener(self, url: str) -> urllib.request.OpenerDirector:
+        ctx = self._ensure_ssl_context_for_url(url)
+        handlers = [_SafeRedirectHandler(self.allowed_hosts, self.allow_http_local)]
+        if ctx is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
         if self.allow_http_local:
             handlers.append(urllib.request.HTTPHandler())
         return urllib.request.build_opener(*handlers)
@@ -343,29 +727,39 @@ class GitHubReleaseClient:
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
-        opener = self._build_opener()
+        opener = self._build_opener(url)
         try:
             with opener.open(req, timeout=self.api_timeout) as resp:
                 raw = resp.read(2 * 1024 * 1024 + 1)
                 if len(raw) > 2 * 1024 * 1024:
-                    raise ReleaseNetworkError("GitHub API response exceeded 2 MiB safety limit.")
+                    raise ReleaseAPIError("GitHub API response exceeded 2 MiB safety limit.")
                 return json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0":
-                raise ReleaseNetworkError(
+                raise ReleaseAPIError(
                     "GitHub API rate limit reached (HTTP 403). Wait a few minutes and retry."
                 ) from exc
-            raise ReleaseNetworkError(
+            raise ReleaseAPIError(
                 f"GitHub API returned HTTP {exc.code} for {url}: {exc.reason}"
             ) from exc
+        except ssl.SSLError as exc:
+            raise ReleaseTLSError(
+                f"TLS certificate verification failed while contacting GitHub: {exc}"
+            ) from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLError):
+                raise ReleaseTLSError(
+                    f"TLS certificate verification failed while contacting GitHub: {exc.reason}"
+                ) from exc
             raise ReleaseNetworkError(
                 f"Network error contacting GitHub ({exc.reason}). Check your connection."
             ) from exc
         except TimeoutError as exc:
             raise ReleaseNetworkError("Timed out waiting for GitHub API response.") from exc
+        except ReleaseError:
+            raise
         except (OSError, ValueError, UnicodeDecodeError) as exc:
-            raise ReleaseNetworkError(f"Invalid response from GitHub API: {exc}") from exc
+            raise ReleaseAPIError(f"Invalid response from GitHub API: {exc}") from exc
 
     def fetch_releases(self) -> list:
         list_url = f"{self.api_base}/repos/{self.owner}/{self.repo}/releases?per_page=30"
@@ -520,7 +914,7 @@ class GitHubReleaseClient:
 
     def _download_bounded(self, url: str, dest_path: str, on_progress=None) -> int:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        opener = self._build_opener()
+        opener = self._build_opener(url)
         try:
             with opener.open(req, timeout=self.download_timeout) as resp:
                 clen_hdr = resp.headers.get("Content-Length")
@@ -547,8 +941,16 @@ class GitHubReleaseClient:
                     raise ReleaseValidationError("Downloaded release archive is empty.")
                 return total
         except urllib.error.HTTPError as exc:
-            raise ReleaseNetworkError(f"Download failed (HTTP {exc.code}): {exc.reason}") from exc
+            raise ReleaseAPIError(f"Download failed (HTTP {exc.code}): {exc.reason}") from exc
+        except ssl.SSLError as exc:
+            raise ReleaseTLSError(
+                f"TLS certificate verification failed downloading archive: {exc}"
+            ) from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLError):
+                raise ReleaseTLSError(
+                    f"TLS certificate verification failed downloading archive: {exc.reason}"
+                ) from exc
             raise ReleaseNetworkError(f"Network error downloading archive: {exc.reason}") from exc
         except TimeoutError as exc:
             raise ReleaseNetworkError("Timed out downloading release archive.") from exc
