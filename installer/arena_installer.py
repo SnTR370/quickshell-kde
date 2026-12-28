@@ -68,6 +68,7 @@ BRIDGE_REL_DIR = os.path.join("services", "kwin", "bridge")
 # below catch test artifacts and docs that live beside runtime code.
 TOP_LEVEL_SOURCE_EXCLUDES = {
     ".git",
+    ".github",
     ".rig",
     "__pycache__",
     "tests",
@@ -3127,6 +3128,179 @@ def cmd_doctor(args, paths: Paths) -> int:
     return EXIT_OK
 
 
+def find_installed_shell_pids(paths: Paths) -> list:
+    """Return PIDs of running Quickshell instances scoped strictly to THIS
+    installation's ``current/shell.qml`` (current UID only)."""
+    if not os.path.isdir("/proc"):
+        return []
+    shell_link = os.path.join(paths.current, "shell.qml")
+    targets = {shell_link}
+    try:
+        targets.add(os.path.realpath(shell_link))
+    except OSError:
+        pass
+    my_uid = os.getuid()
+    pids = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        pdir = os.path.join("/proc", entry)
+        try:
+            if os.stat(pdir).st_uid != my_uid:
+                continue
+            with open(os.path.join(pdir, "cmdline"), "rb") as fh:
+                argv = [a.decode("utf-8", errors="replace") for a in fh.read().split(b"\x00") if a]
+        except OSError:
+            continue
+        if not argv or os.path.basename(argv[0]) != "quickshell":
+            continue
+        for i, arg in enumerate(argv[1:], start=1):
+            cand = None
+            if arg in ("-p", "--path") and i + 1 < len(argv):
+                cand = argv[i + 1]
+            elif arg.startswith("--path="):
+                cand = arg.split("=", 1)[1]
+            if cand and (cand in targets or os.path.realpath(cand) in targets):
+                pids.append(int(entry))
+                break
+    return sorted(pids)
+
+
+def _bridge_status_in(release_dir: str) -> str:
+    bdir = os.path.join(release_dir, BRIDGE_REL_DIR)
+    if not os.path.isdir(bdir):
+        return "absent"
+    has_p = os.path.isfile(os.path.join(bdir, BRIDGE_PLUGIN_SO))
+    has_l = os.path.isfile(os.path.join(bdir, BRIDGE_LIBRARY_SO))
+    if has_p and has_l:
+        return "present" if bridge_artifact_problem(bdir) is None else "invalid"
+    return "partial" if (has_p or has_l) else "absent"
+
+
+def collect_status(paths: Paths) -> dict:
+    """Authoritative read-only status snapshot reusing Arena's own helpers."""
+    qs_ver = detect_tool_version("quickshell", ["--version"]) if shutil.which("quickshell") else None
+    qs_ok = bool(qs_ver) and version_at_least(parse_version_tuple(qs_ver), parse_version_tuple(QUICKSHELL_MIN_VERSION))
+    req_tools = []
+    missing_req = []
+    for name, role, package in REQUIRED_TOOLS:
+        found = shutil.which(name)
+        ok = (qs_ok if (name == "quickshell" and qs_ver) else bool(found))
+        if not ok:
+            missing_req.append("quickshell-version" if (name == "quickshell" and found) else name)
+        req_tools.append({"name": name, "role": role, "package": package, "path": found, "ok": ok})
+    rec_tools = [
+        {"name": n, "role": r, "package": p, "path": shutil.which(n), "ok": bool(shutil.which(n))}
+        for n, r, p in RECOMMENDED_TOOLS
+    ]
+    build = build_tool_status()
+    qt_ok = bool(build["qt_version"]) and version_at_least(
+        parse_version_tuple(build["qt_version"]), parse_version_tuple(QT6_MIN_VERSION)
+    )
+
+    manifest, manifest_err, journal, journal_err = None, None, None, None
+    c_problems, c_warnings, releases = [], [], []
+    if os.path.exists(paths.manifest):
+        try:
+            manifest = load_manifest(paths)
+            c_problems, c_warnings = _consistency_problems(paths, manifest)
+            for ver in sorted(manifest.get("releases", {})):
+                rel = manifest["releases"][ver]
+                rdir = paths.release_path(ver)
+                on_disk = os.path.isdir(rdir)
+                releases.append({
+                    "version": ver,
+                    "is_current": ver == manifest.get("current"),
+                    "is_previous": ver == manifest.get("previous"),
+                    "files": rel.get("files"),
+                    "activated": rel.get("activated"),
+                    "on_disk": on_disk,
+                    "bridge_status": _bridge_status_in(rdir) if on_disk else "absent",
+                })
+        except InstallerError as exc:
+            manifest_err = str(exc)
+    if os.path.isdir(paths.data_root):
+        try:
+            journal = load_journal(paths)
+        except InstallerError as exc:
+            journal_err = str(exc)
+
+    current = manifest.get("current") if manifest else None
+    previous = manifest.get("previous") if manifest else None
+    installed = bool(manifest is not None and current)
+    launcher_ours = (
+        os.path.isfile(paths.launcher)
+        and not os.path.islink(paths.launcher)
+        and INSTALLER_TAG in read_head(paths.launcher)
+    )
+    autostart_ours = _autostart_is_ours(paths)
+    dangling = os.path.islink(paths.current) and not os.path.exists(paths.current)
+    stale = clean_stale_staging_plan(paths)
+    shell_pids = find_installed_shell_pids(paths) if installed else []
+    needs_repair = bool(
+        journal or journal_err or manifest_err or c_problems or dangling
+        or (installed and not launcher_ours) or stale
+    )
+    return {
+        "schema": SCHEMA_VERSION,
+        "installer_release": INSTALLER_RELEASE,
+        "data_root": paths.data_root,
+        "launcher": paths.launcher,
+        "launcher_ours": launcher_ours,
+        "user_config_dir": paths.user_config_dir,
+        "user_config_exists": os.path.isdir(paths.user_config_dir),
+        "installed": installed,
+        "current": current,
+        "previous": previous,
+        "can_rollback": bool(installed and previous and previous != current and os.path.isdir(paths.release_path(previous))),
+        "deactivated": bool(manifest.get("deactivated")) if manifest else False,
+        "autostart_enabled": autostart_ours,
+        "autostart_foreign": os.path.lexists(paths.autostart) and not autostart_ours,
+        "autostart_preferred": bool(manifest.get("autostart_preferred")) if manifest else False,
+        "pending_journal": journal,
+        "journal_error": journal_err,
+        "manifest_error": manifest_err,
+        "consistency_problems": c_problems,
+        "consistency_warnings": c_warnings,
+        "stale_leftovers": stale,
+        "needs_repair": needs_repair,
+        "shell_running": bool(shell_pids),
+        "shell_pids": shell_pids,
+        "releases": releases,
+        "doctor": {
+            "ok": not (missing_req or manifest_err or journal_err or journal or c_problems or dangling),
+            "quickshell_version": qs_ver,
+            "quickshell_min": QUICKSHELL_MIN_VERSION,
+            "quickshell_ok": qs_ok,
+            "missing_required": missing_req,
+            "required_tools": req_tools,
+            "recommended_tools": rec_tools,
+            "build_tools": {
+                "cmake": build["cmake"],
+                "compiler": build["compiler"],
+                "qt_version": build["qt_version"],
+                "qt_ok": qt_ok,
+            },
+            "bridge_build_ready": bool(build["cmake"] and build["compiler"] and qt_ok),
+        },
+    }
+
+
+def cmd_status(args, paths: Paths) -> int:
+    snap = collect_status(paths)
+    if args.json:
+        print(json.dumps(snap, indent=2, sort_keys=True))
+        return EXIT_OK
+    print(f"installation root: {snap['data_root']}")
+    print(f"installed:         {snap['current'] if snap['installed'] else 'no'}")
+    if snap["previous"]:
+        print(f"previous:          {snap['previous']}")
+    print(f"shell running:     {'yes' if snap['shell_running'] else 'no'}")
+    print(f"autostart:         {'enabled' if snap['autostart_enabled'] else 'disabled'}")
+    print(f"health:            {'needs repair' if snap['needs_repair'] else ('ok' if snap['doctor']['ok'] else 'attention needed')}")
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -3241,6 +3415,17 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="check runtime dependencies and installation health"
     )
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser(
+        "status",
+        help="show read-only installation and dependency status (supports --json)",
+    )
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="emit structured JSON status for scripts and Arena Manager",
+    )
+    p.set_defaults(func=cmd_status)
 
     return parser
 
