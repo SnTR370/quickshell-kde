@@ -1,1 +1,14 @@
 SettingsWindow 1.0 SettingsWindow.qml
+SettingsSwitch 1.0 SettingsSwitch.qml
+SettingsSection 1.0 SettingsSection.qml
+SettingsRow 1.0 SettingsRow.qml
+SettingsSliderRow 1.0 SettingsSliderRow.qml
+SettingsSegmentedControl 1.0 SettingsSegmentedControl.qml
+AppearancePage 1.0 AppearancePage.qml
+DesktopLayoutPage 1.0 DesktopLayoutPage.qml
+TopBarPage 1.0 TopBarPage.qml
+DockPage 1.0 DockPage.qml
+ControlCenterPage 1.0 ControlCenterPage.qml
+DisplaysPage 1.0 DisplaysPage.qml
+SystemTrayPage 1.0 SystemTrayPage.qml
+SystemPage 1.0 SystemPage.qml
