@@ -2,8 +2,6 @@ name: Arena Manager x86_64 AppImage Release
 
 on:
   push:
-    branches:
-      - "feat/arena-manager-gui"
     tags:
       - "arena-manager-v*"
   workflow_dispatch:

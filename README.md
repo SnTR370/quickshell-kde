@@ -6,7 +6,7 @@
 
 A customizable desktop shell for KDE Plasma 6 on KWin Wayland, built with Quickshell.
 
-[**Download ab.0.1**](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Showcase](docs/assets/showcase/README.md) · [Installation](#getting-started) · [Documentation](#documentation) · [Türkçe](README.tr.md)
+[**Download Arena Manager (AppImage)**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.0) · [Release `ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Showcase](docs/assets/showcase/README.md) · [Installation](#getting-started) · [Documentation](#documentation) · [Türkçe](README.tr.md)
 
 <img src="docs/assets/showcase/desktop.webp" alt="QS-KDE desktop with a translucent floating top bar and a centered dock" width="100%">
 
@@ -73,9 +73,17 @@ The goal is a modern desktop that feels like your own, without rebuilding system
 
 [ab.0.1](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) is a development pre-release, tested on an Arch Linux / KDE Plasma 6 / KWin Wayland dual-display setup.
 
-**Requirements:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 and KWin Wayland. Releases contain source code; the optional native KWin event bridge is built locally.
+**Recommended — Standalone Arena Manager (no repo clone required):** Download [`QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.0/QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage) and its [`.sha256` checksum](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.0/QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage.sha256) from the [Arena Manager v0.1.0 release](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.0) to install, update, roll back, repair, or uninstall QS-KDE graphically (`x86_64` Linux, glibc 2.35+; verified on Arch Linux KDE Wayland):
 
-Check your environment and preview the install before making any changes:
+```sh
+sha256sum -c QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage.sha256
+chmod +x QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
+./QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage
+```
+
+**Requirements (desktop shell):** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 and KWin Wayland. Shell releases contain source code; the optional native KWin event bridge is built locally.
+
+Or use the CLI directly from a source clone to check your environment and preview the install before making any changes:
 
 ```sh
 git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
