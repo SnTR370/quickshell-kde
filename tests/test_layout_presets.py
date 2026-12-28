@@ -315,10 +315,10 @@ class TestStaticContracts(unittest.TestCase):
         self.assertIn("root.controlCenterMigrated = true;", src)
 
     def test_settings_ui_preset_section(self):
-        src = read("modules/settings/SettingsWindow.qml")
+        src = read("modules/settings/DesktopLayoutPage.qml")
         self.assertIn("Layout Presets", src)
-        self.assertIn("ConfigService.applyLayoutPreset(settingsWin.pendingPresetId)", src)
-        self.assertIn("ConfigService.getLayoutPresetDiff(settingsWin.pendingPresetId)", src)
+        self.assertIn("ConfigService.applyLayoutPreset(root.pendingPresetId)", src)
+        self.assertIn("ConfigService.getLayoutPresetDiff(root.pendingPresetId)", src)
         self.assertIn("Apply Preset", src)
         self.assertIn("What will change", src)
         self.assertIn("enabled: presetPreview.pendingChanges.length > 0", src)

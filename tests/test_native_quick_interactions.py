@@ -335,7 +335,9 @@ class TestControlCenterDockAndTrayContracts(unittest.TestCase):
         self.assertIn('fallbackIcon: "application-x-executable"', tray)
 
         settings = read("modules/settings/SettingsWindow.qml")
+        tray_page = read("modules/settings/SystemTrayPage.qml")
         self.assertNotIn("it.iconName", settings)
+        self.assertNotIn("it.iconName", tray_page)
 
         svg = read("components/SvgIcon.qml")
         self.assertIn('property string fallbackIcon: ""', svg)

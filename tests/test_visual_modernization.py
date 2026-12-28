@@ -101,7 +101,7 @@ process.stdout.write(JSON.stringify(res));
         self.assertIn('"reducedMotion": root.reducedMotion', cfg)
         self.assertIn("function setReducedMotion(enabled)", cfg)
 
-        settings = read("modules/settings/SettingsWindow.qml")
+        settings = read("modules/settings/AppearancePage.qml")
         self.assertIn("Reduced Motion", settings)
         self.assertIn("ConfigService.setReducedMotion(!ConfigService.reducedMotion)", settings)
 

@@ -368,9 +368,9 @@ console.log(JSON.stringify({
         self.assertTrue(presets["classic"])
         self.assertFalse(presets["minimal"])
 
-        settings = read("modules/settings/SettingsWindow.qml")
-        self.assertIn("Work Area Policy", settings)
-        self.assertIn("can cover underlying window titlebars", settings)
+        bar_page = read("modules/settings/TopBarPage.qml")
+        self.assertIn("Work Area Policy", bar_page)
+        self.assertIn("can cover underlying window titlebars", bar_page)
 
     def test_02_sticky_live_preview_lifecycle_and_policy(self):
         out = run_node_module(

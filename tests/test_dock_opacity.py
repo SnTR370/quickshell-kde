@@ -130,7 +130,7 @@ class TestDockOpacityWiring(unittest.TestCase):
         self.assertNotIn("ConfigService.barOpacity", dock)
 
     def test_settings_ui_has_dock_opacity_slider(self):
-        settings = read("modules/settings/SettingsWindow.qml")
+        settings = read("modules/settings/DockPage.qml")
         self.assertIn("Dock Opacity", settings)
         self.assertIn("ConfigService.setDockOpacity(parseFloat(val.toFixed(2)))", settings)
 

@@ -428,7 +428,7 @@ class TestStaticContracts(unittest.TestCase):
         self.assertIn("ApplicationService.openPaths([root.stack.path])", src)
 
     def test_settings_ui_stack_management(self):
-        src = read(SETTINGS_WINDOW)
+        src = read(os.path.join(REPO, "modules/settings/DockPage.qml"))
         self.assertIn("Dock Stacks", src)
         for frag in ('ConfigService.addDockStack("folder"',
                      'ConfigService.addDockStack("apps"',

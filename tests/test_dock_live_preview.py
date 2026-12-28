@@ -592,23 +592,26 @@ class TestLivePreviewStaticContracts(unittest.TestCase):
         self.assertNotIn("NativePipeWireStreamHost", qmldir)
 
     def test_06_settings_ui_exposes_live_preview_controls_safely(self):
-        settings = read("modules/settings/SettingsWindow.qml")
-        self.assertIn("ConfigService.setDockLivePreviews(!ConfigService.dockLivePreviews)", settings)
-        self.assertIn("ConfigService.setDockLivePreviewMaxStreams(Math.round(val))", settings)
-        self.assertIn("ConfigService.resetDockLivePreviewDefaults()", settings)
-        self.assertIn("LivePreviewPolicy.evaluateCapability(", settings)
-        self.assertIn("LivePreviewPolicy.describeCapability(", settings)
-        self.assertIn("preserveValueBinding: true", settings)
-        # Settings window must NEVER instantiate capture streams directly.
-        self.assertNotIn("import org.kde.taskmanager", settings)
-        self.assertNotIn("import org.kde.pipewire", settings)
-        self.assertNotIn("ScreencastingRequest", settings)
-        self.assertNotIn("PipeWireSourceItem", settings)
-        self.assertIn("comp.destroy();", settings)
+        settings_win = read("modules/settings/SettingsWindow.qml")
+        dock_page = read("modules/settings/DockPage.qml")
+        slider_row = read("modules/settings/SettingsSliderRow.qml")
+        combined = settings_win + "\n" + dock_page
+        self.assertIn("ConfigService.setDockLivePreviews(!ConfigService.dockLivePreviews)", dock_page)
+        self.assertIn("ConfigService.setDockLivePreviewMaxStreams(Math.round(val))", dock_page)
+        self.assertIn("ConfigService.resetDockLivePreviewDefaults()", dock_page)
+        self.assertIn("LivePreviewPolicy.evaluateCapability(", settings_win)
+        self.assertIn("LivePreviewPolicy.describeCapability(", settings_win)
+        self.assertIn("preserveValueBinding: true", slider_row)
+        # Settings window and pages must NEVER instantiate capture streams directly.
+        self.assertNotIn("import org.kde.taskmanager", combined)
+        self.assertNotIn("import org.kde.pipewire", combined)
+        self.assertNotIn("ScreencastingRequest", combined)
+        self.assertNotIn("PipeWireSourceItem", combined)
+        self.assertIn("comp.destroy();", settings_win)
 
-        # SettingsWindow must stay clean on Qt5 qmllint too.
-        res = subprocess.run(["qmllint", "modules/settings/SettingsWindow.qml"], cwd=REPO, capture_output=True, text=True, timeout=30)
-        self.assertEqual(res.returncode, 0, f"SettingsWindow qmllint failed:\n{res.stderr}")
+        # SettingsWindow and DockPage must stay clean on Qt5 qmllint too.
+        res = subprocess.run(["qmllint", "modules/settings/SettingsWindow.qml", "modules/settings/DockPage.qml"], cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, f"SettingsWindow/DockPage qmllint failed:\n{res.stderr}")
 
 
 OFFSCREEN_LIFECYCLE_HARNESS = r"""import QtQuick

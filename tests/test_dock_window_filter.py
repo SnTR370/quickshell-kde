@@ -140,9 +140,10 @@ class TestWiring(unittest.TestCase):
         self.assertIn("root.windowCount === 0 && root.isRunning", i)
 
     def test_settings_selector(self):
-        s = read("modules/settings/SettingsWindow.qml")
-        self.assertIn("ConfigService.setDockWindowFilter(wfBtn.modelData.mode)", s)
-        self.assertIn("ConfigService.toggleDockMonitor", s)  # monitor settings kept
+        dock_page = read("modules/settings/DockPage.qml")
+        displays_page = read("modules/settings/DisplaysPage.qml")
+        self.assertIn("ConfigService.setDockWindowFilter(mode)", dock_page)
+        self.assertIn("ConfigService.toggleDockMonitor", displays_page)  # monitor settings kept
 
     def test_no_new_polling(self):
         for f in ("services/kwin/WindowFilter.js",):

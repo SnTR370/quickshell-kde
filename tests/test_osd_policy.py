@@ -61,7 +61,7 @@ class TestOsdPolicy(unittest.TestCase):
         self.assertIn("BrightnessService.setBrightnessForDisplay(", bright_popup)
         bright_cc = read("modules/controlcenter/BrightnessControl.qml")
         self.assertIn("BrightnessService.setBrightnessForDisplay(", bright_cc)
-        settings = read("modules/settings/SettingsWindow.qml")
+        settings = read("modules/settings/SystemPage.qml")
         self.assertIn("ConfigService.setOsdEnabled(!ConfigService.osdEnabled)", settings)
 
     def test_05_qmllint_clean(self):

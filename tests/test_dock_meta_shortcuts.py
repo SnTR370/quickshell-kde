@@ -295,9 +295,9 @@ class TestStaticWiring(unittest.TestCase):
         self.assertIn("function setDockMetaShortcuts(on)", src)
 
     def test_settings_toggle(self):
-        src = read(SETTINGS_WINDOW)
+        src = read(os.path.join(REPO, "modules/settings/DockPage.qml"))
         self.assertIn("ConfigService.setDockMetaShortcuts(!ConfigService.dockMetaShortcuts)", src)
-        self.assertIn("ConfigService.dockMetaShortcuts ?", src)
+        self.assertIn("ConfigService.dockMetaShortcuts", src)
 
     def test_kwin_script_template_contracts(self):
         tpl = read(TEMPLATE)

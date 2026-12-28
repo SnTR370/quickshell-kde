@@ -287,7 +287,7 @@ class TestStaticWiring(unittest.TestCase):
         self.assertIn("Math.max(24, Math.min(320, Math.round(parsed.magnifyRadius)))", self.cfg)
 
     def test_settings_ui_wiring(self):
-        s = read("modules/settings/SettingsWindow.qml")
+        s = read("modules/settings/DockPage.qml")
         self.assertIn("ConfigService.setDockMagnification(!ConfigService.dockMagnification)", s)
         self.assertIn("ConfigService.setDockMagnifyMaxScale(val)", s)
         self.assertIn("ConfigService.setDockMagnifyRadius(Math.round(val))", s)

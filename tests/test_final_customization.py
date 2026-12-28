@@ -478,11 +478,13 @@ console.log(JSON.stringify({{ customized, afterBarReset, afterDockReset }}));
 
     def test_02_settings_bar_and_dock_wiring_and_geometry_propagation(self):
         settings = read("modules/settings/SettingsWindow.qml")
-        self.assertIn('property string activeSettingsTab: "appearance"', settings)
-        self.assertIn("Top Bar & Dock Size & Opacity", settings)
-        self.assertIn("ConfigService.resetBarAppearance()", settings)
-        self.assertIn("ConfigService.resetDockAppearance()", settings)
-        self.assertIn("minimumValue: 0.20", settings)
+        bar_page = read("modules/settings/TopBarPage.qml")
+        dock_page = read("modules/settings/DockPage.qml")
+        self.assertIn('property string activePage: "appearance"', settings)
+        self.assertIn("ConfigService.resetBarAppearance()", bar_page)
+        self.assertIn("ConfigService.resetDockAppearance()", dock_page)
+        self.assertIn("minimumValue: 0.20", bar_page)
+        self.assertIn("minimumValue: 0.20", dock_page)
 
         # Opacity must modulate background surface material only, not foreground items
         bar = read("modules/bar/Bar.qml")
@@ -680,13 +682,13 @@ console.log(JSON.stringify({{
         self.assertNotIn("scale: root.uiScale", cc)
         self.assertNotIn("scale: ConfigService.controlCenterScale", cc)
 
-        settings = read("modules/settings/SettingsWindow.qml")
-        self.assertIn("Control Center Scale", settings)
-        self.assertIn("Control Center Opacity", settings)
-        self.assertIn("ConfigService.setControlCenterScale(", settings)
-        self.assertIn("ConfigService.setControlCenterOpacity(", settings)
-        self.assertIn("ConfigService.resetControlCenterAppearance()", settings)
-        self.assertIn("Control Center Preview", settings)
+        cc_page = read("modules/settings/ControlCenterPage.qml")
+        self.assertIn("Control Center Scale", cc_page)
+        self.assertIn("Control Center Opacity", cc_page)
+        self.assertIn("ConfigService.setControlCenterScale(", cc_page)
+        self.assertIn("ConfigService.setControlCenterOpacity(", cc_page)
+        self.assertIn("ConfigService.resetControlCenterAppearance()", cc_page)
+        self.assertIn("Control Center Preview", cc_page)
 
     def test_04_qmllint_control_center_customization_files(self):
         files = [

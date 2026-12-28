@@ -362,7 +362,7 @@ class TestStaticContracts(unittest.TestCase):
         self.assertNotIn("ConfigService.dockIntellihide", src)
 
     def test_settings_ui_profile_management(self):
-        src = read(SETTINGS_WINDOW)
+        src = read(os.path.join(REPO, "modules/settings/DisplaysPage.qml"))
         self.assertIn("Per-Monitor Dock Profiles", src)
         for frag in ("ConfigService.setDockMonitorProfileKey(",
                      "ConfigService.clearDockMonitorProfileKey(",
