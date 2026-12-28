@@ -1,32 +1,81 @@
+<div align="center">
+
 # QS-KDE
 
-**Masaüstün, düzenin.**
+### Masaüstün, düzenin.
 
-Quickshell ile geliştirilmiş, KDE Plasma 6 ve KWin Wayland için özelleştirilebilir bir masaüstü kabuğu.
+Quickshell ile geliştirilen, KDE Plasma 6 ve KWin Wayland için özelleştirilebilir masaüstü kabuğu.
 
-[İndir](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Kurulum](docs/INSTALLATION.md) · [Belgeler](#belgeler) · [English](README.md)
+[**ab.0.1'i indir**](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Görseller](docs/assets/showcase/README.md) · [Kurulum](#başlangıç) · [Belgeler](#belgeler) · [English](README.md)
+
+<img src="docs/assets/showcase/desktop.webp" alt="Saydam yüzen üst bar ve ortalanmış dock ile QS-KDE masaüstü" width="100%">
+
+<sub>Gerçek QS-KDE ekran görüntüsü · ab.0.1 geliştirme ön sürümü</sub>
+
+</div>
 
 ## Kendine göre şekillendir
 
-- **Üst Bar:** Konumunu, boyutunu, saydamlığını ve hangi ekranlarda görüneceğini belirle.
-- **Dock:** Akıcı büyütme, canlı pencere önizlemeleri, akıllı gizlenme ve monitör bazlı düzenler.
-- **Başlatıcı:** İş akışını bölmeden uygulamaları bul ve başlat.
-- **Kontrol Merkezi:** Ses, ağ, parlaklık ve günlük sistem kontrollerini doğrudan kabuk içinden yönet.
-- **Kişiselleştirme:** Yedi yerleşik temayı keşfet ve aranabilir ayarlar üzerinden masaüstünü düzenle.
+Sabit bir panel düzenine alışmak yerine, masaüstünü kendi çalışma biçimine göre düzenle.
 
-## KDE için geliştirildi
+| **7 yerleşik tema** | **3 düzen şablonu** | **Monitör bazlı düzen** |
+| :---: | :---: | :---: |
+| Açık, koyu ve saydam cam | Everyday · Classic · Minimal | Bağımsız üst bar ve dock seçimi |
 
-QS-KDE yeni bir bileştirici ya da başka bir işletim sistemi değildir. KWin ve KDE ekosistemini kullanırken masaüstünün görünümü ve etkileşimleri üzerinde tam kontrol sağlar.
+<img src="docs/assets/showcase/settings.webp" alt="Yedi tema önizlemesiyle aranabilir QS-KDE ayarları" width="100%">
 
-Kurulum kullanıcı bazlıdır ve root yetkisi gerektirmez. Otomatik başlatma isteğe bağlıdır. Mevcut Plasma yapılandırman senin kontrolünde kalır ve kurulum aracı istediğin zaman temiz geri alma ve kaldırma desteği sunar.
+Üst barın, dock'un ve Kontrol Merkezi'nin boyutunu ve arka plan opaklığını ayarla; üst bar ve dock için konum ve görünürlük seç. Ayarlar yeniden başlatıldığında korunur. Monitörlere özel dock profilleri oluştur, ayrılmış çalışma alanı ile overlay arasında seçim yap ve üst barı istediğin ekranlarda veya tüm ekranlarda kapat.
+
+## Günlük kullanım için tasarlandı
+
+### Dock ve pencere yönetimi
+
+<table>
+<tr>
+<td width="53%"><img src="docs/assets/showcase/dock-preview.webp" alt="Dock üzerinde Dolphin canlı pencere önizlemesi"></td>
+<td width="47%"><img src="docs/assets/showcase/dock-context.webp" alt="Pencere işlemleri içeren dock bağlam menüsü"></td>
+</tr>
+</table>
+
+Akıcı büyütme, akıllı gizlenme, yakalama desteklendiğinde canlı pencere önizlemesi, birden fazla pencere arasından seçim ve pencere işlemleri. Dock'u ihtiyaç duyduğun ekranlarda kullan.
+
+### Uygulama başlatıcı
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/showcase/launcher-dark.webp" alt="Koyu temada uygulama başlatıcı"></td>
+<td width="50%"><img src="docs/assets/showcase/launcher-light.webp" alt="Açık temada uygulama başlatıcı"></td>
+</tr>
+</table>
+
+Kategoriler, arama, klavye ile gezinme ve dock'a sabitleme özelliklerine sahip, ekranı bütünüyle kaplamayan başlatıcı. Uygulamanı aç ve masaüstüne dön.
+
+### Kontrol Merkezi ve hızlı ayarlar
+
+<table>
+<tr>
+<td align="center"><img src="docs/assets/showcase/control-center.webp" alt="Ses, iki ekranın parlaklığı ve medya kontrolleriyle koyu Kontrol Merkezi" width="300"></td>
+<td align="center"><img src="docs/assets/showcase/control-center-light.webp" alt="Aynı hızlı kontrolleri içeren açık cam Kontrol Merkezi" width="300"></td>
+</tr>
+</table>
+
+Ağ, ses aygıtları, pil, bağımsız ekran parlaklığı ve medya kontrollerini ayrı bir ayarlar uygulaması açmadan yönet. Üst bar ayrıca bütünleşik takvime ve doğrudan hızlı ayar panellerine erişim sağlar. Güç profilleri ve donanıma bağlı diğer kontroller desteklendiğinde kullanılabilir.
+
+[Açık tema masaüstü, takvim, ağ paneli ve ses aygıtı seçicisini gör →](docs/assets/showcase/README.md)
+
+## KDE için, senin için
+
+QS-KDE başka bir işletim sistemi veya bileştirici değil, bir masaüstü kabuğudur. KWin ve KDE pencere yönetimini ve sistem yeteneklerini sağlar; Quickshell görsel katmanı, etkileşimleri ve özelleştirmeyi üstlenir.
+
+Amaç, çalışan sistem servislerini baştan yazmadan sana ait hissettiren modern bir masaüstü sunmak. QS-KDE kullanıcı düzeyinde çalışır; otomatik başlatma isteğe bağlıdır ve mevcut Plasma yapılandırman senin kontrolünde kalır. Arena kurulum aracı geri alma ve kaldırmayı destekler.
 
 ## Başlangıç
 
-Güncel sürüm olan [`ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1), KDE Plasma 6 ve KWin Wayland üzerinde Arch Linux'ta test edilmiş bir geliştirme ön sürümüdür. Diğer dağıtımlar, ekran kartları ve donanım yapılandırmaları için evrensel uyumluluk garanti edilmez.
+[ab.0.1](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1), Arch Linux / KDE Plasma 6 / KWin Wayland üzerinde çift monitörle test edilmiş bir geliştirme ön sürümüdür.
 
-Quickshell 0.3.2+, Qt 6 ve Python 3.9+ gerektirir. Sürümler yalnızca kaynak kod olarak dağıtılır; önceden derlenmiş ikili dosyalar paketlenmez ve isteğe bağlı yerel KWin olay köprüsünü kullanmak istersen yerel olarak derlemen gerekir.
+**Gereksinimler:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 ve KWin Wayland. Sürümler kaynak kod içerir; isteğe bağlı yerel KWin olay köprüsü kullanıcının sisteminde derlenir.
 
-Herhangi bir değişiklik yapmadan önce sürüm etiketini klonla, ortamını kontrol et ve kurulum planını önizle:
+Değişiklik yapmadan önce ortamını kontrol et ve kurulum planını önizle:
 
 ```sh
 git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
@@ -35,16 +84,20 @@ python3 installer/arena_installer.py doctor
 ./install.sh --dry-run
 ```
 
-Kurulum adımları, [Arena Installer](installer/README.md) kullanımı ve isteğe bağlı [KWin olay köprüsü](services/kwin/bridge/README.md) kurulumu için [kurulum kılavuzuna](docs/INSTALLATION.md) bak.
+Kurulum ve kurtarma için [kurulum kılavuzuna](docs/INSTALLATION.md), komut ayrıntıları için [Arena Installer kılavuzuna](installer/README.md), yerel köprü için [isteğe bağlı KWin köprü kılavuzuna](services/kwin/bridge/README.md) bak.
+
+## Sürüm durumu
+
+ab.0.1, geliştiricinin çift monitörlü masaüstünde kabul testlerinden geçti. Güvenli otomatik test taramasında 703 test başarılı oldu, 48 isteğe bağlı çalışma zamanı testi atlandı ve hiçbir hata veya başarısızlık görülmedi. Bu, her ekran kartı, dağıtım veya donanım bileşimi için sertifika değildir.
+
+Bazı bileştirici, donanım ve görsel sınırlamalar, belirli popup yüzeylerindeki opaklık tutarsızlıkları dahil, devam ediyor. QS-KDE'yi tek panel düzenin olarak kullanmadan önce [sürüm notlarını](docs/releases/ab.0.1.md) incele.
 
 ## Belgeler
 
-- [Kurulum](docs/INSTALLATION.md)
-- [Yapılandırma](docs/CONFIGURATION.md)
-- [Modül referansı](docs/MODULES.md)
-- [Mimari](docs/ARCHITECTURE.md)
-- [Sürüm notları ve bilinen sınırlamalar](docs/releases/ab.0.1.md) ([Değişiklik günlüğü](CHANGELOG.md))
-- [Katkıda bulunma](CONTRIBUTING.md)
-- [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
+- [Yapılandırma](docs/CONFIGURATION.md) · [Modül referansı](docs/MODULES.md) · [Mimari](docs/ARCHITECTURE.md)
+- [Sürüm notları](docs/releases/ab.0.1.md) · [Değişiklik günlüğü](CHANGELOG.md)
+- [Katkıda bulunma](CONTRIBUTING.md) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
 
-[Sena](https://github.com/SnTR370) tarafından sürdürülmektedir. [MIT](LICENSE) lisanslıdır ([atıflar](ATTRIBUTION.md)).
+---
+
+[Sena](https://github.com/SnTR370) tarafından sürdürülmektedir · [MIT lisansı](LICENSE) · [Atıflar](ATTRIBUTION.md)

@@ -1,32 +1,81 @@
+<div align="center">
+
 # QS-KDE
 
-**Your desktop, your layout.**
+### Your desktop, your layout.
 
-A customizable desktop shell for KDE Plasma 6 and KWin Wayland, built with Quickshell.
+A customizable desktop shell for KDE Plasma 6 on KWin Wayland, built with Quickshell.
 
-[Download](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Installation](docs/INSTALLATION.md) · [Documentation](#documentation) · [Türkçe](README.tr.md)
+[**Download ab.0.1**](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Showcase](docs/assets/showcase/README.md) · [Installation](#getting-started) · [Documentation](#documentation) · [Türkçe](README.tr.md)
+
+<img src="docs/assets/showcase/desktop.webp" alt="QS-KDE desktop with a translucent floating top bar and a centered dock" width="100%">
+
+<sub>Actual QS-KDE runtime capture · ab.0.1 development pre-release</sub>
+
+</div>
 
 ## Make it yours
 
-- **Top Bar:** Choose its position, size, transparency and which displays it appears on.
-- **Dock:** Smooth magnification, live window previews, intelligent hiding and per-monitor layouts.
-- **Launcher:** Find and launch applications without interrupting your workflow.
-- **Control Center:** Manage audio, network, brightness and other daily controls directly from the shell.
-- **Personalization:** Explore seven built-in themes and organize your desktop through searchable settings.
+Set up a desktop that fits how you work, instead of adapting to a fixed panel layout.
 
-## Built for KDE
+| **7 built-in themes** | **3 layout presets** | **Per-display layouts** |
+| :---: | :---: | :---: |
+| Light, dark and translucent glass | Everyday · Classic · Minimal | Independent bar and dock assignment |
 
-QS-KDE is not a new compositor or a replacement operating system. It uses KWin and the KDE ecosystem while giving you control over your desktop's appearance and interactions.
+<img src="docs/assets/showcase/settings.webp" alt="QS-KDE searchable settings with seven selectable theme previews" width="100%">
 
-Installation is per-user, with no root requirement. Autostart is optional. Existing Plasma configuration remains under your control, and the installer supports clean rollback and removal whenever you want to switch back.
+Adjust the size and background opacity of your Top Bar, Dock and Control Center, and choose the placement and visibility of the Top Bar and Dock. Settings persist across restarts. Create per-monitor dock profiles, choose a reserved or overlay work area, and disable the Top Bar on any or all displays.
+
+## A desktop made for daily use
+
+### Dock & window management
+
+<table>
+<tr>
+<td width="53%"><img src="docs/assets/showcase/dock-preview.webp" alt="Live Dolphin window preview above the dock"></td>
+<td width="47%"><img src="docs/assets/showcase/dock-context.webp" alt="Dock context menu with window actions"></td>
+</tr>
+</table>
+
+Smooth magnification, intelligent hiding, live window previews when capture is available, multi-window selection, and window actions. Keep the dock on the displays where you need it.
+
+### Application launcher
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/showcase/launcher-dark.webp" alt="Application launcher with a dark theme"></td>
+<td width="50%"><img src="docs/assets/showcase/launcher-light.webp" alt="Application launcher with a light theme"></td>
+</tr>
+</table>
+
+A bounded launcher with application categories, search, keyboard navigation and pinning. Open an application and return to your desktop without a fullscreen overlay.
+
+### Control Center & quick settings
+
+<table>
+<tr>
+<td align="center"><img src="docs/assets/showcase/control-center.webp" alt="Dark Control Center with audio, dual-display brightness and media controls" width="300"></td>
+<td align="center"><img src="docs/assets/showcase/control-center-light.webp" alt="Light glass Control Center with the same quick controls" width="300"></td>
+</tr>
+</table>
+
+Access network, audio devices, battery, independent display brightness and media controls without opening a separate settings application. The Top Bar also provides an integrated calendar and direct quick panels. Power profiles and other hardware-dependent controls are shown when available.
+
+[See the light desktop, calendar, network panel and audio device selector →](docs/assets/showcase/README.md)
+
+## Built for KDE, designed for you
+
+QS-KDE is a desktop shell, not another operating system or compositor. KWin and KDE provide window management and system capabilities; Quickshell provides the visual layer, interactions and customization.
+
+The goal is a modern desktop that feels like your own, without rebuilding system services that already work. QS-KDE runs per-user, with optional autostart, and keeps your existing Plasma configuration under your control. The Arena installer supports rollback and removal.
 
 ## Getting started
 
-The current release, [`ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1), is a development pre-release tested on Arch Linux with KDE Plasma 6 and KWin Wayland. Other distributions, GPUs and hardware configurations are not certified and may behave differently.
+[ab.0.1](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) is a development pre-release, tested on an Arch Linux / KDE Plasma 6 / KWin Wayland dual-display setup.
 
-Requires Quickshell 0.3.2+, Qt 6 and Python 3.9+. Releases are distributed as source only; precompiled binaries are not bundled, and the optional native KWin event bridge must be built locally if you choose to enable it.
+**Requirements:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 and KWin Wayland. Releases contain source code; the optional native KWin event bridge is built locally.
 
-Clone the release tag, check your environment and preview the installation plan before making any changes:
+Check your environment and preview the install before making any changes:
 
 ```sh
 git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
@@ -35,16 +84,20 @@ python3 installer/arena_installer.py doctor
 ./install.sh --dry-run
 ```
 
-Follow the [installation guide](docs/INSTALLATION.md) for installation steps, [Arena Installer](installer/README.md) usage and optional [KWin event bridge](services/kwin/bridge/README.md) setup.
+Follow the [installation guide](docs/INSTALLATION.md) for installation and recovery, the [Arena Installer guide](installer/README.md) for command details, and the [optional KWin bridge guide](services/kwin/bridge/README.md) for native bridge setup.
+
+## Release status
+
+The ab.0.1 release passed maintainer acceptance on the dual-display test desktop. Its safe automated discovery reported 703 passing tests, 48 opt-in runtime tests skipped and no failures or errors. This is not certification for every GPU, distribution or hardware combination.
+
+Some compositor, hardware and visual limitations remain, including inconsistent opacity on certain popup surfaces. See the [release notes](docs/releases/ab.0.1.md) before relying on QS-KDE as your only panel setup.
 
 ## Documentation
 
-- [Installation](docs/INSTALLATION.md)
-- [Configuration](docs/CONFIGURATION.md)
-- [Module reference](docs/MODULES.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Release notes and known limitations](docs/releases/ab.0.1.md) ([Changelog](CHANGELOG.md))
-- [Contributing](CONTRIBUTING.md)
-- [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
+- [Configuration](docs/CONFIGURATION.md) · [Module reference](docs/MODULES.md) · [Architecture](docs/ARCHITECTURE.md)
+- [Release notes](docs/releases/ab.0.1.md) · [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
 
-Maintained by [Sena](https://github.com/SnTR370). Licensed under [MIT](LICENSE) ([attribution](ATTRIBUTION.md)).
+---
+
+Maintained by [Sena](https://github.com/SnTR370) · [MIT license](LICENSE) · [Attribution](ATTRIBUTION.md)
