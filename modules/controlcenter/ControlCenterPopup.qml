@@ -8,6 +8,16 @@ AnchoredPopup {
     id: root
 
     accessibleName: "Control Center"
+    // Modulates only the popup surface glass background (never text/icons/sliders)
+    backgroundOpacity: ConfigService.controlCenterOpacity
+
+    readonly property real screenMaxWidth: {
+        const scr = (root.parentWindow && root.parentWindow.screen) ? root.parentWindow.screen : null;
+        if (scr && scr.width > 0) {
+            return Math.max(280, scr.width - 24);
+        }
+        return 640;
+    }
 
     readonly property real screenMaxHeight: {
         const scr = (root.parentWindow && root.parentWindow.screen) ? root.parentWindow.screen : null;
@@ -24,9 +34,23 @@ AnchoredPopup {
     readonly property real _computedHeight: ControlCenterPolicy.lockedPopupHeight(
         false, 0, controlCenter.implicitHeight, root.screenMaxHeight)
 
-    implicitWidth: controlCenter.implicitWidth
+    implicitWidth: ControlCenterPolicy.popupWidth(ConfigService.controlCenterScale, root.screenMaxWidth)
     implicitHeight: ControlCenterPolicy.lockedPopupHeight(
         root.visible, root._lockedHeight, controlCenter.implicitHeight, root.screenMaxHeight)
+
+    Connections {
+        target: ConfigService
+        function onControlCenterScaleChanged() {
+            if (root.visible) {
+                root._lockedHeight = 0;
+                Qt.callLater(function() {
+                    if (root && !root._destroyed && root.visible) {
+                        root._lockedHeight = root._computedHeight;
+                    }
+                });
+            }
+        }
+    }
 
     onClosed: controlCenter.resetPage()
     Component.onCompleted: {
@@ -48,6 +72,7 @@ AnchoredPopup {
         anchors.fill: parent
         embeddedInPopup: true
         parentWindow: root.visible ? root : null
+        maxWidth: root.screenMaxWidth
         maxHeight: root.screenMaxHeight
         onCloseRequested: root.close()
     }

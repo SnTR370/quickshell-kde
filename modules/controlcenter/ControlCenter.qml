@@ -11,9 +11,15 @@ Surface {
 
     property bool embeddedInPopup: false
     property var parentWindow: null
+    property real maxWidth: 0
     property real maxHeight: 0
     property string activePage: "overview"
+    readonly property real uiScale: ControlCenterPolicy.clampScale(ConfigService.controlCenterScale)
     signal closeRequested()
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
 
     function resetPage() {
         root.activePage = "overview";
@@ -51,14 +57,19 @@ Surface {
         return "Shell Settings";
     }
 
-    implicitWidth: 386
+    readonly property real _outerMargin: root.s(14, 10)
+    readonly property real _layoutSpacing: root.s(12, 8)
+    readonly property real _chromeHeight: root._outerMargin * 2 + root._layoutSpacing + 4
+    readonly property real _minFloor: root.s(420, 340)
+
+    implicitWidth: ControlCenterPolicy.popupWidth(root.uiScale, root.maxWidth)
     // Keep popup height strictly page-independent (anchored to overview natural
     // height) so switching between Overview and Network/Audio/Display/Power
     // never resizes the mapped Wayland xdg_popup surface.
     readonly property real naturalHeight: ControlCenterPolicy.stablePopupHeight(
-        mainCol.implicitHeight, headerRow.implicitHeight, 0, 420)
+        mainCol.implicitHeight, headerRow.implicitHeight, 0, root._minFloor, root._chromeHeight)
     implicitHeight: ControlCenterPolicy.stablePopupHeight(
-        mainCol.implicitHeight, headerRow.implicitHeight, root.maxHeight, 420)
+        mainCol.implicitHeight, headerRow.implicitHeight, root.maxHeight, root._minFloor, root._chromeHeight)
 
     onActivePageChanged: {
         if (contentScroll.ScrollBar.vertical) {
@@ -67,7 +78,7 @@ Surface {
     }
     elevation: embeddedInPopup ? 0 : 2
     radius: embeddedInPopup ? 0 : Theme.radiusLarge
-    color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.background, Theme.popupOpacity)
+    color: embeddedInPopup ? "transparent" : Theme.alpha(Theme.background, ConfigService.controlCenterOpacity)
     border.color: embeddedInPopup ? "transparent" : Theme.glassBorder
     border.width: embeddedInPopup ? 0 : 1
 
@@ -83,23 +94,23 @@ Surface {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 12
+        anchors.margins: root._outerMargin
+        spacing: root._layoutSpacing
 
         // Top Header Row (adapts between Overview and inline Detail pages)
         RowLayout {
             id: headerRow
             Layout.fillWidth: true
-            spacing: 10
+            spacing: root.s(10, 7)
 
             IconButton {
                 visible: root.activePage !== "overview"
                 parentWindow: root.parentWindow
-                size: 30
-                radius: 15
+                size: root.s(30, 24)
+                radius: Math.round(size / 2)
                 backgroundColor: Theme.subtleFill
                 icon: "go-previous"
-                iconSize: 15
+                iconSize: root.s(15, 12)
                 iconColor: Theme.foreground
                 tooltip: "Back to Control Center"
                 onClicked: root.activePage = "overview"
@@ -107,9 +118,9 @@ Surface {
 
             Rectangle {
                 visible: root.activePage === "overview"
-                implicitWidth: 32
-                implicitHeight: 32
-                radius: 16
+                implicitWidth: root.s(32, 26)
+                implicitHeight: root.s(32, 26)
+                radius: Math.round(implicitWidth / 2)
                 color: Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.18 : 0.13)
                 border.width: 1
                 border.color: Theme.alpha(Theme.primary, 0.34)
@@ -117,7 +128,7 @@ Surface {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: "configure"
-                    size: 16
+                    size: root.s(16, 13)
                     color: Theme.primary
                 }
             }
@@ -130,7 +141,7 @@ Surface {
                     text: root.activePageTitle
                     color: Theme.foreground
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeMedium
+                    font.pixelSize: root.s(Theme.fontSizeMedium, 11)
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
@@ -141,18 +152,18 @@ Surface {
                         : "Quick Settings"
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
-                    font.pixelSize: Math.max(10, Theme.fontSizeCaption - 1)
+                    font.pixelSize: root.s(Math.max(10, Theme.fontSizeCaption - 1), 9)
                     Layout.fillWidth: true
                 }
             }
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 28
-                radius: 14
+                size: root.s(28, 24)
+                radius: Math.round(size / 2)
                 backgroundColor: Theme.subtleFill
                 icon: "preferences-system"
-                iconSize: 14
+                iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
                 tooltip: root.activePageAdvancedTooltip
                 onClicked: {
@@ -170,11 +181,11 @@ Surface {
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 28
-                radius: 14
+                size: root.s(28, 24)
+                radius: Math.round(size / 2)
                 backgroundColor: Theme.subtleFill
                 icon: "window-close"
-                iconSize: 14
+                iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
                 tooltip: "Close"
                 onClicked: root.closeRequested()
@@ -209,18 +220,19 @@ Surface {
                     x: 0
                     y: 0
                     width: parent.width
-                    spacing: 12
+                    spacing: root._layoutSpacing
 
                     // Quick Settings 2x2 Grid (all primary clicks stay in-shell)
                     GridLayout {
                         Layout.fillWidth: true
                         columns: 2
-                        rowSpacing: 8
-                        columnSpacing: 8
+                        rowSpacing: root.s(8, 6)
+                        columnSpacing: root.s(8, 6)
 
                         // 1. Network Tile
                         QuickTile {
                             parentWindow: root.parentWindow
+                            uiScale: root.uiScale
                             icon: !NetworkService.connected ? "network-disconnect" : (NetworkService.connectionType === "ethernet" ? "network-wired" : "network-wireless")
                             iconColor: NetworkService.connected ? Theme.primary : Theme.error
                             title: "Network"
@@ -237,6 +249,7 @@ Surface {
                         // 2. Power / Battery Tile
                         QuickTile {
                             parentWindow: root.parentWindow
+                            uiScale: root.uiScale
                             icon: !PowerService.isPresent ? "battery-ac-adapter" : (PowerService.isCharging ? "battery-charging" : (PowerService.percentage > 0.8 ? "battery-100" : (PowerService.percentage > 0.6 ? "battery-080" : (PowerService.percentage > 0.4 ? "battery-060" : (PowerService.percentage > 0.2 ? "battery-040" : "battery-020")))))
                             iconColor: PowerService.isPresent ? (PowerService.isCharging ? Theme.success : (PowerService.percentage <= 0.2 ? Theme.error : (PowerService.percentage <= 0.4 ? Theme.warning : Theme.foreground))) : Theme.primary
                             title: PowerService.isPresent ? "Battery" : "Power"
@@ -251,6 +264,7 @@ Surface {
                         // 3. Audio Tile
                         QuickTile {
                             parentWindow: root.parentWindow
+                            uiScale: root.uiScale
                             icon: AudioService.isHeadphone ? "audio-headphones" : "audio-speakers"
                             iconColor: AudioService.muted ? Theme.error : Theme.primary
                             title: "Audio"
@@ -265,6 +279,7 @@ Surface {
                         // 4. Display Tile
                         QuickTile {
                             parentWindow: root.parentWindow
+                            uiScale: root.uiScale
                             icon: "video-display"
                             iconColor: Theme.warning
                             title: "Display"
@@ -282,12 +297,14 @@ Surface {
                     // Immediate Quick Sliders
                     VolumeControl {
                         Layout.fillWidth: true
+                        uiScale: root.uiScale
                         parentWindow: root.parentWindow
                         onActionTriggered: root.closeRequested()
                     }
 
                     BrightnessControl {
                         Layout.fillWidth: true
+                        uiScale: root.uiScale
                         parentWindow: root.parentWindow
                         onActionTriggered: root.closeRequested()
                     }
@@ -295,6 +312,7 @@ Surface {
                     // Media Widget (Dynamic MPRIS player)
                     MediaControl {
                         Layout.fillWidth: true
+                        uiScale: root.uiScale
                     }
 
                     // Footer Separator
@@ -310,6 +328,7 @@ Surface {
                         id: sessionRowItem
                         Layout.fillWidth: true
                         Layout.topMargin: 2
+                        uiScale: root.uiScale
                         parentWindow: root.parentWindow
                         onActionTriggered: root.closeRequested()
                     }
@@ -323,6 +342,7 @@ Surface {
                     visible: root.activePage === "network"
                     active: root.visible && root.activePage === "network"
                     useInternalScroll: false
+                    uiScale: root.uiScale
                     x: 0
                     y: 0
                     width: parent.width
@@ -333,6 +353,7 @@ Surface {
                     id: audioPage
                     visible: root.activePage === "audio"
                     useInternalScroll: false
+                    uiScale: root.uiScale
                     x: 0
                     y: 0
                     width: parent.width
@@ -345,10 +366,11 @@ Surface {
                     x: 0
                     y: 0
                     width: parent.width
-                    spacing: 10
+                    spacing: root.s(10, 7)
 
                     BrightnessControl {
                         Layout.fillWidth: true
+                        uiScale: root.uiScale
                         showWhenUnsupported: true
                         parentWindow: root.parentWindow
                         onActionTriggered: root.closeRequested()
@@ -356,12 +378,12 @@ Surface {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: root.s(8, 6)
 
                         IconButton {
                             text: "Refresh Displays"
                             icon: "view-refresh"
-                            size: 30
+                            size: root.s(30, 24)
                             radius: Theme.radiusSmall
                             backgroundColor: Theme.subtleFill
                             iconColor: Theme.foreground
@@ -373,7 +395,7 @@ Surface {
                         IconButton {
                             text: "Display Settings"
                             icon: "preferences-desktop-display"
-                            size: 30
+                            size: root.s(30, 24)
                             radius: Theme.radiusSmall
                             backgroundColor: Theme.subtleFill
                             iconColor: Theme.foreground
@@ -385,6 +407,7 @@ Surface {
                 PowerPanel {
                     id: powerPage
                     visible: root.activePage === "power"
+                    uiScale: root.uiScale
                     x: 0
                     y: 0
                     width: parent.width

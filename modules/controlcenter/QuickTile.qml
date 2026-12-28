@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 Rectangle {
     id: root
@@ -18,11 +19,16 @@ Rectangle {
     property string tooltip: ""
     property var parentWindow: null
     property string surfaceEdge: "top"
+    property real uiScale: 1.0
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
 
     signal clicked()
 
     Layout.fillWidth: true
-    implicitHeight: 62
+    implicitHeight: root.s(62, 50)
     radius: Theme.radiusMedium
     color: root.active
         ? (mouseArea.pressed
@@ -46,16 +52,16 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
-        spacing: 10
+        anchors.leftMargin: root.s(10, 8)
+        anchors.rightMargin: root.s(10, 8)
+        spacing: root.s(10, 7)
 
         // Circular Icon Medallion
         Rectangle {
             id: iconBadge
-            Layout.preferredWidth: 36
-            Layout.preferredHeight: 36
-            radius: 18
+            Layout.preferredWidth: root.s(36, 28)
+            Layout.preferredHeight: root.s(36, 28)
+            radius: Math.round(Layout.preferredWidth / 2)
             color: root.active ? root.activeColor : Theme.subtleFill
             border.color: root.active ? Theme.alpha(Theme.contrastColor(root.activeColor), 0.22) : Theme.glassBorder
             border.width: 1
@@ -65,7 +71,7 @@ Rectangle {
             SvgIcon {
                 anchors.centerIn: parent
                 icon: root.icon
-                size: 17
+                size: root.s(17, 14)
                 color: root.active ? Theme.contrastColor(root.activeColor) : root.iconColor
                 visible: root.icon.length > 0
             }
@@ -80,7 +86,7 @@ Rectangle {
                 text: root.title
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall + 1
+                font.pixelSize: root.s(Theme.fontSizeSmall + 1, 10)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
@@ -90,7 +96,7 @@ Rectangle {
                 text: root.subtitle
                 color: root.active ? Theme.alpha(Theme.foreground, 0.86) : Theme.foregroundMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall - 1
+                font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 visible: root.subtitle.length > 0
@@ -108,7 +114,7 @@ Rectangle {
         SvgIcon {
             visible: root.showChevron
             icon: "go-next"
-            size: 13
+            size: root.s(13, 11)
             color: root.active ? Theme.alpha(Theme.foreground, 0.72) : Theme.foregroundMuted
         }
     }

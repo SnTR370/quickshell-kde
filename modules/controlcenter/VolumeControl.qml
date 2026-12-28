@@ -2,15 +2,22 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 Surface {
     id: root
 
     property var parentWindow: null
+    property real uiScale: 1.0
     signal actionTriggered()
 
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
+
+    readonly property int _pad: root.s(12, 8)
     Layout.fillWidth: true
-    implicitHeight: mainLayout.implicitHeight + 24
+    implicitHeight: mainLayout.implicitHeight + root._pad * 2
     elevation: 0
     radius: Theme.radiusMedium
     color: Theme.subtleFill
@@ -19,17 +26,17 @@ Surface {
     ColumnLayout {
         id: mainLayout
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 10
+        anchors.margins: root._pad
+        spacing: root.s(10, 7)
 
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: root.s(8, 6)
 
             SvgIcon {
                 icon: AudioService.isHeadphone ? "audio-headphones" : "audio-speakers"
-                size: 16
+                size: root.s(16, 13)
                 color: AudioService.muted ? Theme.error : Theme.primary
             }
 
@@ -37,7 +44,7 @@ Surface {
                 text: "Volume"
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
+                font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                 font.bold: true
             }
 
@@ -45,16 +52,16 @@ Surface {
                 text: "• " + AudioService.sinkDescription
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall - 1
+                font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 24
+                size: root.s(24, 20)
                 icon: "preferences-system"
-                iconSize: 14
+                iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
                 tooltip: "Audio Settings"
                 onClicked: {
@@ -67,15 +74,15 @@ Surface {
         // Output Slider Row
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: root.s(8, 6)
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 28
-                radius: 14
+                size: root.s(28, 24)
+                radius: Math.round(size / 2)
                 backgroundColor: AudioService.muted ? Theme.alpha(Theme.error, 0.16) : Theme.subtleFill
                 icon: AudioService.muted ? "audio-volume-muted" : (AudioService.volume > 0.5 ? "audio-volume-high" : (AudioService.volume > 0 ? "audio-volume-low" : "audio-volume-muted"))
-                iconSize: 15
+                iconSize: root.s(15, 12)
                 iconColor: AudioService.muted ? Theme.error : Theme.primary
                 tooltip: AudioService.muted ? "Unmute Output" : "Mute Output"
                 onClicked: AudioService.toggleMute()
@@ -84,8 +91,9 @@ Surface {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
-                trackHeight: 7
-                handleSize: 15
+                implicitHeight: root.s(24, 20)
+                trackHeight: root.s(7, 5)
+                handleSize: root.s(15, 12)
                 value: AudioService.volume
                 minimumValue: 0.0
                 maximumValue: 1.5
@@ -98,9 +106,9 @@ Surface {
                 text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
                 color: AudioService.muted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
-                font.pixelSize: Theme.fontSizeSmall
+                font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                 font.weight: Font.DemiBold
-                Layout.preferredWidth: 42
+                Layout.preferredWidth: root.s(42, 36)
                 horizontalAlignment: Text.AlignRight
             }
         }
@@ -116,15 +124,15 @@ Surface {
         // Input / Microphone Slider Row
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: root.s(8, 6)
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 28
-                radius: 14
+                size: root.s(28, 24)
+                radius: Math.round(size / 2)
                 backgroundColor: AudioService.inputMuted ? Theme.alpha(Theme.error, 0.16) : Theme.subtleFill
                 icon: AudioService.inputMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
-                iconSize: 15
+                iconSize: root.s(15, 12)
                 iconColor: AudioService.inputMuted ? Theme.error : Theme.accent
                 tooltip: AudioService.inputMuted ? "Unmute Microphone" : "Mute Microphone"
                 onClicked: AudioService.toggleInputMute()
@@ -133,8 +141,9 @@ Surface {
             Slider {
                 preserveValueBinding: true
                 Layout.fillWidth: true
-                trackHeight: 7
-                handleSize: 15
+                implicitHeight: root.s(24, 20)
+                trackHeight: root.s(7, 5)
+                handleSize: root.s(15, 12)
                 value: AudioService.inputVolume
                 minimumValue: 0.0
                 maximumValue: 1.0
@@ -147,9 +156,9 @@ Surface {
                 text: AudioService.inputMuted ? "Muted" : (Math.round(AudioService.inputVolume * 100) + "%")
                 color: AudioService.inputMuted ? Theme.error : Theme.foreground
                 font.family: Theme.fontFamilyMono
-                font.pixelSize: Theme.fontSizeSmall
+                font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                 font.weight: Font.DemiBold
-                Layout.preferredWidth: 42
+                Layout.preferredWidth: root.s(42, 36)
                 horizontalAlignment: Text.AlignRight
             }
         }

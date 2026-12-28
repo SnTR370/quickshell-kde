@@ -2,11 +2,17 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 ColumnLayout {
     id: root
 
-    spacing: 10
+    property real uiScale: 1.0
+    spacing: root.s(10, 7)
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
 
     readonly property int pct: Math.max(0, Math.min(100, Math.round(PowerService.percentage * 100)))
     readonly property color statusAccent: PowerService.isPresent
@@ -33,9 +39,9 @@ ColumnLayout {
                 spacing: 10
 
                 Rectangle {
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    radius: 17
+                    implicitWidth: root.s(34, 28)
+                    implicitHeight: root.s(34, 28)
+                    radius: Math.round(implicitWidth / 2)
                     color: Theme.alpha(root.statusAccent, Theme.isDarkTheme ? 0.20 : 0.14)
                     border.width: 1
                     border.color: Theme.alpha(root.statusAccent, 0.40)
@@ -45,7 +51,7 @@ ColumnLayout {
                         icon: !PowerService.isPresent
                             ? "battery-ac-adapter"
                             : (PowerService.isCharging ? "battery-charging" : (root.pct > 80 ? "battery-100" : (root.pct > 60 ? "battery-080" : (root.pct > 40 ? "battery-060" : (root.pct > 20 ? "battery-040" : "battery-020")))))
-                        size: 17
+                        size: root.s(17, 14)
                         color: root.statusAccent
                     }
                 }
@@ -58,7 +64,7 @@ ColumnLayout {
                         text: PowerService.isPresent ? (root.pct + "% • " + PowerService.stateText) : "AC Power Connected"
                         color: Theme.foreground
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall + 1
+                        font.pixelSize: root.s(Theme.fontSizeSmall + 1, 10)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -72,7 +78,7 @@ ColumnLayout {
                             : "No internal battery detected on this system"
                         color: Theme.foregroundMuted
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeCaption
+                        font.pixelSize: root.s(Theme.fontSizeCaption, 9)
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -190,7 +196,7 @@ ColumnLayout {
                         required property var modelData
                         readonly property bool isCurrent: PowerService.activeProfile === modelData.id
                         Layout.fillWidth: true
-                        implicitHeight: 34
+                        implicitHeight: root.s(34, 28)
                         radius: Theme.radiusSmall
                         color: profBtn.isCurrent
                             ? Theme.primary
@@ -204,7 +210,7 @@ ColumnLayout {
                             text: profBtn.modelData.name
                             color: profBtn.isCurrent ? Theme.contrastColor(Theme.primary) : Theme.foreground
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeCaption
+                            font.pixelSize: root.s(Theme.fontSizeCaption, 9)
                             font.weight: profBtn.isCurrent ? Font.DemiBold : Font.Medium
                             elide: Text.ElideRight
                         }

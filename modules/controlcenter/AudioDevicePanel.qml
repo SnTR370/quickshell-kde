@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 ColumnLayout {
     id: root
@@ -10,7 +11,12 @@ ColumnLayout {
     property var parentWindow: null
     property real maxDeviceListHeight: 150
     property bool useInternalScroll: true
-    spacing: 10
+    property real uiScale: 1.0
+    spacing: root.s(10, 7)
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
 
     // Output Volume & Mute
     Surface {
@@ -74,8 +80,9 @@ ColumnLayout {
                 Slider {
                     preserveValueBinding: true
                     Layout.fillWidth: true
-                    trackHeight: 7
-                    handleSize: 15
+                    implicitHeight: root.s(24, 20)
+                    trackHeight: root.s(7, 5)
+                    handleSize: root.s(15, 12)
                     value: AudioService.volume
                     minimumValue: 0.0
                     maximumValue: 1.5
@@ -88,9 +95,9 @@ ColumnLayout {
                     text: AudioService.muted ? "Muted" : (Math.round(AudioService.volume * 100) + "%")
                     color: AudioService.muted ? Theme.error : Theme.foreground
                     font.family: Theme.fontFamilyMono
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                     font.weight: Font.DemiBold
-                    Layout.preferredWidth: 42
+                    Layout.preferredWidth: root.s(42, 36)
                     horizontalAlignment: Text.AlignRight
                 }
             }
@@ -129,7 +136,7 @@ ColumnLayout {
                             required property var modelData
                             readonly property bool isSelected: Boolean(AudioService.defaultSink && modelData && AudioService.defaultSink.id === modelData.id)
                             Layout.fillWidth: true
-                            implicitHeight: 32
+                            implicitHeight: root.s(32, 26)
                             radius: Theme.radiusSmall
                             color: outDevRow.isSelected
                                 ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.22 : 0.14)
@@ -245,8 +252,9 @@ ColumnLayout {
                 Slider {
                     preserveValueBinding: true
                     Layout.fillWidth: true
-                    trackHeight: 7
-                    handleSize: 15
+                    implicitHeight: root.s(24, 20)
+                    trackHeight: root.s(7, 5)
+                    handleSize: root.s(15, 12)
                     value: AudioService.inputVolume
                     minimumValue: 0.0
                     maximumValue: 1.0
@@ -259,9 +267,9 @@ ColumnLayout {
                     text: AudioService.inputMuted ? "Muted" : (Math.round(AudioService.inputVolume * 100) + "%")
                     color: AudioService.inputMuted ? Theme.error : Theme.foreground
                     font.family: Theme.fontFamilyMono
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                     font.weight: Font.DemiBold
-                    Layout.preferredWidth: 42
+                    Layout.preferredWidth: root.s(42, 36)
                     horizontalAlignment: Text.AlignRight
                 }
             }
@@ -299,7 +307,7 @@ ColumnLayout {
                             required property var modelData
                             readonly property bool isSelected: Boolean(AudioService.defaultSource && modelData && AudioService.defaultSource.id === modelData.id)
                             Layout.fillWidth: true
-                            implicitHeight: 32
+                            implicitHeight: root.s(32, 26)
                             radius: Theme.radiusSmall
                             color: inDevRow.isSelected
                                 ? Theme.alpha(Theme.accent, Theme.isDarkTheme ? 0.22 : 0.14)

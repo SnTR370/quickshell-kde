@@ -2,18 +2,25 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 Surface {
     id: root
 
     property bool showWhenUnsupported: true
     property var parentWindow: null
+    property real uiScale: 1.0
     readonly property bool showHeaderDisplayName: BrightnessService.supported && (!BrightnessService.displays || BrightnessService.displays.length <= 1) && BrightnessService.controlledDisplayName.length > 0
     signal actionTriggered()
 
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
+
+    readonly property int _pad: root.s(12, 8)
     visible: BrightnessService.supported || showWhenUnsupported
     Layout.fillWidth: true
-    implicitHeight: mainLayout.implicitHeight + 24
+    implicitHeight: mainLayout.implicitHeight + root._pad * 2
     elevation: 0
     radius: Theme.radiusMedium
     color: Theme.subtleFill
@@ -22,17 +29,17 @@ Surface {
     ColumnLayout {
         id: mainLayout
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 10
+        anchors.margins: root._pad
+        spacing: root.s(10, 7)
 
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: root.s(8, 6)
 
             SvgIcon {
                 icon: BrightnessService.brightness > 0.5 ? "brightness-high" : "brightness-low"
-                size: 16
+                size: root.s(16, 13)
                 color: BrightnessService.supported ? Theme.warning : Theme.foregroundMuted
             }
 
@@ -40,7 +47,7 @@ Surface {
                 text: "Brightness"
                 color: Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
+                font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                 font.bold: true
             }
 
@@ -48,7 +55,7 @@ Surface {
                 text: BrightnessService.controlledDisplayName ? ("• " + BrightnessService.controlledDisplayName) : ""
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall - 1
+                font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 visible: root.showHeaderDisplayName
@@ -61,9 +68,9 @@ Surface {
 
             IconButton {
                 parentWindow: root.parentWindow
-                size: 24
+                size: root.s(24, 20)
                 icon: "preferences-system"
-                iconSize: 14
+                iconSize: root.s(14, 11)
                 iconColor: Theme.foreground
                 tooltip: "Display Settings"
                 onClicked: {
@@ -121,7 +128,7 @@ Surface {
                             text: dispItem.disp ? (dispItem.disp.label || dispItem.disp.dbusName) : dispItem.modelData
                             color: dispItem.isControllable ? Theme.foreground : Theme.foregroundMuted
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeSmall - 1
+                            font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                             font.bold: true
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -143,20 +150,20 @@ Surface {
                             text: Math.round(dispItem.dispRatio * 100) + "%"
                             color: Theme.foreground
                             font.family: Theme.fontFamilyMono
-                            font.pixelSize: Theme.fontSizeSmall
+                            font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                             font.weight: Font.DemiBold
-                            Layout.preferredWidth: 38
+                            Layout.preferredWidth: root.s(38, 32)
                             horizontalAlignment: Text.AlignRight
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: root.s(8, 6)
 
                         SvgIcon {
                             icon: (dispItem.disp && dispItem.disp.isInternal) ? "video-display-brightness" : "video-display"
-                            size: 16
+                            size: root.s(16, 13)
                             color: dispItem.isControllable ? Theme.warning : Theme.foregroundMuted
                         }
 
@@ -164,8 +171,9 @@ Surface {
                             preserveValueBinding: true
                             enabled: dispItem.isControllable
                             Layout.fillWidth: true
-                            trackHeight: 7
-                            handleSize: 15
+                            implicitHeight: root.s(24, 20)
+                            trackHeight: root.s(7, 5)
+                            handleSize: root.s(15, 12)
                             value: dispItem.dispRatio
                             minimumValue: 0.0
                             maximumValue: 1.0
@@ -216,7 +224,7 @@ Surface {
 
                 SvgIcon {
                     icon: "video-display-brightness"
-                    size: 16
+                    size: root.s(16, 13)
                     color: Theme.warning
                 }
 
@@ -225,8 +233,9 @@ Surface {
                     preserveValueBinding: true
                     visible: !BrightnessService.isReadOnly
                     Layout.fillWidth: true
-                    trackHeight: 7
-                    handleSize: 15
+                    implicitHeight: root.s(24, 20)
+                    trackHeight: root.s(7, 5)
+                    handleSize: root.s(15, 12)
                     value: BrightnessService.brightness
                     minimumValue: 0.0
                     maximumValue: 1.0
@@ -239,8 +248,8 @@ Surface {
                 Rectangle {
                     visible: BrightnessService.isReadOnly
                     Layout.fillWidth: true
-                    implicitHeight: 6
-                    radius: 3
+                    implicitHeight: root.s(6, 5)
+                    radius: Math.round(implicitHeight / 2)
                     color: Theme.surfaceVariant
 
                     Rectangle {
@@ -248,7 +257,7 @@ Surface {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         width: Math.min(parent.width, parent.width * BrightnessService.brightness)
-                        radius: 3
+                        radius: parent.radius
                         color: Theme.foregroundMuted
                     }
                 }
@@ -257,9 +266,9 @@ Surface {
                     text: BrightnessService.percentage + "%"
                     color: Theme.foreground
                     font.family: Theme.fontFamilyMono
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                     font.weight: Font.DemiBold
-                    Layout.preferredWidth: 38
+                    Layout.preferredWidth: root.s(38, 32)
                     horizontalAlignment: Text.AlignRight
                 }
             }

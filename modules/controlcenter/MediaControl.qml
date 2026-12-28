@@ -2,13 +2,21 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 import "../../components"
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 Surface {
     id: root
 
+    property real uiScale: 1.0
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
+
+    readonly property int _pad: root.s(12, 8)
     visible: MprisService.hasPlayers
     Layout.fillWidth: true
-    implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + 24) : 0
+    implicitHeight: MprisService.hasPlayers ? (mediaLayout.implicitHeight + root._pad * 2) : 0
     elevation: 0
     radius: Theme.radiusMedium
     color: Theme.subtleFill
@@ -17,17 +25,17 @@ Surface {
     ColumnLayout {
         id: mediaLayout
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 10
+        anchors.margins: root._pad
+        spacing: root.s(10, 7)
 
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: root.s(8, 6)
 
             SvgIcon {
                 icon: "media-playback-start"
-                size: 14
+                size: root.s(14, 11)
                 color: Theme.accent
             }
 
@@ -35,7 +43,7 @@ Surface {
                 text: MprisService.playerIdentity || "Media Player"
                 color: Theme.foregroundMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall - 1
+                font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                 font.bold: true
                 elide: Text.ElideRight
                 Layout.fillWidth: true
@@ -50,12 +58,12 @@ Surface {
         // Body: Album art + Track Details + Playback Controls
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: root.s(10, 7)
 
             // Album Art Thumbnail
             Rectangle {
-                Layout.preferredWidth: 52
-                Layout.preferredHeight: 52
+                Layout.preferredWidth: root.s(52, 42)
+                Layout.preferredHeight: root.s(52, 42)
                 radius: Theme.radiusMedium
                 color: Theme.surfaceVariant
                 border.width: 1
@@ -75,7 +83,7 @@ Surface {
                 SvgIcon {
                     anchors.centerIn: parent
                     icon: "audio-x-generic"
-                    size: 22
+                    size: root.s(22, 18)
                     color: Theme.foregroundMuted
                     visible: !artImage.visible
                 }
@@ -90,7 +98,7 @@ Surface {
                     text: MprisService.trackTitle || "No Track Playing"
                     color: Theme.foreground
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall + 1
+                    font.pixelSize: root.s(Theme.fontSizeSmall + 1, 10)
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.fillWidth: true
@@ -100,7 +108,7 @@ Surface {
                     text: MprisService.trackArtist || "Unknown Artist"
                     color: Theme.foregroundMuted
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall - 1
+                    font.pixelSize: root.s(Theme.fontSizeSmall - 1, 9)
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -108,36 +116,36 @@ Surface {
 
             // Controls
             RowLayout {
-                spacing: 5
+                spacing: root.s(5, 4)
 
                 IconButton {
-                    size: 28
-                    radius: 14
+                    size: root.s(28, 24)
+                    radius: Math.round(size / 2)
                     backgroundColor: Theme.subtleFill
                     icon: "media-skip-backward"
-                    iconSize: 13
+                    iconSize: root.s(13, 11)
                     iconColor: Theme.foreground
                     enabled: MprisService.canGoPrevious
                     onClicked: MprisService.previous()
                 }
 
                 IconButton {
-                    size: 34
+                    size: root.s(34, 28)
                     icon: MprisService.isPlaying ? "media-playback-pause" : "media-playback-start"
-                    iconSize: 16
+                    iconSize: root.s(16, 13)
                     iconColor: Theme.contrastColor(Theme.primary)
                     backgroundColor: Theme.primary
                     hoverColor: Qt.lighter(Theme.primary, 1.1)
-                    radius: 17
+                    radius: Math.round(size / 2)
                     onClicked: MprisService.playPause()
                 }
 
                 IconButton {
-                    size: 28
-                    radius: 14
+                    size: root.s(28, 24)
+                    radius: Math.round(size / 2)
                     backgroundColor: Theme.subtleFill
                     icon: "media-skip-forward"
-                    iconSize: 13
+                    iconSize: root.s(13, 11)
                     iconColor: Theme.foreground
                     enabled: MprisService.canGoNext
                     onClicked: MprisService.next()

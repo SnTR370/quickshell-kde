@@ -5,6 +5,7 @@ import Quickshell.Networking
 import "../../services"
 import "../../components"
 import "../../services/network/NetworkPolicy.js" as NetworkPolicy
+import "ControlCenterPolicy.js" as ControlCenterPolicy
 
 ColumnLayout {
     id: root
@@ -12,13 +13,18 @@ ColumnLayout {
     property bool active: true
     property real maxListHeight: 240
     property bool useInternalScroll: true
+    property real uiScale: 1.0
     signal openSettingsRequested()
+
+    function s(px, minPx) {
+        return ControlCenterPolicy.scaledPx(px, root.uiScale, minPx);
+    }
 
     property string authTargetSsid: ""
     property var authTargetNetwork: null
     property bool _scanHeld: false
 
-    spacing: 10
+    spacing: root.s(10, 7)
 
     function _syncScanLease() {
         const want = root.active && root.visible;
@@ -442,7 +448,7 @@ ColumnLayout {
                     readonly property string secText: modelData ? NetworkPolicy.securityLabel(modelData.security) : ""
 
                     Layout.fillWidth: true
-                    implicitHeight: 42
+                    implicitHeight: root.s(42, 34)
                     radius: Theme.radiusSmall
                     color: netRow.isConn
                         ? Theme.alpha(Theme.primary, Theme.isDarkTheme ? 0.20 : 0.13)
@@ -477,13 +483,13 @@ ColumnLayout {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 8
-                        spacing: 8
+                        anchors.leftMargin: root.s(10, 8)
+                        anchors.rightMargin: root.s(8, 6)
+                        spacing: root.s(8, 6)
 
                         SvgIcon {
                             icon: NetworkPolicy.signalIconName(netRow.pct)
-                            size: 16
+                            size: root.s(16, 13)
                             color: netRow.isConn ? Theme.primary : Theme.foreground
                         }
 
@@ -500,7 +506,7 @@ ColumnLayout {
                                     text: netRow.modelData ? String(netRow.modelData.name || "") : ""
                                     color: Theme.foreground
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.pixelSize: root.s(Theme.fontSizeSmall, 10)
                                     font.weight: netRow.isConn ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
@@ -510,7 +516,7 @@ ColumnLayout {
                                 SvgIcon {
                                     visible: netRow.secured
                                     icon: "object-locked"
-                                    size: 11
+                                    size: root.s(11, 9)
                                     color: Theme.foregroundMuted
                                 }
                             }
@@ -524,7 +530,7 @@ ColumnLayout {
                                             + (netRow.pct >= 0 ? (" • " + netRow.pct + "%") : "")))
                                 color: netRow.isConn ? Theme.alpha(Theme.foreground, 0.82) : Theme.foregroundMuted
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Math.max(10, Theme.fontSizeCaption - 1)
+                                font.pixelSize: root.s(Math.max(10, Theme.fontSizeCaption - 1), 9)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -533,7 +539,7 @@ ColumnLayout {
                         IconButton {
                             visible: netRow.isConn
                             text: "Disconnect"
-                            size: 24
+                            size: root.s(24, 20)
                             radius: Theme.radiusSmall
                             backgroundColor: Theme.subtleFill
                             iconColor: Theme.foreground
@@ -542,11 +548,11 @@ ColumnLayout {
 
                         IconButton {
                             visible: !netRow.isConn && !netRow.isConnecting && Boolean(netRow.modelData && netRow.modelData.known)
-                            size: 24
-                            radius: 12
+                            size: root.s(24, 20)
+                            radius: Math.round(size / 2)
                             backgroundColor: "transparent"
                             icon: "edit-delete"
-                            iconSize: 12
+                            iconSize: root.s(12, 10)
                             iconColor: Theme.foregroundMuted
                             tooltip: "Forget Saved Network"
                             onClicked: NetworkService.forgetNetwork(netRow.modelData)
