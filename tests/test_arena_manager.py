@@ -42,22 +42,29 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socketserver
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import types
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 INSTALLER_DIR = REPO / "installer"
-if str(INSTALLER_DIR) not in sys.path:
-    sys.path.insert(0, str(INSTALLER_DIR))
+PKG_DIR = INSTALLER_DIR / "packaging"
+for _p in (INSTALLER_DIR, PKG_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import arena_installer as arena
+import arena_manager_app as manager_app
 import arena_manager_core as core
 import arena_releases as releases
+import build_appimage
 
 
 def make_fixture_tarball(
@@ -385,37 +392,322 @@ class TestReleaseNamingAndClient(unittest.TestCase):
                 codeload_base=srv.base_url,
                 allow_http_local=True,
             )
-            with self.assertRaises(releases.ReleaseNetworkError) as ctx:
+            with self.assertRaises(releases.ReleaseAPIError) as ctx:
                 client.fetch_releases()
             self.assertIn("rate limit", str(ctx.exception).lower())
 
+    def test_04_real_tls_handshakes_ca_files_lazy_capath_and_redirect_security(self):
+        """Real local TLS handshakes verifying:
+        - Positive & negative CA files (SSL_CERT_FILE + system bundle fallback)
+        - Positive & negative lazily loaded OpenSSL hashed CA directories (SSL_CERT_DIR)
+        - Mandatory certificate & hostname verification
+        - Non-crashing GitHubReleaseClient init when CA discovery fails
+        - Rejection of HTTPS->HTTP downgrade and off-host redirects
+        """
+        openssl_bin = shutil.which("openssl")
+        if not openssl_bin:
+            self.skipTest("openssl CLI unavailable")
+
+        def _run_openssl(args):
+            subprocess.run([openssl_bin] + args, check=True, capture_output=True, text=True, timeout=20)
+
+        with tempfile.TemporaryDirectory(prefix="qskde-tls-test-") as tmp:
+            t = Path(tmp)
+            # Generate CA1 (trusted) and CA2 (untrusted)
+            for name in ("ca1", "ca2"):
+                _run_openssl([
+                    "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-keyout", str(t / f"{name}.key"),
+                    "-out", str(t / f"{name}.pem"),
+                    "-days", "2",
+                    "-subj", f"/CN=QS-KDE Test {name}",
+                ])
+
+            # Server cert 1: valid for 127.0.0.1 / localhost signed by CA1
+            ext_ok = t / "ext_ok.cnf"
+            ext_ok.write_text("subjectAltName=IP:127.0.0.1,DNS:localhost\n", encoding="utf-8")
+            _run_openssl([
+                "req", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(t / "srv_ok.key"),
+                "-out", str(t / "srv_ok.csr"),
+                "-subj", "/CN=localhost",
+            ])
+            _run_openssl([
+                "x509", "-req", "-in", str(t / "srv_ok.csr"),
+                "-CA", str(t / "ca1.pem"), "-CAkey", str(t / "ca1.key"), "-CAcreateserial",
+                "-out", str(t / "srv_ok.pem"), "-days", "2", "-extfile", str(ext_ok),
+            ])
+
+            # Server cert 2: signed by CA1, but wrong hostname SAN (no 127.0.0.1)
+            ext_badhost = t / "ext_badhost.cnf"
+            ext_badhost.write_text("subjectAltName=DNS:wrong.example.test\n", encoding="utf-8")
+            _run_openssl([
+                "req", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(t / "srv_badhost.key"),
+                "-out", str(t / "srv_badhost.csr"),
+                "-subj", "/CN=wrong.example.test",
+            ])
+            _run_openssl([
+                "x509", "-req", "-in", str(t / "srv_badhost.csr"),
+                "-CA", str(t / "ca1.pem"), "-CAkey", str(t / "ca1.key"), "-CAcreateserial",
+                "-out", str(t / "srv_badhost.pem"), "-days", "2", "-extfile", str(ext_badhost),
+            ])
+
+            # Build OpenSSL hashed CA directories (`<8-hex-hash>.0`)
+            capath_ok = t / "capath_ok"
+            capath_wrong = t / "capath_wrong"
+            capath_empty = t / "capath_empty"
+            for d in (capath_ok, capath_wrong, capath_empty):
+                d.mkdir()
+            for ca_pem, dest_dir in ((t / "ca1.pem", capath_ok), (t / "ca2.pem", capath_wrong)):
+                h = subprocess.check_output(
+                    [openssl_bin, "x509", "-hash", "-noout", "-in", str(ca_pem)],
+                    text=True,
+                ).strip()
+                shutil.copy2(ca_pem, dest_dir / f"{h}.0")
+
+            # Verify build_verified_ssl_context accepts lazy capath even when x509_ca == 0 before handshake
+            ctx_dir, src_dir = releases.build_verified_ssl_context(env={"SSL_CERT_DIR": str(capath_ok)})
+            self.assertEqual(ctx_dir.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(ctx_dir.check_hostname)
+            self.assertEqual(ctx_dir.cert_store_stats().get("x509_ca", 0), 0)
+            self.assertIn("SSL_CERT_DIR", src_dir)
+
+            # Verify system bundle fallback works when OpenSSL compiled-in defaults do not exist (Arch AppImage scenario)
+            fake_missing_dvp = types.SimpleNamespace(
+                cafile="/nonexistent/usr/lib/ssl/cert.pem",
+                capath="/nonexistent/usr/lib/ssl/certs",
+            )
+            ctx_sys, src_sys = releases.build_verified_ssl_context(
+                env={},
+                bundle_candidates=(str(t / "ca1.pem"),),
+                dir_candidates=(),
+                default_verify_paths=fake_missing_dvp,
+            )
+            self.assertEqual(ctx_sys.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(ctx_sys.check_hostname)
+            self.assertIn("System CA bundle", src_sys)
+
+            # Non-crashing GitHubReleaseClient initialization when CA discovery fails
+            broken_client = releases.GitHubReleaseClient(
+                env={"SSL_CERT_FILE": str(t / "does-not-exist.pem")},
+            )
+            self.assertFalse(broken_client.ssl_status()["ok"])
+            self.assertIn("missing or unreadable", broken_client.ssl_status()["error"])
+            with self.assertRaises(releases.ReleaseTLSError):
+                broken_client.fetch_releases()
+
+            # Spin up a real local TLS server
+            routes = {
+                "/repos/SnTR370/quickshell-kde/releases?per_page=30": (
+                    200,
+                    {},
+                    [
+                        {
+                            "tag_name": "ab.0.1",
+                            "name": "ab.0.1 — Development Preview",
+                            "body": "## Highlights\n- Smooth dock",
+                            "html_url": "https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1",
+                            "published_at": "2026-12-28T02:06:51Z",
+                            "prerelease": False,
+                            "draft": False,
+                            "assets": [],
+                        }
+                    ],
+                ),
+                "/repos/SnTR370/quickshell-kde/releases/latest": (200, {}, {"tag_name": "ab.0.1"}),
+                "/redirect-http": (302, {"Location": "http://127.0.0.1:1/downgrade"}, b""),
+                "/redirect-offhost": (302, {"Location": "https://evil.example.com/archive.tar.gz"}, b""),
+            }
+
+            class _TLSServer(_MockGitHubServer):
+                def __init__(self, routes_map, cert_file, key_file):
+                    super().__init__(routes_map)
+                    self._cert_file = str(cert_file)
+                    self._key_file = str(key_file)
+
+                def __enter__(self):
+                    super().__enter__()
+                    srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                    srv_ctx.load_cert_chain(self._cert_file, self._key_file)
+                    self._server.socket = srv_ctx.wrap_socket(self._server.socket, server_side=True)
+                    return self
+
+                @property
+                def https_url(self) -> str:
+                    return f"https://127.0.0.1:{self.port}"
+
+            with _TLSServer(routes, t / "srv_ok.pem", t / "srv_ok.key") as tls_srv:
+                allowed = frozenset({"127.0.0.1"})
+
+                # 1. Positive CA file handshake
+                c_file_ok = releases.GitHubReleaseClient(
+                    api_base=tls_srv.https_url,
+                    codeload_base=tls_srv.https_url,
+                    allowed_hosts=allowed,
+                    env={"SSL_CERT_FILE": str(t / "ca1.pem")},
+                )
+                rels = c_file_ok.fetch_releases()
+                self.assertEqual([r.tag_name for r in rels], ["ab.0.1"])
+
+                # 2. Negative CA file handshake (wrong CA)
+                c_file_bad = releases.GitHubReleaseClient(
+                    api_base=tls_srv.https_url,
+                    codeload_base=tls_srv.https_url,
+                    allowed_hosts=allowed,
+                    env={"SSL_CERT_FILE": str(t / "ca2.pem")},
+                )
+                with self.assertRaises(releases.ReleaseTLSError):
+                    c_file_bad.fetch_releases()
+
+                # 3. Positive hashed CA directory handshake (lazy capath!)
+                c_dir_ok = releases.GitHubReleaseClient(
+                    api_base=tls_srv.https_url,
+                    codeload_base=tls_srv.https_url,
+                    allowed_hosts=allowed,
+                    env={"SSL_CERT_DIR": str(capath_ok)},
+                )
+                self.assertEqual([r.tag_name for r in c_dir_ok.fetch_releases()], ["ab.0.1"])
+
+                # 4. Negative hashed CA directory handshakes (wrong CA + empty dir)
+                for bad_dir in (capath_wrong, capath_empty):
+                    c_dir_bad = releases.GitHubReleaseClient(
+                        api_base=tls_srv.https_url,
+                        codeload_base=tls_srv.https_url,
+                        allowed_hosts=allowed,
+                        env={"SSL_CERT_DIR": str(bad_dir)},
+                    )
+                    with self.assertRaises(releases.ReleaseTLSError):
+                        c_dir_bad.fetch_releases()
+
+                # 5. HTTPS -> HTTP downgrade redirect rejected
+                with self.assertRaises(releases.ReleaseNetworkError):
+                    c_file_ok._request_json(f"{tls_srv.https_url}/redirect-http")
+
+                # 6. Off-host HTTPS redirect rejected
+                with self.assertRaises(releases.ReleaseNetworkError):
+                    c_file_ok._request_json(f"{tls_srv.https_url}/redirect-offhost")
+
+            # 7. Hostname mismatch rejected even with trusted CA1
+            with _TLSServer(routes, t / "srv_badhost.pem", t / "srv_badhost.key") as badhost_srv:
+                c_host = releases.GitHubReleaseClient(
+                    api_base=badhost_srv.https_url,
+                    codeload_base=badhost_srv.https_url,
+                    allowed_hosts=frozenset({"127.0.0.1"}),
+                    env={"SSL_CERT_FILE": str(t / "ca1.pem")},
+                )
+                with self.assertRaises(releases.ReleaseTLSError):
+                    c_host.fetch_releases()
+
+    def test_05_safe_markdown_release_notes_sanitization(self):
+        raw_md = (
+            "# Release ab.0.1\n\n"
+            "## Highlights\n"
+            "- **Smooth** *dock* with `QT_QUICK_BACKEND=software`\n"
+            "- [Official Link](https://github.com/SnTR370/quickshell-kde)\n"
+            "- [Bad JS](javascript:alert(1)) and [Bad File](file:///etc/passwd) and [Bad HTTP](http://example.com)\n"
+            "- ![Remote Tracker](https://evil.example/pixel.png)\n\n"
+            "<script>alert('xss')</script>\n"
+            "<img src=\"https://evil.example/img.png\" onerror=\"boom()\">\n\n"
+            "```sh\n"
+            "echo <safe>\n"
+            "```\n"
+        )
+        rendered = releases.render_safe_release_notes_html(raw_md, dark=True)
+        self.assertIn("<b>Smooth</b>", rendered)
+        self.assertIn("<i>dock</i>", rendered)
+        self.assertIn("QT_QUICK_BACKEND=software", rendered)
+        self.assertIn('href="https://github.com/SnTR370/quickshell-kde"', rendered)
+        self.assertIn("[Image: Remote Tracker]", rendered)
+        self.assertNotIn("<script>", rendered.lower())
+        self.assertNotIn("<img", rendered.lower())
+        self.assertNotIn("javascript:", rendered.lower())
+        self.assertNotIn("file:///", rendered.lower())
+        self.assertNotIn('href="http://', rendered.lower())
+        self.assertIn("&lt;script&gt;", rendered)
+        self.assertIn("&lt;safe&gt;", rendered)
+
 
 class TestArenaManagerControllerAndIsolation(unittest.TestCase):
-    def test_01_host_subprocess_env_strips_appimage_bleed(self):
+    def test_01_host_subprocess_env_strips_appimage_and_manager_bleed(self):
         fake_env = {
             "HOME": "/tmp/fakehome",
             "PATH": "/tmp/.mount_arena/usr/bin:/usr/bin:/bin",
             "APPDIR": "/tmp/.mount_arena",
-            "APPIMAGE": "/tmp/QS-KDE-Arena-Manager-0.1.0-x86_64.AppImage",
+            "APPIMAGE": "/tmp/QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage",
             "LD_LIBRARY_PATH": "/tmp/.mount_arena/usr/bin/_internal:/custom/lib",
             "QT_PLUGIN_PATH": "/tmp/.mount_arena/usr/bin/_internal/PySide6/Qt/plugins",
             "QML_IMPORT_PATH": "/tmp/.mount_arena/usr/bin/_internal/PySide6/Qt/qml",
+            "QT_QUICK_BACKEND": "software",
+            "QSG_RHI_BACKEND": "software",
+            "QT_QUICK_CONTROLS_STYLE": "Basic",
+            "SSL_CERT_FILE": "/tmp/injected-ca.pem",
+            "SSL_CERT_DIR": "/tmp/injected-cadir",
+            "FONTCONFIG_FILE": "/tmp/injected-fonts.conf",
+            "FONTCONFIG_PATH": "/tmp/injected-fontdir",
             "PYTHONHOME": "/tmp/.mount_arena/usr/bin/_internal",
             "ARENA_ORIG_PATH": "/usr/local/bin:/usr/bin:/bin",
             "ARENA_ORIG_LD_LIBRARY_PATH": "/custom/lib",
             "ARENA_ORIG_QT_PLUGIN_PATH_UNSET": "1",
             "ARENA_ORIG_QML_IMPORT_PATH_UNSET": "1",
+            "ARENA_ORIG_QT_QUICK_BACKEND_UNSET": "1",
+            "ARENA_ORIG_QSG_RHI_BACKEND_UNSET": "1",
+            "ARENA_ORIG_QT_QUICK_CONTROLS_STYLE_UNSET": "1",
+            "ARENA_ORIG_SSL_CERT_FILE": "/etc/ssl/custom-user.crt",
+            "ARENA_ORIG_SSL_CERT_DIR_UNSET": "1",
+            "ARENA_ORIG_FONTCONFIG_FILE_UNSET": "1",
+            "ARENA_ORIG_FONTCONFIG_PATH": "/etc/fonts",
             "ARENA_ORIG_PYTHONHOME_UNSET": "1",
         }
         cleaned = core.host_subprocess_env(fake_env)
         self.assertEqual(cleaned["PATH"], "/usr/local/bin:/usr/bin:/bin")
         self.assertEqual(cleaned["LD_LIBRARY_PATH"], "/custom/lib")
-        self.assertNotIn("QT_PLUGIN_PATH", cleaned)
-        self.assertNotIn("QML_IMPORT_PATH", cleaned)
-        self.assertNotIn("PYTHONHOME", cleaned)
-        self.assertNotIn("APPDIR", cleaned)
-        self.assertNotIn("APPIMAGE", cleaned)
+        self.assertEqual(cleaned["SSL_CERT_FILE"], "/etc/ssl/custom-user.crt")
+        self.assertEqual(cleaned["FONTCONFIG_PATH"], "/etc/fonts")
+        for stripped in (
+            "QT_PLUGIN_PATH",
+            "QML_IMPORT_PATH",
+            "QT_QUICK_BACKEND",
+            "QSG_RHI_BACKEND",
+            "QT_QUICK_CONTROLS_STYLE",
+            "SSL_CERT_DIR",
+            "FONTCONFIG_FILE",
+            "PYTHONHOME",
+            "APPDIR",
+            "APPIMAGE",
+        ):
+            self.assertNotIn(stripped, cleaned, f"{stripped} leaked into host env")
         self.assertFalse(any(k.startswith("ARENA_ORIG_") for k in cleaned))
+
+        # Source-mode (no APPIMAGE/APPDIR): ARENA_ORIG_* still prevents Manager defaults leaking
+        src_env = {
+            "HOME": "/tmp/fakehome",
+            "QT_QUICK_BACKEND": "software",
+            "ARENA_ORIG_QT_QUICK_BACKEND_UNSET": "1",
+        }
+        cleaned_src = core.host_subprocess_env(src_env)
+        self.assertNotIn("QT_QUICK_BACKEND", cleaned_src)
+        self.assertNotIn("ARENA_ORIG_QT_QUICK_BACKEND_UNSET", cleaned_src)
+
+        # Verify _child_env distinguishes ordinary host subprocess vs Arena CLI execution
+        ctrl = core.ArenaManagerController(env=fake_env, frozen_override=False)
+        host_env = ctrl._child_env(for_arena=False)
+        arena_env = ctrl._child_env(for_arena=True)
+        self.assertNotIn("PYTHONUNBUFFERED", host_env)
+        self.assertEqual(arena_env.get("PYTHONUNBUFFERED"), "1")
+        self.assertNotIn("QT_QUICK_BACKEND", host_env)
+        self.assertNotIn("QT_QUICK_BACKEND", arena_env)
+
+        # Verify software rendering startup policy preserves explicit user choices
+        self.assertEqual(manager_app.resolve_rendering_backend({}), ("software", False))
+        self.assertEqual(
+            manager_app.resolve_rendering_backend({"QT_QUICK_BACKEND": "opengl"}),
+            ("opengl", True),
+        )
+        self.assertEqual(
+            manager_app.resolve_rendering_backend({"QSG_RHI_BACKEND": "vulkan"}),
+            ("rhi:vulkan", True),
+        )
 
         # Also verify PyInstaller LD_LIBRARY_PATH_ORIG restoration when AppRun vars absent
         pyi_env = {
@@ -428,6 +720,77 @@ class TestArenaManagerControllerAndIsolation(unittest.TestCase):
         self.assertNotIn("LD_LIBRARY_PATH", cleaned_pyi)
         self.assertNotIn("LD_LIBRARY_PATH_ORIG", cleaned_pyi)
         self.assertNotIn("QT_PLUGIN_PATH", cleaned_pyi)
+
+    def test_04_honest_static_runtime_compatibility_diagnostics(self):
+        with tempfile.TemporaryDirectory(prefix="qskde-compat-test-") as tmp:
+            t = Path(tmp)
+            qtcore = t / "libQt6Core.so.6.99.2"
+            qtcore.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"Qt 6.99.2 (x86_64)" + b"\x00" * 32)
+
+            base_elf = {
+                "readelf_ok": True,
+                "needed": ["libQt6Core.so.6"],
+                "runpaths": [],
+                "interp": "/lib64/ld-linux-x86-64.so.2",
+                "qtcore_minor": "6.99",
+                "uses_private_api": True,
+            }
+
+            # 1. Version aligned (explicitly not certifying complete stability)
+            qs_match = t / "qs_match"
+            qs_match.write_bytes(
+                b"\x7fELF" + b"\x00" * 64 + b"Quickshell was built against Qt"
+                + b"\x006.99.2\x00" + b"\x00" * 32
+            )
+            res_ok = arena.detect_quickshell_qt_compatibility(
+                str(qs_match), qtcore_path_override=str(qtcore), elf_info_override=base_elf
+            )
+            self.assertEqual(res_ok["status"], "verified")
+            self.assertEqual(res_ok["built_qt"], "6.99.2")
+            self.assertEqual(res_ok["runtime_qt"], "6.99.2")
+            self.assertIn("version alignment only", res_ok["summary"])
+
+            # 2. Patch mismatch warning
+            qs_mismatch = t / "qs_mismatch"
+            qs_mismatch.write_bytes(
+                b"\x7fELF" + b"\x00" * 64 + b"Quickshell was built against Qt"
+                + b"\x006.99.1\x00" + b"\x00" * 32
+            )
+            res_warn = arena.detect_quickshell_qt_compatibility(
+                str(qs_mismatch), qtcore_path_override=str(qtcore), elf_info_override=base_elf
+            )
+            self.assertEqual(res_warn["status"], "warning")
+            self.assertEqual(res_warn["built_qt"], "6.99.1")
+            self.assertEqual(res_warn["runtime_qt"], "6.99.2")
+            self.assertTrue(res_warn["uses_private_api"])
+
+            # 3. Minor mismatch warning directly from ELF verneed
+            minor_elf = dict(base_elf, qtcore_minor="6.98")
+            res_minor = arena.detect_quickshell_qt_compatibility(
+                str(qs_match), qtcore_path_override=str(qtcore), elf_info_override=minor_elf
+            )
+            self.assertEqual(res_minor["status"], "warning")
+
+            # 4. Ambiguous multiple candidate strings -> must report not_verified
+            qs_ambig = t / "qs_ambig"
+            qs_ambig.write_bytes(
+                b"\x7fELF" + b"\x00" * 64 + b"Quickshell was built against Qt"
+                + b"\x006.99.1\x006.99.2\x00" + b"\x00" * 32
+            )
+            res_ambig = arena.detect_quickshell_qt_compatibility(
+                str(qs_ambig), qtcore_path_override=str(qtcore), elf_info_override=base_elf
+            )
+            self.assertEqual(res_ambig["status"], "not_verified")
+            self.assertIn("ambiguous", res_ambig["summary"].lower())
+
+            # 5. Non-ELF script stub -> not_verified (never runs ldd)
+            qs_stub = t / "qs_stub"
+            qs_stub.write_text("#!/bin/sh\necho 'Quickshell 0.3.2'\n", encoding="utf-8")
+            res_stub = arena.detect_quickshell_qt_compatibility(str(qs_stub))
+            self.assertEqual(res_stub["status"], "not_verified")
+
+            # 6. Untrusted user-owned temp ELF is NEVER eligible for ldd fallback
+            self.assertFalse(arena._is_trusted_system_elf(str(qs_match), "/lib64/ld-linux-x86-64.so.2"))
 
     def test_02_full_lifecycle_in_isolated_temp_home_real_home_untouched(self):
         real_home = os.environ.get("HOME", "")
@@ -615,6 +978,31 @@ class TestPackagingProvenanceAndQmlLint(unittest.TestCase):
         self.assertIn("--only-binary=:all:", wf)
         self.assertIn("ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0", wf)
         self.assertIn("--prerelease", wf)
+        self.assertIn("0.1.1", wf)
+
+        # Consistent Manager version & desktop/icon alignment across entrypoints
+        self.assertEqual(manager_app.ARENA_MANAGER_VERSION, "0.1.1")
+        self.assertIn("0.1.1", releases.USER_AGENT)
+        desktop = (PKG_DIR / "arena-manager.desktop").read_text(encoding="utf-8")
+        self.assertIn("Icon=qs-kde-arena-manager", desktop)
+        self.assertIn("StartupWMClass=qs-kde-arena-manager", desktop)
+        apprun = (PKG_DIR / "AppRun").read_text(encoding="utf-8")
+        for var in ("QT_QUICK_BACKEND", "QSG_RHI_BACKEND", "SSL_CERT_FILE", "SSL_CERT_DIR", "FONTCONFIG_FILE", "FONTCONFIG_PATH"):
+            self.assertIn(var, apprun)
+        self.assertIn('QT_QUICK_BACKEND="software"', apprun)
+        self.assertNotIn("QT_QPA_PLATFORM=xcb", apprun)
+
+        # Fontconfig host-library pruning works narrowly without touching sibling libs
+        with tempfile.TemporaryDirectory(prefix="qskde-prune-test-") as tmp:
+            t = Path(tmp)
+            (t / "libfontconfig.so.1").write_bytes(b"fc")
+            (t / "libfontconfig.so.1.12.0").write_bytes(b"fc2")
+            (t / "libfreetype.so.6").write_bytes(b"ft")
+            (t / "libQt6Gui.so.6").write_bytes(b"qt")
+            removed = build_appimage.prune_host_system_libs(t)
+            self.assertEqual(sorted(removed), ["libfontconfig.so.1", "libfontconfig.so.1.12.0"])
+            self.assertTrue((t / "libfreetype.so.6").is_file())
+            self.assertTrue((t / "libQt6Gui.so.6").is_file())
 
         reqs = (REPO / "installer" / "packaging" / "requirements-appimage.txt").read_text(encoding="utf-8")
         pkg_lines = [ln.strip() for ln in reqs.splitlines() if "==" in ln and not ln.strip().startswith("#")]
@@ -627,7 +1015,7 @@ class TestPackagingProvenanceAndQmlLint(unittest.TestCase):
 
     def test_02_arena_manager_qml_lint_clean(self):
         qml_files = sorted(glob.glob(str(INSTALLER_DIR / "arena_qml" / "*.qml")))
-        self.assertEqual(len(qml_files), 7)
+        self.assertEqual(len(qml_files), 8)
         if os.path.isfile("/usr/lib/qt6/bin/qmllint"):
             proc = subprocess.run(
                 ["/usr/lib/qt6/bin/qmllint", "-I", "/usr/lib/qt6/qml", "-I", str(INSTALLER_DIR / "arena_qml")] + qml_files,
