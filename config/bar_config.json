@@ -14,5 +14,7 @@
   "blur": true,
   "notificationsEnabled": false,
   "osdEnabled": false,
-  "reducedMotion": false
+  "reducedMotion": false,
+  "controlCenterScale": 1.0,
+  "controlCenterOpacity": 0.80
 }

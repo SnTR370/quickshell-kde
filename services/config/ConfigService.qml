@@ -28,6 +28,8 @@ Singleton {
     readonly property int defaultBarHeight: 32
     readonly property real defaultBarOpacity: 0.68
     readonly property int defaultBarEdgeOffset: 8
+    readonly property real defaultControlCenterScale: 1.0
+    readonly property real defaultControlCenterOpacity: 0.80
     property bool barEnabled: true
     property bool barFloating: true
     property string barEdge: "top"
@@ -39,6 +41,8 @@ Singleton {
     property var barCenter: ["clock"]
     property var barRight: ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"]
     property real barOpacity: 0.68
+    property real controlCenterScale: 1.0
+    property real controlCenterOpacity: 0.80
     property var barMonitors: "all"
     property bool blurEnabled: true
     property bool notificationsEnabled: false
@@ -256,6 +260,8 @@ Singleton {
             "center": ["clock"],
             "right": ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"],
             "opacity": 0.68,
+            "controlCenterScale": 1.0,
+            "controlCenterOpacity": 0.80,
             "monitors": "all",
             "blur": true,
             "notificationsEnabled": false,
@@ -307,6 +313,12 @@ Singleton {
             }
             if (typeof parsed.opacity === "number" && Number.isFinite(parsed.opacity) && !mod["opacity"]) {
                 root.barOpacity = Math.max(0.1, Math.min(1.0, parsed.opacity));
+            }
+            if (typeof parsed.controlCenterScale === "number" && Number.isFinite(parsed.controlCenterScale) && !mod["controlCenterScale"]) {
+                root.controlCenterScale = Math.round(Math.max(0.80, Math.min(1.30, parsed.controlCenterScale)) * 100) / 100;
+            }
+            if (typeof parsed.controlCenterOpacity === "number" && Number.isFinite(parsed.controlCenterOpacity) && !mod["controlCenterOpacity"]) {
+                root.controlCenterOpacity = Math.round(Math.max(0.20, Math.min(1.0, parsed.controlCenterOpacity)) * 100) / 100;
             }
             // One-time migration for P1-1: before dockOpacity existed the
             // dock rendered with the bar's opacity. Configurations without
@@ -523,6 +535,8 @@ Singleton {
             "center": root.barCenter,
             "right": root.barRight,
             "opacity": root.barOpacity,
+            "controlCenterScale": root.controlCenterScale,
+            "controlCenterOpacity": root.controlCenterOpacity,
             "monitors": root.barMonitors,
             "blur": root.blurEnabled,
             "notificationsEnabled": root.notificationsEnabled,
@@ -712,6 +726,33 @@ Singleton {
         root.barHeight = root.defaultBarHeight;
         root.barOpacity = root.defaultBarOpacity;
         root.barEdgeOffset = root.defaultBarEdgeOffset;
+        saveBarConfig();
+        return changed;
+    }
+
+    function setControlCenterScale(scale) {
+        if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+        const clamped = Math.round(Math.max(0.80, Math.min(1.30, scale)) * 100) / 100;
+        root._markBarModified("controlCenterScale");
+        root.controlCenterScale = clamped;
+        saveBarConfig();
+    }
+
+    function setControlCenterOpacity(op) {
+        if (typeof op !== "number" || !Number.isFinite(op)) return;
+        const clamped = Math.round(Math.max(0.20, Math.min(1.00, op)) * 100) / 100;
+        root._markBarModified("controlCenterOpacity");
+        root.controlCenterOpacity = clamped;
+        saveBarConfig();
+    }
+
+    function resetControlCenterAppearance() {
+        const changed = Math.abs(root.controlCenterScale - root.defaultControlCenterScale) > 0.001
+            || Math.abs(root.controlCenterOpacity - root.defaultControlCenterOpacity) > 0.001;
+        root._markBarModified("controlCenterScale");
+        root._markBarModified("controlCenterOpacity");
+        root.controlCenterScale = root.defaultControlCenterScale;
+        root.controlCenterOpacity = root.defaultControlCenterOpacity;
         saveBarConfig();
         return changed;
     }

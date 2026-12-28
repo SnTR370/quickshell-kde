@@ -334,13 +334,15 @@ PopupWindow {
 
     default property alias content: popupContent.data
     property alias surface: popupSurface
+    // Surface background alpha only (never modulates foreground text/icons/controls)
+    property real backgroundOpacity: Theme.popupOpacity
 
     Surface {
         id: popupSurface
         anchors.fill: parent
         elevation: 2
         radius: Theme.radiusLarge
-        color: Theme.alpha(Theme.background, Theme.popupOpacity)
+        color: Theme.alpha(Theme.background, root.backgroundOpacity)
         border.color: Theme.glassBorder
         border.width: 1
         opacity: (Theme.reducedMotion || root._entered) ? 1.0 : 0.01
