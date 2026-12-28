@@ -519,5 +519,200 @@ console.log(JSON.stringify({{ customized, afterBarReset, afterDockReset }}));
             self.assertEqual(proc.returncode, 0, f"{linter} failed:\n{proc.stderr}\n{proc.stdout}")
 
 
+class TestControlCenterAppearanceCustomization(unittest.TestCase):
+    def test_01_scale_opacity_and_screen_clamping_policy(self):
+        out = run_node_module(
+            "modules/controlcenter/ControlCenterPolicy.js",
+            """
+console.log(JSON.stringify({
+    sLow: M.clampScale(0.4),
+    sDef: M.clampScale(1.0),
+    sHigh: M.clampScale(2.2),
+    sNaN: M.clampScale(NaN),
+    oLow: M.clampOpacity(0.02),
+    oDef: M.clampOpacity(0.80),
+    oHigh: M.clampOpacity(1.6),
+    oNaN: M.clampOpacity(NaN),
+    pxDef: M.scaledPx(62, 1.0, 50),
+    pxSmall: M.scaledPx(62, 0.80, 50),
+    pxLarge: M.scaledPx(62, 1.30, 50),
+    wSmall: M.popupWidth(0.80, 1920),
+    wDef: M.popupWidth(1.00, 1920),
+    wLarge: M.popupWidth(1.30, 1920),
+    wClampedSmallScreen: M.popupWidth(1.30, 420),
+    hDef: M.stablePopupHeight(510, 36, 900, 420, 44),
+    hLargeClamped768p: M.stablePopupHeight(680, 46, 700, 546, 56),
+}));
+""",
+        )
+        self.assertEqual(out["sLow"], 0.80)
+        self.assertEqual(out["sDef"], 1.00)
+        self.assertEqual(out["sHigh"], 1.30)
+        self.assertEqual(out["sNaN"], 1.00)
+        self.assertEqual(out["oLow"], 0.20)
+        self.assertEqual(out["oDef"], 0.80)
+        self.assertEqual(out["oHigh"], 1.00)
+        self.assertEqual(out["oNaN"], 0.80)
+        self.assertEqual(out["pxDef"], 62)
+        self.assertEqual(out["pxSmall"], 50)
+        self.assertEqual(out["pxLarge"], 81)
+        self.assertEqual(out["wSmall"], 309)
+        self.assertEqual(out["wDef"], 386)
+        self.assertEqual(out["wLarge"], 502)
+        self.assertEqual(out["wClampedSmallScreen"], 420)
+        self.assertEqual(out["hDef"], 590)
+        self.assertEqual(out["hLargeClamped768p"], 700)
+
+    def test_02_config_service_control_center_setters_resets_and_isolation(self):
+        cfg_src = read("services/config/ConfigService.qml")
+        fns = [
+            extract_qml_function(cfg_src, name)
+            for name in (
+                "setBarOpacity",
+                "resetBarAppearance",
+                "setDockOpacity",
+                "resetDockAppearance",
+                "setControlCenterScale",
+                "setControlCenterOpacity",
+                "resetControlCenterAppearance",
+            )
+        ]
+        node = shutil.which("node")
+        if not node:
+            raise unittest.SkipTest("node not installed")
+
+        script = f"""
+const vm = require("vm");
+let barSaves = 0, dockSaves = 0;
+const root = {{
+    defaultBarHeight: 32, defaultBarOpacity: 0.68, defaultBarEdgeOffset: 8,
+    defaultDockIconSize: 44, defaultDockOpacity: 0.70, defaultDockEdgeOffset: 8,
+    defaultControlCenterScale: 1.0, defaultControlCenterOpacity: 0.80,
+    barHeight: 40, barOpacity: 0.50, barEdgeOffset: 10,
+    dockIconSize: 52, dockOpacity: 0.45, dockEdgeOffset: 12,
+    controlCenterScale: 1.0, controlCenterOpacity: 0.80,
+    _dockOpacityExplicit: true,
+    _markBarModified: () => {{}},
+    _markDockModified: () => {{}},
+}};
+function saveBarConfig() {{ barSaves += 1; }}
+function saveDockConfig() {{ dockSaves += 1; }}
+const sandbox = {{ root, saveBarConfig, saveDockConfig, Math, Number }};
+vm.runInNewContext({json.dumps(chr(10).join(fns))}, sandbox);
+
+// Clamping + NaN rejection
+sandbox.setControlCenterScale(0.40);
+const minScale = root.controlCenterScale;
+sandbox.setControlCenterScale(2.50);
+const maxScale = root.controlCenterScale;
+sandbox.setControlCenterScale(NaN);
+const afterNaNScale = root.controlCenterScale;
+sandbox.setControlCenterScale(1.15);
+
+sandbox.setControlCenterOpacity(0.05);
+const minOp = root.controlCenterOpacity;
+sandbox.setControlCenterOpacity(1.90);
+const maxOp = root.controlCenterOpacity;
+sandbox.setControlCenterOpacity(NaN);
+const afterNaNOp = root.controlCenterOpacity;
+sandbox.setControlCenterOpacity(0.62);
+
+// Bar and dock resets must NOT touch Control Center
+sandbox.resetBarAppearance();
+sandbox.resetDockAppearance();
+const afterBarDockReset = [root.controlCenterScale, root.controlCenterOpacity];
+
+// Customize bar/dock again, then reset ONLY Control Center
+sandbox.setBarOpacity(0.55);
+sandbox.setDockOpacity(0.48);
+const ccResetChanged = sandbox.resetControlCenterAppearance();
+const ccResetIdempotent = sandbox.resetControlCenterAppearance();
+console.log(JSON.stringify({{
+    minScale, maxScale, afterNaNScale,
+    minOp, maxOp, afterNaNOp,
+    afterBarDockReset,
+    ccResetChanged,
+    ccResetIdempotent,
+    ccFinal: [root.controlCenterScale, root.controlCenterOpacity],
+    barOpAfterCcReset: root.barOpacity,
+    dockOpAfterCcReset: root.dockOpacity,
+    barSaves, dockSaves
+}}));
+"""
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(res["minScale"], 0.80)
+        self.assertEqual(res["maxScale"], 1.30)
+        self.assertEqual(res["afterNaNScale"], 1.30)
+        self.assertEqual(res["minOp"], 0.20)
+        self.assertEqual(res["maxOp"], 1.00)
+        self.assertEqual(res["afterNaNOp"], 1.00)
+        self.assertEqual(res["afterBarDockReset"], [1.15, 0.62])
+        self.assertTrue(res["ccResetChanged"])
+        self.assertFalse(res["ccResetIdempotent"])
+        self.assertEqual(res["ccFinal"], [1.0, 0.80])
+        self.assertAlmostEqual(res["barOpAfterCcReset"], 0.55)
+        self.assertAlmostEqual(res["dockOpAfterCcReset"], 0.48)
+
+        with open(os.path.join(REPO, "config/bar_config.json"), encoding="utf-8") as fh:
+            defaults = json.load(fh)
+        self.assertEqual(defaults["controlCenterScale"], 1.0)
+        self.assertAlmostEqual(defaults["controlCenterOpacity"], 0.80)
+
+    def test_03_control_center_layout_scaling_background_opacity_and_settings_ui(self):
+        anchored = read("components/AnchoredPopup.qml")
+        self.assertIn("property real backgroundOpacity: Theme.popupOpacity", anchored)
+        self.assertIn("color: Theme.alpha(Theme.background, root.backgroundOpacity)", anchored)
+
+        popup = read("modules/controlcenter/ControlCenterPopup.qml")
+        self.assertIn("backgroundOpacity: ConfigService.controlCenterOpacity", popup)
+        self.assertIn("ControlCenterPolicy.popupWidth(ConfigService.controlCenterScale, root.screenMaxWidth)", popup)
+        self.assertIn("function onControlCenterScaleChanged()", popup)
+
+        cc = read("modules/controlcenter/ControlCenter.qml")
+        self.assertIn("ControlCenterPolicy.clampScale(ConfigService.controlCenterScale)", cc)
+        self.assertIn("ControlCenterPolicy.scaledPx(", cc)
+        self.assertIn("ControlCenterPolicy.popupWidth(root.uiScale, root.maxWidth)", cc)
+        self.assertIn("uiScale: root.uiScale", cc)
+        # Must scale real layout geometry, NOT apply a root visual scale transform
+        self.assertNotIn("scale: root.uiScale", cc)
+        self.assertNotIn("scale: ConfigService.controlCenterScale", cc)
+
+        settings = read("modules/settings/SettingsWindow.qml")
+        self.assertIn("Control Center Scale", settings)
+        self.assertIn("Control Center Opacity", settings)
+        self.assertIn("ConfigService.setControlCenterScale(", settings)
+        self.assertIn("ConfigService.setControlCenterOpacity(", settings)
+        self.assertIn("ConfigService.resetControlCenterAppearance()", settings)
+        self.assertIn("Control Center Preview", settings)
+
+    def test_04_qmllint_control_center_customization_files(self):
+        files = [
+            "components/AnchoredPopup.qml",
+            "services/config/ConfigService.qml",
+            "modules/controlcenter/ControlCenter.qml",
+            "modules/controlcenter/ControlCenterPopup.qml",
+            "modules/controlcenter/QuickTile.qml",
+            "modules/controlcenter/VolumeControl.qml",
+            "modules/controlcenter/BrightnessControl.qml",
+            "modules/controlcenter/MediaControl.qml",
+            "modules/controlcenter/SessionRow.qml",
+            "modules/controlcenter/NetworkPanel.qml",
+            "modules/controlcenter/AudioDevicePanel.qml",
+            "modules/controlcenter/PowerPanel.qml",
+            "modules/settings/SettingsWindow.qml",
+        ]
+        for linter in ("/usr/lib/qt6/bin/qmllint", "/usr/bin/qmllint"):
+            if not os.path.isfile(linter):
+                continue
+            cmd = [linter]
+            if linter.endswith("/qt6/bin/qmllint"):
+                cmd += ["-I", "/usr/lib/qt6/qml", "-I", "."]
+            proc = subprocess.run(cmd + files, cwd=REPO, capture_output=True, text=True, timeout=30)
+            self.assertEqual(proc.returncode, 0, f"{linter} failed:\n{proc.stderr}\n{proc.stdout}")
+
+
 if __name__ == "__main__":
     unittest.main()
