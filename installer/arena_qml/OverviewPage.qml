@@ -240,9 +240,11 @@ ColumnLayout {
                     text: arenaBridge.releasesLoading
                         ? "Checking GitHub…"
                         : (arenaBridge.releasesError.length > 0
-                            ? "Offline / Unavailable"
+                            ? (arenaBridge.releasesErrorKind === "tls"
+                                ? "TLS Trust Error"
+                                : (arenaBridge.releasesErrorKind === "api" ? "GitHub API Error" : "Network Error"))
                             : (arenaBridge.latestComparison.latest_tag || "No release loaded"))
-                    color: root.theme.textPrimary
+                    color: arenaBridge.releasesError.length > 0 ? root.theme.danger : root.theme.textPrimary
                     font.family: root.theme.fontFamily
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -288,10 +290,23 @@ ColumnLayout {
                     font.letterSpacing: 0.7
                 }
 
+                readonly property bool depsOk: Boolean(
+                    arenaBridge.doctorInfo.dependencies_ok !== undefined
+                        ? arenaBridge.doctorInfo.dependencies_ok
+                        : arenaBridge.doctorInfo.ok
+                )
+                readonly property var compatInfo: arenaBridge.doctorInfo.runtime_compat || ({})
+                readonly property string compatStatus: String(compatInfo.status || "not_verified")
+
                 RowLayout {
                     spacing: 8
                     Text {
-                        text: arenaBridge.doctorInfo.ok ? "Ready" : "Attention Needed"
+                        text: {
+                            if (!docSumCol.depsOk) return "Missing Dependencies";
+                            if (docSumCol.compatStatus === "warning") return "Compatibility Warning";
+                            if (docSumCol.compatStatus === "verified") return "Dependencies & Qt Aligned";
+                            return "Dependencies Present";
+                        }
                         color: root.theme.textPrimary
                         font.family: root.theme.fontFamily
                         font.pixelSize: 15
@@ -299,15 +314,37 @@ ColumnLayout {
                     }
                     StatusPill {
                         theme: root.theme
-                        text: arenaBridge.doctorInfo.ok ? "Doctor OK" : "Check Doctor"
-                        tone: arenaBridge.doctorInfo.ok ? "ok" : "warning"
+                        text: {
+                            if (!docSumCol.depsOk) return "Check Doctor";
+                            if (docSumCol.compatStatus === "warning") return "Compat Warning";
+                            if (docSumCol.compatStatus === "verified") return "Qt Aligned";
+                            return "Not Verified";
+                        }
+                        tone: {
+                            if (!docSumCol.depsOk) return "danger";
+                            if (docSumCol.compatStatus === "warning") return "warning";
+                            if (docSumCol.compatStatus === "verified") return "ok";
+                            return "info";
+                        }
                     }
                 }
 
                 Text {
-                    text: "Quickshell " + (arenaBridge.doctorInfo.quickshell_version || "not found")
-                        + " (requires " + (arenaBridge.doctorInfo.quickshell_min || "0.3.2") + "+)"
-                    color: root.theme.textSecondary
+                    text: {
+                        const qsLine = "Quickshell " + (arenaBridge.doctorInfo.quickshell_version || "not found")
+                            + " (requires " + (arenaBridge.doctorInfo.quickshell_min || "0.3.2") + "+)";
+                        if (docSumCol.compatStatus === "warning" && docSumCol.compatInfo.summary) {
+                            return qsLine + " · " + docSumCol.compatInfo.summary;
+                        }
+                        if (docSumCol.compatStatus === "not_verified") {
+                            return qsLine + " · Qt build compatibility not verified.";
+                        }
+                        if (docSumCol.compatStatus === "verified" && docSumCol.compatInfo.built_qt) {
+                            return qsLine + " · Built Qt " + docSumCol.compatInfo.built_qt + " matches linked Qt.";
+                        }
+                        return qsLine;
+                    }
+                    color: docSumCol.compatStatus === "warning" ? root.theme.warning : root.theme.textSecondary
                     font.family: root.theme.fontFamily
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -365,9 +402,35 @@ ColumnLayout {
                 }
 
                 Switch {
+                    id: autostartSwitch
                     enabled: arenaBridge.installed && !arenaBridge.busy && !arenaBridge.autostartForeign
                     checked: arenaBridge.autostartEnabled
                     onToggled: arenaBridge.setAutostart(checked)
+
+                    indicator: Rectangle {
+                        implicitWidth: 42
+                        implicitHeight: 24
+                        x: autostartSwitch.leftPadding
+                        y: (autostartSwitch.height - height) / 2
+                        radius: 12
+                        color: autostartSwitch.checked
+                            ? (autostartSwitch.enabled ? root.theme.primary : root.theme.primarySubtle)
+                            : root.theme.surfaceSubtle
+                        border.width: 1
+                        border.color: autostartSwitch.checked ? root.theme.primary : root.theme.border
+
+                        Rectangle {
+                            x: autostartSwitch.checked ? parent.width - width - 3 : 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: autostartSwitch.checked
+                                ? root.theme.textOnAccent
+                                : (autostartSwitch.enabled ? root.theme.textSecondary : root.theme.border)
+                            Behavior on x { NumberAnimation { duration: 120 } }
+                        }
+                    }
                 }
             }
 

@@ -30,7 +30,15 @@ ColumnLayout {
             spacing: 8
 
             Text {
-                text: "Could not retrieve official releases from GitHub"
+                text: {
+                    if (arenaBridge.releasesErrorKind === "tls") {
+                        return "TLS certificate verification failed while contacting GitHub";
+                    }
+                    if (arenaBridge.releasesErrorKind === "api") {
+                        return "GitHub Releases API returned an error";
+                    }
+                    return "Network error contacting GitHub";
+                }
                 color: root.theme.danger
                 font.family: root.theme.fontFamily
                 font.pixelSize: 13
@@ -111,7 +119,7 @@ ColumnLayout {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 5
 
                 Repeater {
                     model: arenaBridge.availableReleases
@@ -122,13 +130,17 @@ ColumnLayout {
                         readonly property bool isSel: arenaBridge.selectedReleaseTag === modelData.tag_name
 
                         Layout.fillWidth: true
-                        implicitHeight: 44
+                        implicitHeight: 38
                         radius: root.theme.radiusSmall
+                        activeFocusOnTab: true
                         color: relRow.isSel
                             ? root.theme.primarySubtle
                             : (relMouse.containsMouse ? root.theme.surfaceHover : root.theme.surfaceSubtle)
-                        border.width: 1
-                        border.color: relRow.isSel ? root.theme.primary : root.theme.divider
+                        border.width: (relRow.isSel || relRow.activeFocus) ? 1 : 1
+                        border.color: (relRow.isSel || relRow.activeFocus) ? root.theme.primary : root.theme.divider
+
+                        Keys.onReturnPressed: arenaBridge.selectRelease(relRow.modelData.tag_name)
+                        Keys.onSpacePressed: arenaBridge.selectRelease(relRow.modelData.tag_name)
 
                         RowLayout {
                             anchors.fill: parent
@@ -274,73 +286,34 @@ ColumnLayout {
             // Options (Autostart OFF by default, Optional bridge OFF by default)
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
 
-                CheckBox {
+                ThemedCheckBox {
                     visible: !arenaBridge.installed
+                    theme: root.theme
+                    Layout.fillWidth: true
                     checked: root.optAutostart
                     enabled: !arenaBridge.busy
                     onToggled: root.optAutostart = checked
                     text: "Enable autostart at KDE login (off by default)"
-                    contentItem: Text {
-                        text: parent.text
-                        color: root.theme.textPrimary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: 12
-                        leftPadding: parent.indicator.width + 8
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
 
-                CheckBox {
+                ThemedCheckBox {
+                    theme: root.theme
+                    Layout.fillWidth: true
                     checked: root.optBuildBridge
                     enabled: !arenaBridge.busy && Boolean(arenaBridge.doctorInfo.bridge_build_ready)
                     onToggled: root.optBuildBridge = checked
                     text: arenaBridge.doctorInfo.bridge_build_ready
                         ? "Build optional native KWin event bridge locally (--build-bridge)"
                         : "Build optional native KWin event bridge (build tools absent — snapshot fallback will be used)"
-                    contentItem: Text {
-                        text: parent.text
-                        color: parent.enabled ? root.theme.textPrimary : root.theme.textSecondary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: 12
-                        leftPadding: parent.indicator.width + 8
-                        verticalAlignment: Text.AlignVCenter
-                        wrapMode: Text.Wrap
-                    }
                 }
             }
 
-            // Explicit Action Buttons
-            RowLayout {
+            // Explicit Action Buttons (wrapping Flow keeps actions reachable on smaller displays)
+            Flow {
                 Layout.fillWidth: true
                 spacing: 10
-
-                Button {
-                    text: "Preview Plan (Dry-Run)"
-                    enabled: !arenaBridge.busy && arenaBridge.selectedReleaseTag.length > 0
-                    onClicked: arenaBridge.previewSelectedRelease(
-                        !arenaBridge.installed && root.optAutostart,
-                        root.optBuildBridge
-                    )
-                    background: Rectangle {
-                        implicitWidth: 168
-                        implicitHeight: 36
-                        radius: root.theme.radiusSmall
-                        color: root.theme.surfaceSubtle
-                        border.width: 1
-                        border.color: root.theme.border
-                    }
-                    contentItem: Text {
-                        text: parent.text
-                        color: parent.enabled ? root.theme.textPrimary : root.theme.textSecondary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
 
                 Button {
                     text: arenaBridge.installed
@@ -349,7 +322,7 @@ ColumnLayout {
                             : ("Update to " + arenaBridge.selectedReleaseTag))
                         : ("Install " + arenaBridge.selectedReleaseTag)
                     enabled: !arenaBridge.busy && arenaBridge.selectedReleaseTag.length > 0
-                    onClicked: arenaBridge.installOrUpdateSelectedRelease(
+                    onClicked: arenaBridge.requestInstallConfirmation(
                         !arenaBridge.installed && root.optAutostart,
                         root.optBuildBridge
                     )
@@ -373,10 +346,34 @@ ColumnLayout {
                     }
                 }
 
-                Item { Layout.fillWidth: true }
+                Button {
+                    text: "Preview Plan (Dry-Run)"
+                    enabled: !arenaBridge.busy && arenaBridge.selectedReleaseTag.length > 0
+                    onClicked: arenaBridge.previewSelectedRelease(
+                        !arenaBridge.installed && root.optAutostart,
+                        root.optBuildBridge
+                    )
+                    background: Rectangle {
+                        implicitWidth: 172
+                        implicitHeight: 36
+                        radius: root.theme.radiusSmall
+                        color: parent.hovered ? root.theme.surfaceHover : root.theme.surfaceSubtle
+                        border.width: 1
+                        border.color: root.theme.border
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        color: parent.enabled ? root.theme.textPrimary : root.theme.textSecondary
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
             }
 
-            // Release Notes Box
+            // Release Notes Box (safely sanitized RichText from Markdown — zero remote loads)
             Text {
                 text: "Release Notes"
                 color: root.theme.textPrimary
@@ -398,16 +395,19 @@ ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 10
                     clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     TextArea {
                         readOnly: true
                         selectByMouse: true
-                        text: arenaBridge.selectedRelease.body || ""
+                        textFormat: TextEdit.RichText
+                        text: arenaBridge.selectedReleaseNotesHtml
                         color: root.theme.textPrimary
                         font.family: root.theme.fontFamily
                         font.pixelSize: 12
                         wrapMode: TextEdit.Wrap
                         background: null
+                        onLinkActivated: link => arenaBridge.openSafeExternalUrl(link)
                     }
                 }
             }

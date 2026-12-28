@@ -1,17 +1,27 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 ApplicationWindow {
     id: win
 
-    width: 980
-    height: 680
-    minimumWidth: 760
-    minimumHeight: 540
+    width: 960
+    height: 660
+    minimumWidth: 720
+    minimumHeight: 500
     visible: true
     title: "QS-KDE Arena Manager"
     color: pal.windowBg
+
+    Component.onCompleted: {
+        if (Screen.desktopAvailableWidth > 0) {
+            win.width = Math.max(win.minimumWidth, Math.min(960, Screen.desktopAvailableWidth - 40));
+        }
+        if (Screen.desktopAvailableHeight > 0) {
+            win.height = Math.max(win.minimumHeight, Math.min(660, Screen.desktopAvailableHeight - 60));
+        }
+    }
 
     property string activePage: "overview"
     property string pendingActionId: ""
@@ -74,24 +84,42 @@ ApplicationWindow {
                 anchors.margins: 16
                 spacing: 14
 
-                // Brand header
-                ColumnLayout {
+                // Brand header with official QS-KDE emblem
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 10
 
-                    Text {
-                        text: "QS-KDE"
-                        color: pal.textPrimary
-                        font.family: pal.fontFamily
-                        font.pixelSize: 17
-                        font.weight: Font.Bold
+                    Image {
+                        visible: arenaBridge.appIconUrl.length > 0
+                        source: arenaBridge.appIconUrl
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        sourceSize.width: 68
+                        sourceSize.height: 68
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
                     }
 
-                    Text {
-                        text: "Arena Manager · v" + arenaBridge.managerVersion
-                        color: pal.textSecondary
-                        font.family: pal.fontFamily
-                        font.pixelSize: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Text {
+                            text: "QS-KDE"
+                            color: pal.textPrimary
+                            font.family: pal.fontFamily
+                            font.pixelSize: 17
+                            font.weight: Font.Bold
+                        }
+
+                        Text {
+                            text: "Arena Manager · v" + arenaBridge.managerVersion
+                            color: pal.textSecondary
+                            font.family: pal.fontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
                     }
                 }
 
@@ -165,11 +193,17 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             implicitHeight: 38
                             radius: pal.radiusSmall
+                            activeFocusOnTab: true
                             color: navRow.active
                                 ? pal.primarySubtle
                                 : (navMouse.containsMouse ? pal.surfaceHover : "transparent")
-                            border.width: navRow.active ? 1 : 0
-                            border.color: Qt.rgba(pal.primary.r, pal.primary.g, pal.primary.b, 0.35)
+                            border.width: (navRow.active || navRow.activeFocus) ? 1 : 0
+                            border.color: navRow.activeFocus
+                                ? pal.primary
+                                : Qt.rgba(pal.primary.r, pal.primary.g, pal.primary.b, 0.35)
+
+                            Keys.onReturnPressed: win.activePage = navRow.modelData.id
+                            Keys.onSpacePressed: win.activePage = navRow.modelData.id
 
                             Rectangle {
                                 visible: navRow.active
@@ -566,7 +600,7 @@ ApplicationWindow {
             Text {
                 text: win.pendingDestructive
                     ? "Review the exact Arena dry-run plan below. Your configuration under ~/.config/quickshell-kde is preserved."
-                    : "Review the exact Arena dry-run plan below before applying changes."
+                    : "Review the planned details below before applying changes."
                 color: pal.textSecondary
                 font.family: pal.fontFamily
                 font.pixelSize: 12

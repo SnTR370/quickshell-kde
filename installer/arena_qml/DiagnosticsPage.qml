@@ -107,6 +107,90 @@ ColumnLayout {
 
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.theme.divider }
 
+            // Runtime Compatibility Check (explicitly separated from dependency presence)
+            ColumnLayout {
+                id: compatCol
+                Layout.fillWidth: true
+                spacing: 6
+
+                readonly property var compatInfo: arenaBridge.doctorInfo.runtime_compat || ({})
+                readonly property string compatStatus: String(compatInfo.status || "not_verified")
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Text {
+                        text: "Quickshell / Qt Runtime Compatibility"
+                        color: root.theme.textPrimary
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
+                    }
+
+                    StatusPill {
+                        theme: root.theme
+                        text: {
+                            if (compatCol.compatStatus === "verified") return "Qt Version Aligned";
+                            if (compatCol.compatStatus === "warning") return "Compatibility Warning";
+                            return "Not Verified";
+                        }
+                        tone: {
+                            if (compatCol.compatStatus === "verified") return "ok";
+                            if (compatCol.compatStatus === "warning") return "warning";
+                            return "info";
+                        }
+                    }
+                }
+
+                Text {
+                    text: compatCol.compatInfo.summary || "Runtime compatibility could not be verified."
+                    color: compatCol.compatStatus === "warning" ? root.theme.warning : root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+
+                Text {
+                    visible: Boolean(compatCol.compatInfo.remediation)
+                    text: "Guidance: " + (compatCol.compatInfo.remediation || "")
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.theme.divider }
+
+            // TLS Trust Store Status (recoverable even if CA discovery fails)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                StatusPill {
+                    theme: root.theme
+                    text: arenaBridge.tlsStatus.ok ? "TLS Ready" : "TLS Error"
+                    tone: arenaBridge.tlsStatus.ok ? "ok" : "danger"
+                }
+
+                Text {
+                    text: arenaBridge.tlsStatus.ok
+                        ? ("HTTPS CA trust store: " + (arenaBridge.tlsStatus.source || "verified"))
+                        : ("HTTPS CA trust error: " + (arenaBridge.tlsStatus.error || "no CA bundle found"))
+                    color: arenaBridge.tlsStatus.ok ? root.theme.textSecondary : root.theme.danger
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.theme.divider }
+
             Text {
                 text: "Optional KWin event bridge build tools: "
                     + (arenaBridge.doctorInfo.bridge_build_ready

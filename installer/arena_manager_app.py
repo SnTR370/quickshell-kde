@@ -14,8 +14,10 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 import threading
+import urllib.parse
 
 # Resolve local installer directory cleanly in both source and frozen AppImage modes
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -31,15 +33,72 @@ import arena_installer as arena
 import arena_manager_core as core
 import arena_releases as releases
 
-ARENA_MANAGER_VERSION = "0.1.0"
+ARENA_MANAGER_VERSION = "0.1.1"
+
+
+def resolve_rendering_backend(env: "dict | None" = None) -> "tuple[str, bool]":
+    """Determine the Qt Quick rendering backend policy for Arena Manager.
+
+    Returns `(backend, user_explicit)`:
+      - Preserves explicit user `QT_QUICK_BACKEND` or `QSG_RHI_BACKEND` choices.
+      - Otherwise defaults to `"software"` so the lightweight installer GUI
+        opens reliably on native Wayland without OpenGL/EGL driver conflicts.
+    """
+    src = os.environ if env is None else env
+    explicit_quick = (src.get("QT_QUICK_BACKEND") or "").strip()
+    if explicit_quick:
+        return explicit_quick, True
+    explicit_rhi = (src.get("QSG_RHI_BACKEND") or "").strip()
+    if explicit_rhi:
+        return f"rhi:{explicit_rhi}", True
+    return "software", False
+
+
+def _save_orig_if_missing(var: str, target_env: dict) -> None:
+    if f"ARENA_ORIG_{var}" in target_env or f"ARENA_ORIG_{var}_UNSET" in target_env:
+        return
+    if var in target_env:
+        target_env[f"ARENA_ORIG_{var}"] = target_env[var]
+    else:
+        target_env[f"ARENA_ORIG_{var}_UNSET"] = "1"
+
+
+def configure_gui_rendering_backend(apply_qt_api: bool = True) -> "tuple[str, bool]":
+    """Select the Qt Quick rendering backend BEFORE creating QGuiApplication or
+    any Qt Quick window/scene. Never alters X11/Wayland platform selection or
+    leaks Manager defaults into host subprocesses."""
+    backend, user_explicit = resolve_rendering_backend(os.environ)
+
+    _save_orig_if_missing("QT_QUICK_CONTROLS_STYLE", os.environ)
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+    if not user_explicit:
+        _save_orig_if_missing("QT_QUICK_BACKEND", os.environ)
+        os.environ["QT_QUICK_BACKEND"] = "software"
+        if apply_qt_api:
+            from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
+
+            QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Software)
+
+    return backend, user_explicit
+
+
+def _resolve_app_icon_paths() -> list:
+    pkg = _INSTALLER_DIR / "packaging"
+    candidates = [
+        pkg / "qs-kde-arena-manager.png",
+        pkg / "arena-manager.svg",
+    ]
+    return [p for p in candidates if p.is_file()]
 
 
 def _dispatch_internal_arena_cli(argv: list) -> int:
     """Internal entry point for frozen AppImage subprocess delegation.
 
     Restores clean host environment BEFORE running Arena CLI so host tools
-    invoked by Arena (quickshell, cmake, g++, qmake6, qdbus6, fc-list) never
-    inherit PyInstaller's bundled _MEIPASS LD_LIBRARY_PATH / Qt paths.
+    invoked by Arena (quickshell, cmake, g++, qmake6, qdbus6, fc-list, readelf)
+    never inherit PyInstaller's bundled _MEIPASS LD_LIBRARY_PATH / Qt paths or
+    Manager-specific QT_QUICK_BACKEND overrides.
     """
     clean = core.host_subprocess_env(dict(os.environ))
     os.environ.clear()
@@ -50,14 +109,16 @@ def _dispatch_internal_arena_cli(argv: list) -> int:
 def _run_self_check() -> int:
     """Verify PySide6 imports, QML loading (offscreen if no display), and
     read-only Arena status without mutating user state."""
+    original_env = dict(os.environ)
+    configure_gui_rendering_backend(apply_qt_api=True)
+
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-    ctrl = core.ArenaManagerController()
+    ctrl = core.ArenaManagerController(env=original_env)
     snap = ctrl.get_status()
     assert isinstance(snap, dict) and "installed" in snap, "Invalid Arena status snapshot"
 
@@ -75,21 +136,29 @@ def _run_self_check() -> int:
         print("self-check failed: Main.qml produced no root objects", file=sys.stderr)
         return 1
     roots[0].setProperty("visible", False)
+    compat = (snap.get("doctor") or {}).get("runtime_compat") or {}
+    tls = ctrl.get_tls_status()
     print(
         f"arena-manager {ARENA_MANAGER_VERSION} self-check OK "
         f"(installed={snap['installed']}, current={snap['current']}, "
-        f"doctor_ok={snap['doctor']['ok']})"
+        f"deps_ok={snap['doctor']['dependencies_ok']}, "
+        f"compat={compat.get('status', 'unknown')}, "
+        f"tls_ok={tls.get('ok')})"
     )
     return 0
 
 
 def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: bool = True):
-    from PySide6.QtCore import QObject, Property, Signal, Slot, Qt
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtCore import QObject, Property, Signal, Slot, Qt, QUrl
+    from PySide6.QtGui import QDesktopServices, QGuiApplication
+
+    icon_paths = _resolve_app_icon_paths()
+    icon_url = QUrl.fromLocalFile(str(icon_paths[0])).toString() if icon_paths else ""
 
     class ArenaBridge(QObject):
         statusChanged = Signal()
         releasesChanged = Signal()
+        releaseNotesChanged = Signal()
         busyChanged = Signal()
         progressChanged = Signal()
         logChanged = Signal()
@@ -109,6 +178,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
             self._releases = []
             self._selected_tag = ""
             self._releases_error = ""
+            self._releases_error_kind = ""  # "" | "tls" | "api" | "network"
             self._releases_loading = False
             self._busy = False
             self._busy_label = ""
@@ -118,10 +188,13 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
             self._banner_text = ""
             self._theme_mode = "system"  # "system" | "dark" | "light"
             self._lock = threading.Lock()
+            self._shutting_down = False
 
             self._sigLogLine.connect(self._append_log_ui)
             self._sigProgress.connect(self._update_progress_ui)
             self._sigTaskDone.connect(self._finish_task_ui)
+            self.releasesChanged.connect(self.releaseNotesChanged)
+            self.themeChanged.connect(self.releaseNotesChanged)
 
             try:
                 QGuiApplication.styleHints().colorSchemeChanged.connect(
@@ -129,10 +202,25 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                 )
             except Exception:
                 pass
+            try:
+                app.aboutToQuit.connect(self._on_about_to_quit)
+            except Exception:
+                pass
 
             self._load_status_sync()
             if auto_fetch:
                 self.refreshReleases()
+
+        def _on_about_to_quit(self) -> None:
+            self._shutting_down = True
+
+        def _emit_log_safe(self, line: str) -> None:
+            if not self._shutting_down:
+                self._sigLogLine.emit(line)
+
+        def _emit_progress_safe(self, frac: float, label: str) -> None:
+            if not self._shutting_down:
+                self._sigProgress.emit(frac, label)
 
         def _load_status_sync(self) -> None:
             try:
@@ -149,7 +237,20 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                     "needs_repair": False,
                     "shell_running": False,
                     "releases": [],
-                    "doctor": {"ok": False, "required_tools": [], "recommended_tools": [], "build_tools": {}},
+                    "doctor": {
+                        "ok": False,
+                        "dependencies_ok": False,
+                        "daily_use_ready": False,
+                        "runtime_compat": {
+                            "status": "not_verified",
+                            "label": "Runtime compatibility not verified",
+                            "summary": "Unable to read host diagnostics.",
+                            "remediation": "",
+                        },
+                        "required_tools": [],
+                        "recommended_tools": [],
+                        "build_tools": {},
+                    },
                 }
             self.statusChanged.emit()
 
@@ -186,9 +287,10 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                 try:
                     ok, code, summary, payload = fn()
                 except Exception as exc:
-                    self._sigLogLine.emit(f"error: {exc}")
+                    self._emit_log_safe(f"error: {exc}")
                     ok, code, summary, payload = False, 1, str(exc), None
-                self._sigTaskDone.emit(task_id, ok, code, summary, payload)
+                if not self._shutting_down:
+                    self._sigTaskDone.emit(task_id, ok, code, summary, payload)
 
             threading.Thread(target=runner, daemon=True, name=f"arena-{task_id}").start()
             return True
@@ -206,11 +308,14 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                 if ok and isinstance(payload, list):
                     self._releases = payload
                     self._releases_error = ""
+                    self._releases_error_kind = ""
                     tags = [r.tag_name for r in self._releases]
                     if self._selected_tag not in tags:
                         self._selected_tag = tags[0] if tags else ""
                 else:
                     self._releases_error = summary
+                    self._releases_error_kind = str(payload or "network")
+                self.statusChanged.emit()
                 self.releasesChanged.emit()
                 return
 
@@ -272,6 +377,14 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Property(str, constant=True)
         def canonicalRepo(self) -> str:
             return releases.CANONICAL_SLUG
+
+        @Property(str, constant=True)
+        def appIconUrl(self) -> str:
+            return icon_url
+
+        @Property("QVariantMap", notify=statusChanged)
+        def tlsStatus(self) -> dict:
+            return self._ctrl.get_tls_status()
 
         # --- Authoritative Arena Status properties ---
         @Property("QVariantMap", notify=statusChanged)
@@ -384,6 +497,16 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         def releasesError(self) -> str:
             return self._releases_error
 
+        @Property(str, notify=releasesChanged)
+        def releasesErrorKind(self) -> str:
+            return self._releases_error_kind
+
+        @Property(str, notify=releaseNotesChanged)
+        def selectedReleaseNotesHtml(self) -> str:
+            rel = self._selected_release_obj()
+            body = rel.body if rel is not None else ""
+            return releases.render_safe_release_notes_html(body, dark=self.isDarkTheme)
+
         @Property(bool, notify=releasesChanged)
         def releasesLoading(self) -> bool:
             return self._releases_loading
@@ -441,28 +564,80 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
             self._load_status_sync()
             self.releasesChanged.emit()
 
+        @Slot(str)
+        def openSafeExternalUrl(self, url: str) -> None:
+            parsed = urllib.parse.urlparse((url or "").strip())
+            if parsed.scheme == "https" and parsed.netloc:
+                QDesktopServices.openUrl(QUrl(url.strip()))
+
         @Slot()
         def refreshReleases(self) -> None:
             if self._releases_loading:
                 return
             self._releases_loading = True
             self._releases_error = ""
+            self._releases_error_kind = ""
             self.releasesChanged.emit()
 
             def work():
-                self._sigLogLine.emit(f"Fetching published releases from {releases.CANONICAL_SLUG}…")
-                rels = self._ctrl.fetch_releases()
-                self._sigLogLine.emit(f"Found {len(rels)} published QS-KDE release(s).")
+                self._emit_log_safe(f"Fetching published releases from {releases.CANONICAL_SLUG}…")
+                try:
+                    rels = self._ctrl.fetch_releases()
+                except releases.ReleaseTLSError as exc:
+                    self._emit_log_safe(f"TLS trust error: {exc}")
+                    return False, 1, str(exc), "tls"
+                except releases.ReleaseAPIError as exc:
+                    self._emit_log_safe(f"GitHub API error: {exc}")
+                    return False, 1, str(exc), "api"
+                except releases.ReleaseNetworkError as exc:
+                    self._emit_log_safe(f"Network error: {exc}")
+                    return False, 1, str(exc), "network"
+                self._emit_log_safe(f"Found {len(rels)} published QS-KDE release(s).")
                 return True, 0, f"Loaded {len(rels)} release(s).", rels
 
             if not self._start_worker("fetch_releases", "Checking GitHub releases…", work):
                 self._releases_loading = False
                 self.releasesChanged.emit()
 
+        @Slot(bool, bool)
+        def requestInstallConfirmation(self, enable_autostart: bool, build_bridge: bool) -> None:
+            rel = self._selected_release_obj()
+            if rel is None:
+                self._set_banner("error", "No official release is selected.")
+                return
+            is_update = bool(self._status.get("installed"))
+            verb = "Update" if is_update else "Install"
+            action_id = (
+                f"release_apply:{'update' if is_update else 'install'}:"
+                f"{int(enable_autostart and not is_update)}:{int(build_bridge)}"
+            )
+            compat = (self._status.get("doctor") or {}).get("runtime_compat") or {}
+            lines = [
+                f"Action:       {verb} QS-KDE {rel.tag_name}",
+                f"Repository:   {releases.CANONICAL_SLUG} (immutable tag -> commit resolution)",
+                f"Autostart:    {'enabled at KDE login' if (enable_autostart and not is_update) else ('preserved' if is_update else 'disabled (default)')}",
+                f"KWin bridge:  {'build locally (--build-bridge)' if build_bridge else 'skip (snapshot fallback)'}",
+                f"User config:  preserved at {self._status.get('user_config_dir') or '~/.config/quickshell-kde'}",
+                f"Plasma:       existing Plasma panels remain untouched",
+            ]
+            if compat.get("status") == "warning":
+                lines.append("")
+                lines.append(f"COMPATIBILITY WARNING: {compat.get('summary', '')}")
+                if compat.get("remediation"):
+                    lines.append(f"Remediation: {compat['remediation']}")
+            lines.append("")
+            lines.append("Tip: Use 'Preview Plan (Dry-Run)' if you want Arena to download and inspect the exact file plan first without making changes.")
+            self.previewReady.emit(
+                action_id,
+                f"Confirm {verb} — {rel.tag_name}",
+                "\n".join(lines),
+                False,
+            )
+
         @Slot()
         def runDoctor(self) -> None:
             def work():
-                res = self._ctrl.run_doctor(on_log=self._sigLogLine.emit)
+                res = self._ctrl.run_doctor(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, None
 
             self._start_worker("doctor", "Running Arena dependency & health diagnostics…", work)
@@ -477,7 +652,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
 
             def on_prog(done: int, total):
                 if total and total > 0:
-                    self._sigProgress.emit(min(1.0, done / total), f"Downloading {rel.tag_name}…")
+                    self._emit_progress_safe(min(1.0, done / total), f"Downloading {rel.tag_name}…")
 
             def work():
                 res = self._ctrl.preview_release(
@@ -485,7 +660,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                     is_update=is_update,
                     enable_autostart=enable_autostart,
                     build_bridge=build_bridge,
-                    on_log=self._sigLogLine.emit,
+                    on_log=self._emit_log_safe,
                     on_progress=on_prog,
                 )
                 title = f"{'Update' if is_update else 'Install'} Plan — {rel.tag_name}"
@@ -509,7 +684,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
 
             def on_prog(done: int, total):
                 if total and total > 0:
-                    self._sigProgress.emit(min(1.0, done / total), f"Downloading {rel.tag_name}…")
+                    self._emit_progress_safe(min(1.0, done / total), f"Downloading {rel.tag_name}…")
 
             def work():
                 res = self._ctrl.install_or_update_release(
@@ -517,7 +692,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
                     is_update=is_update,
                     enable_autostart=enable_autostart,
                     build_bridge=build_bridge,
-                    on_log=self._sigLogLine.emit,
+                    on_log=self._emit_log_safe,
                     on_progress=on_prog,
                 )
                 verb = "Updated to" if is_update else "Installed"
@@ -530,7 +705,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def previewRollback(self) -> None:
             def work():
-                res = self._ctrl.preview_rollback(on_log=self._sigLogLine.emit)
+                res = self._ctrl.preview_rollback(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, {
                     "action_id": "rollback",
                     "title": "Rollback Plan (Dry-Run)",
@@ -543,7 +718,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def runRollback(self) -> None:
             def work():
-                res = self._ctrl.rollback(on_log=self._sigLogLine.emit)
+                res = self._ctrl.rollback(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, ("Rolled back to previous release." if res.ok else res.summary), None
 
             self._start_worker("rollback", "Rolling back via Arena Installer…", work)
@@ -551,7 +726,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def previewRepair(self) -> None:
             def work():
-                res = self._ctrl.preview_repair(on_log=self._sigLogLine.emit)
+                res = self._ctrl.preview_repair(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, {
                     "action_id": "repair",
                     "title": "Repair Plan (Dry-Run)",
@@ -564,7 +739,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def runRepair(self) -> None:
             def work():
-                res = self._ctrl.repair(on_log=self._sigLogLine.emit)
+                res = self._ctrl.repair(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, ("Arena repair completed." if res.ok else res.summary), None
 
             self._start_worker("repair", "Repairing installation via Arena Installer…", work)
@@ -572,7 +747,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def previewUninstall(self) -> None:
             def work():
-                res = self._ctrl.preview_uninstall(on_log=self._sigLogLine.emit)
+                res = self._ctrl.preview_uninstall(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, {
                     "action_id": "uninstall",
                     "title": "Uninstall Plan (User Config Preserved)",
@@ -585,7 +760,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def runUninstall(self) -> None:
             def work():
-                res = self._ctrl.uninstall(on_log=self._sigLogLine.emit)
+                res = self._ctrl.uninstall(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, ("Uninstalled QS-KDE (user configuration preserved)." if res.ok else res.summary), None
 
             self._start_worker("uninstall", "Uninstalling QS-KDE via Arena Installer…", work)
@@ -593,7 +768,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot(bool)
         def setAutostart(self, enabled: bool) -> None:
             def work():
-                res = self._ctrl.set_autostart(enabled, on_log=self._sigLogLine.emit)
+                res = self._ctrl.set_autostart(enabled, on_log=self._emit_log_safe)
                 label = "Autostart enabled." if enabled else "Autostart disabled (Plasma login preserved)."
                 return res.ok, res.exit_code, (label if res.ok else res.summary), None
 
@@ -602,7 +777,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def launchShell(self) -> None:
             def work():
-                res = self._ctrl.launch_installed_shell(on_log=self._sigLogLine.emit)
+                res = self._ctrl.launch_installed_shell(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, None
 
             self._start_worker("launch", "Launching installed QS-KDE…", work)
@@ -610,7 +785,7 @@ def _create_bridge(controller: core.ArenaManagerController, app, auto_fetch: boo
         @Slot()
         def stopShell(self) -> None:
             def work():
-                res = self._ctrl.stop_installed_shell(on_log=self._sigLogLine.emit)
+                res = self._ctrl.stop_installed_shell(on_log=self._emit_log_safe)
                 return res.ok, res.exit_code, res.summary, None
 
             self._start_worker("stop", "Stopping installed QS-KDE instance…", work)
@@ -641,8 +816,12 @@ def main(argv=None) -> int:
         print(f"QS-KDE Arena Manager {ARENA_MANAGER_VERSION} (Arena Installer {arena.INSTALLER_RELEASE})")
         return 0
 
-    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
-    from PySide6.QtCore import QUrl
+    # Capture original host environment BEFORE setting Manager-only rendering
+    # defaults so launched QS-KDE and host tools never inherit them.
+    original_env = dict(os.environ)
+    configure_gui_rendering_backend(apply_qt_api=True)
+
+    from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QGuiApplication, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
 
@@ -651,11 +830,30 @@ def main(argv=None) -> int:
     app.setOrganizationName("QS-KDE")
     app.setDesktopFileName("qs-kde-arena-manager")
 
-    icon_path = _INSTALLER_DIR / "packaging" / "arena-manager.svg"
-    if icon_path.is_file():
-        app.setWindowIcon(QIcon(str(icon_path)))
+    icon_paths = _resolve_app_icon_paths()
+    if icon_paths:
+        icon = QIcon()
+        for p in icon_paths:
+            icon.addFile(str(p))
+        app.setWindowIcon(icon)
 
-    ctrl = core.ArenaManagerController()
+    # Clean graceful shutdown on SIGINT (Ctrl+C) and SIGTERM without traceback
+    def _handle_shutdown_signal(_signum, _frame):
+        app.quit()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _handle_shutdown_signal)
+        except (ValueError, OSError):
+            pass
+
+    sig_timer = QTimer(app)
+    sig_timer.setInterval(250)
+    sig_timer.timeout.connect(lambda: None)
+    sig_timer.start()
+    app.aboutToQuit.connect(sig_timer.stop)
+
+    ctrl = core.ArenaManagerController(env=original_env)
     bridge = _create_bridge(ctrl, app, auto_fetch=True)
 
     engine = QQmlApplicationEngine()
@@ -665,7 +863,10 @@ def main(argv=None) -> int:
     if not engine.rootObjects():
         print(f"error: failed to load {main_qml}", file=sys.stderr)
         return 1
-    return app.exec()
+    try:
+        return app.exec()
+    except KeyboardInterrupt:
+        return 0
 
 
 if __name__ == "__main__":
