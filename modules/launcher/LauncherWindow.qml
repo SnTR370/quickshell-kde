@@ -97,20 +97,6 @@ Variants {
             }
         }
 
-        // Outside-click dismissal without trapping clicks: because the window
-        // is strictly bounded to mainContainer, clicking any external window or
-        // the desktop passes straight through while KWin moves keyboard focus
-        // away, triggering Window.active -> false.
-        Window.onActiveChanged: {
-            if (!launcherWin.visible) return;
-            if (Window.active) {
-                launcherWin._hadWindowFocus = true;
-                searchInput.forceActiveFocus();
-            } else if (launcherWin._hadWindowFocus) {
-                launcherWin.closeLauncher();
-            }
-        }
-
         Connections {
             target: PopupService
             function onHasActivePopupChanged() {
@@ -177,6 +163,20 @@ Variants {
             scale: (Theme.reducedMotion || launcherWin._entered) ? 1.0 : 0.97
             Behavior on opacity { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
             Behavior on scale { NumberAnimation { duration: Theme.animDurationFast; easing.type: Theme.animEasing } }
+
+            // Outside-click dismissal without trapping clicks: attached to the
+            // Item-derived mainContainer (not PanelWindow, which is not an Item).
+            // Clicking any external window or the desktop passes straight through
+            // while KWin moves keyboard focus away, triggering Window.active -> false.
+            Window.onActiveChanged: {
+                if (!launcherWin.visible) return;
+                if (Window.active) {
+                    launcherWin._hadWindowFocus = true;
+                    searchInput.forceActiveFocus();
+                } else if (launcherWin._hadWindowFocus) {
+                    launcherWin.closeLauncher();
+                }
+            }
 
             ColumnLayout {
                 anchors.fill: parent
