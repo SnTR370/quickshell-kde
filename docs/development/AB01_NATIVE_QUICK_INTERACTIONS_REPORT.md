@@ -163,3 +163,53 @@ Following the maintainer's physical desktop pilot of `9198136`, topbar quick-int
 - [ ] Control Center: clicking Network, Audio, Display, and Power tiles keeps popup geometry undistorted and all controls clickable; Back returns cleanly to an undistorted Overview; tall lists scroll smoothly.
 - [ ] Dual-Display Brightness: dragging Display 1's slider in Control Center overview smoothly adjusts only Display 1 without snapping, losing drag grab, or reducing Display 2; dragging Display 2 affects only Display 2.
 - [ ] Bar & Dock Customization: opening Settings shows **Top Bar & Dock Size & Opacity** immediately on the Appearance tab (plus dedicated Top Bar / Dock tabs); live height, icon size, background-only opacity (`20%..100%`), floating edge offset, and Reset buttons work cleanly and persist after restarting QS-KDE.
+
+---
+
+## 8. Addendum — Independent Control Center Appearance Controls (`e5b9ffd..HEAD`)
+
+The maintainer's physical desktop pilot of `e5b9ffd` passed **10/10 acceptance criteria**, confirming Control Center stable popup geometry, independent dual-display brightness, and Top Bar / Dock appearance controls all work reliably in live use.
+
+Building directly on `e5b9ffd` without modifying SettingsWindow's overall structure or regressing any confirmed behavior:
+
+- **Starting HEAD (follow-up):** `e5b9ffd`
+- **Implementation Commits (`e5b9ffd..9d4c226`):**
+  - `c8a4d26` — `feat(config,popup): persist Control Center scale/opacity and add background-only popup alpha`
+  - `b6990c2` — `feat(controlcenter): implement layout-level scaling, background opacity, and screen-bounded sizing`
+  - `1c76b43` — `feat(settings): add independent Control Center scale/opacity controls with live preview and reset`
+  - `9d4c226` — `test(controlcenter): add behavioral regressions for Control Center scaling, opacity, and persistence`
+
+### 8.1 Changes Implemented
+
+- **Configuration & Persistence (`config/bar_config.json`, `services/config/ConfigService.qml`):**
+  - Persisted `controlCenterScale` (default `1.0`, clamped `[0.80, 1.30]`) and `controlCenterOpacity` (default `0.80`, matching `Theme.popupOpacity`, clamped `[0.20, 1.00]`) inside the existing `bar_config.json` store with zero new config files or competing keys.
+  - Added `setControlCenterScale()`, `setControlCenterOpacity()`, and independent `resetControlCenterAppearance()` (never alters Bar or Dock settings, and vice versa). Backward-compatible with existing configs lacking the two keys.
+- **Background-Only Opacity & Layout-Level Scaling (`AnchoredPopup.qml`, `ControlCenterPolicy.js`, `ControlCenterPopup.qml`, `ControlCenter.qml`, and child panels):**
+  - Added `property real backgroundOpacity: Theme.popupOpacity` to `AnchoredPopup.qml` so `ControlCenterPopup` modulates **only** the popup's glass surface alpha (`Theme.alpha(Theme.background, root.backgroundOpacity)`), leaving all text, icons, sliders, and controls at full opacity.
+  - Scaled real layout metrics (`implicitWidth`, `implicitHeight`, margins, spacing, tile heights, icon sizes, button sizes, slider tracks/handles, typography) via `ControlCenterPolicy.scaledPx()` across `ControlCenter.qml`, `QuickTile.qml`, `VolumeControl.qml`, `BrightnessControl.qml`, `MediaControl.qml`, `SessionRow.qml`, `NetworkPanel.qml`, `AudioDevicePanel.qml`, and `PowerPanel.qml` — zero visual `scale:` transform distortion so input geometry matches visual geometry 1:1.
+  - Preserved `ControlCenterPopup._lockedHeight` across all inline page transitions (`overview` <-> `network`/`audio`/`display`/`power`) while bounding width (`screenMaxWidth = screen.width - 24`, min `280px`) and height (`screenMaxHeight`) to each monitor's dimensions, refreshing `_lockedHeight` only on explicit `onControlCenterScaleChanged`.
+- **Settings Controls with Live Preview (`SettingsWindow.qml`):**
+  - Added a dedicated **Control Center** sub-block right alongside **Top Bar** and **Dock** in the existing `Appearance` card (no SettingsWindow redesign): `Control Center Scale` (`80%..130%`, step `5%`), `Control Center Opacity` (`20%..100%`, step `2%`), monospace numeric readouts, independent `Reset Control Center` button, and a live translucent/scaled mini preview swatch showing real glass alpha and pixel width.
+
+### 8.2 Files Changed (`e5b9ffd..HEAD`)
+
+- **Modified (17):** `components/AnchoredPopup.qml`, `config/bar_config.json`, `docs/development/AB01_NATIVE_QUICK_INTERACTIONS_REPORT.md`, `modules/controlcenter/AudioDevicePanel.qml`, `modules/controlcenter/BrightnessControl.qml`, `modules/controlcenter/ControlCenter.qml`, `modules/controlcenter/ControlCenterPolicy.js`, `modules/controlcenter/ControlCenterPopup.qml`, `modules/controlcenter/MediaControl.qml`, `modules/controlcenter/NetworkPanel.qml`, `modules/controlcenter/PowerPanel.qml`, `modules/controlcenter/QuickTile.qml`, `modules/controlcenter/SessionRow.qml`, `modules/controlcenter/VolumeControl.qml`, `modules/settings/SettingsWindow.qml`, `services/config/ConfigService.qml`, `tests/test_final_customization.py`.
+
+### 8.3 Validation Evidence (Safe-by-Default per `AGENTS.md`)
+
+- `python3 -m unittest tests.test_final_customization -v` -> **Ran 13 tests — OK**
+- `python3 -m unittest modules/controlcenter/test_controlcenter.py` -> **Ran 9 tests — OK (`skipped=1` opt-in test)**
+- `python3 -m unittest discover -s tests` -> **Ran 740 tests in 52.529s — OK (`skipped=48` opt-in runtime tests)**
+- `python3 -m unittest tests.test_dock_window_filter` -> **Ran 27 tests — OK**
+- `python3 -m unittest discover -s tools/rush/tests` -> **Ran 42 tests — OK**
+- `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I . shell.qml components/*.qml modules/*/*.qml services/*/*.qml` -> **Exit 0**
+- `/usr/bin/qmllint shell.qml components/*.qml modules/*/*.qml services/*/*.qml` -> **Exit 0**
+- `git diff --check` -> **Exit 0**
+
+**Unverified live compositor behavior (for maintainer pilot):** Live KWin visual inspection of Control Center at `80%`, `100%`, and `130%` scale and `20%..100%` opacity across both monitors, verifying click targets, detail navigation, independent display brightness, scrolling, Reset Control Center, and persistence across restart.
+
+### 8.4 Manual Acceptance Checklist
+
+- [ ] Settings (`Appearance` tab) shows Control Center Scale (`80–130%`), Background Opacity (`20–100%`), numeric readouts, live preview, and independent Reset Control Center without altering Bar/Dock settings.
+- [ ] Control Center opens cleanly scaled on both monitors with 1:1 clickable controls (no visual-transform input mismatch), crisp foreground text/icons/sliders at low background opacity, smooth detail/back navigation, scrolling, and independent dual-display brightness.
+- [ ] Scale and opacity values persist after restarting QS-KDE; defaults (`100%`, `80%`) preserve the exact prior appearance.
