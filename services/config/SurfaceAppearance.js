@@ -39,6 +39,7 @@ var QUICK_POPUP_KEYS = [
     "network",
     "battery",
     "power",
+    "notifications",
     "menus"
 ];
 

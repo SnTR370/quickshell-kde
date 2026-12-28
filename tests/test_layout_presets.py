@@ -37,9 +37,9 @@ from qs_test_env import (  # noqa: E402
 )
 PRESETS_JS = os.path.join(REPO, "services/config/LayoutPresets.js")
 
-# The 11 modules registered in services/core/ModuleRegistry.qml.
+# The 12 modules registered in services/core/ModuleRegistry.qml.
 VALID_MODULES = ["launcher", "workspaces", "clock", "media", "tray", "network",
-                 "battery", "audio", "brightness", "controlcenter", "power"]
+                 "battery", "audio", "brightness", "notifications", "controlcenter", "power"]
 
 BAR_KEYS = ["enabled", "floating", "edge", "edgeOffset", "reserveSpace",
             "height", "left", "center", "right"]

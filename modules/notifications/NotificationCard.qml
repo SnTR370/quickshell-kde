@@ -55,6 +55,7 @@ Surface {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
                 font.bold: true
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -78,6 +79,7 @@ Surface {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeMedium
             font.bold: true
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             visible: text.length > 0
@@ -89,6 +91,7 @@ Surface {
             color: Theme.foregroundMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight

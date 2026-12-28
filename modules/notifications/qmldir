@@ -1,2 +1,5 @@
 NotificationCard 1.0 NotificationCard.qml
 ToastHost 1.0 ToastHost.qml
+NotificationHistoryItem 1.0 NotificationHistoryItem.qml
+NotificationCenterPanel 1.0 NotificationCenterPanel.qml
+NotificationCenterPopup 1.0 NotificationCenterPopup.qml

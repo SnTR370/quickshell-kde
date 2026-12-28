@@ -3,6 +3,8 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import "../../services"
 import "../../components"
+import "../notifications"
+import "../../services/notifications/NotificationHistory.js" as History
 import "ControlCenterPolicy.js" as ControlCenterPolicy
 import "."
 
@@ -14,6 +16,7 @@ Surface {
     property real maxWidth: 0
     property real maxHeight: 0
     property string activePage: "overview"
+    property string _previousPage: "overview"
     readonly property real uiScale: ControlCenterPolicy.clampScale(ConfigService.controlCenterScale)
     signal closeRequested()
 
@@ -38,6 +41,9 @@ Surface {
         } else if (root.activePage === "power") {
             root.closeRequested();
             KWinService.toggleKdeSettings("kcm_powerdevilprofilesconfig");
+        } else if (root.activePage === "notifications") {
+            root.closeRequested();
+            KWinService.toggleKdeSettings("kcm_notifications");
         }
     }
 
@@ -46,6 +52,7 @@ Surface {
         if (root.activePage === "audio") return I18n.tr("audio.title");
         if (root.activePage === "display") return I18n.tr("cc.displayAndBrightness");
         if (root.activePage === "power") return PowerService.isPresent ? I18n.tr("power.batteryAndPower") : I18n.tr("power.title");
+        if (root.activePage === "notifications") return I18n.tr("notifications.title");
         return I18n.tr("cc.title");
     }
 
@@ -54,6 +61,7 @@ Surface {
         if (root.activePage === "audio") return I18n.tr("audio.advancedSettings");
         if (root.activePage === "display") return I18n.tr("brightness.advancedSettings");
         if (root.activePage === "power") return I18n.tr("power.advancedSettings");
+        if (root.activePage === "notifications") return I18n.tr("notifications.advancedSettings");
         return I18n.tr("cc.shellSettingsTooltip");
     }
 
@@ -72,6 +80,13 @@ Surface {
         mainCol.implicitHeight, headerRow.implicitHeight, root.maxHeight, root._minFloor, root._chromeHeight)
 
     onActivePageChanged: {
+        if (root._previousPage === "notifications" && root.activePage !== "notifications" && NotificationService.unreadCount > 0) {
+            NotificationService.markAllRead();
+        }
+        root._previousPage = root.activePage;
+        if (root.activePage === "notifications" && ConfigService.notificationsEnabled && NotificationService.serverStatus === "conflict") {
+            NotificationService.checkServerOwnership();
+        }
         if (contentScroll.ScrollBar.vertical) {
             contentScroll.ScrollBar.vertical.position = 0;
         }
@@ -207,6 +222,7 @@ Surface {
                     if (root.activePage === "audio") return audioPage.implicitHeight;
                     if (root.activePage === "display") return displayPage.implicitHeight;
                     if (root.activePage === "power") return powerPage.implicitHeight;
+                    if (root.activePage === "notifications") return notificationsPage.implicitHeight;
                     return mainCol.implicitHeight;
                 }
                 width: Math.max(0, contentScroll.availableWidth)
@@ -291,6 +307,60 @@ Surface {
                             showChevron: true
                             tooltip: I18n.tr("brightness.title")
                             onClicked: root.activePage = "display"
+                        }
+                    }
+
+                    // Always-available Notification Center & Do Not Disturb entry row
+                    // (keeps Notification Center accessible even if the Top Bar indicator is hidden)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: root.s(8, 6)
+
+                        QuickTile {
+                            Layout.fillWidth: true
+                            parentWindow: root.parentWindow
+                            uiScale: root.uiScale
+                            icon: NotificationService.doNotDisturb ? "notifications-disabled" : "notifications"
+                            iconColor: NotificationService.hasCriticalUnread
+                                ? Theme.error
+                                : (NotificationService.doNotDisturb ? Theme.warning : Theme.primary)
+                            title: I18n.tr("notifications.title")
+                            subtitle: NotificationService.doNotDisturb
+                                ? I18n.tr("notifications.dndActiveSubtitle")
+                                : (NotificationService.unreadCount > 0
+                                    ? I18n.trn("bar.notificationsUnreadOne", "bar.notificationsUnreadMany", NotificationService.unreadCount)
+                                    : (NotificationService.historyCount > 0
+                                        ? I18n.trn("notifications.countOne", "notifications.countMany", NotificationService.historyCount)
+                                        : I18n.tr("notifications.allCaughtUp")))
+                            active: NotificationService.hasUnread || NotificationService.doNotDisturb
+                            activeColor: NotificationService.hasCriticalUnread
+                                ? Theme.error
+                                : (NotificationService.doNotDisturb ? Theme.warning : Theme.primary)
+                            badgeText: NotificationService.unreadCount > 0
+                                ? History.formatBadgeCount(NotificationService.unreadCount)
+                                : ""
+                            badgeColor: NotificationService.hasCriticalUnread ? Theme.error : Theme.primary
+                            showChevron: true
+                            tooltip: I18n.tr("notifications.openCenterTooltip")
+                            onClicked: root.activePage = "notifications"
+                        }
+
+                        IconButton {
+                            parentWindow: root.parentWindow
+                            size: root.s(46, 38)
+                            radius: Theme.radiusMedium
+                            icon: NotificationService.doNotDisturb ? "notifications-disabled" : "notifications"
+                            fallbackIcon: "dialog-information"
+                            iconSize: root.s(18, 15)
+                            active: NotificationService.doNotDisturb
+                            activeColor: Theme.warning
+                            backgroundColor: Theme.subtleFill
+                            iconColor: Theme.foregroundMuted
+                            tooltip: NotificationService.doNotDisturb
+                                ? I18n.tr("notifications.dndDisableTooltip")
+                                : I18n.tr("notifications.dndEnableTooltip")
+                            accessibleName: I18n.tr("notifications.dnd")
+                            onClicked: NotificationService.toggleDoNotDisturb()
                         }
                     }
 
@@ -411,6 +481,19 @@ Surface {
                     x: 0
                     y: 0
                     width: parent.width
+                }
+
+                NotificationCenterPanel {
+                    id: notificationsPage
+                    visible: root.activePage === "notifications"
+                    useInternalScroll: false
+                    showHeader: false
+                    uiScale: root.uiScale
+                    parentWindow: root.parentWindow
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    onCloseRequested: root.closeRequested()
                 }
             }
         }

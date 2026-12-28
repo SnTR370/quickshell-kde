@@ -90,6 +90,15 @@ Singleton {
             defaultSlot: "right"
         },
         {
+            id: "notifications",
+            name: "Notification Center",
+            nameKey: "module.notifications.name",
+            icon: "notifications",
+            description: "Session notification history, unread indicator, and Do Not Disturb",
+            descKey: "module.notifications.desc",
+            defaultSlot: "right"
+        },
+        {
             id: "controlcenter",
             name: "Control Center",
             nameKey: "module.controlcenter.name",

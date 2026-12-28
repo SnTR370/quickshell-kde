@@ -61,13 +61,25 @@ function normalizeProgress(hints) {
     return v;
 }
 
+// Normalize expireTimeout to milliseconds:
+//   - Non-positive (-1 = server default, 0 = never expire) stays untouched.
+//   - Values >= 100 are already milliseconds (Freedesktop D-Bus spec & verified
+//     Quickshell 0.3.2 runtime behavior, e.g. 2000 ms, 5000 ms).
+//   - Small positive values (0 < et < 100) are seconds (fractional or integer)
+//     and converted to milliseconds.
+function normalizeExpireTimeoutMs(rawTimeout) {
+    var et = Number(rawTimeout || 0);
+    if (!isFinite(et) || et <= 0) return et;
+    return et >= 100 ? et : Math.round(et * 1000);
+}
+
 // Plain snapshot of a server Notification for the active set. "now" is
 // injected so node tests are deterministic. Keeps the toast/history field
 // shape (summary, body, actions) and adds the badge fields (transient,
 // expireTimeout, progress, desktopEntry).
 function makeBadgeItem(n, nowMs) {
     var hints = (n && n.hints && typeof n.hints === "object") ? n.hints : null;
-    var et = Number((n && n.expireTimeout) || 0);
+    var et = normalizeExpireTimeoutMs(n && n.expireTimeout);
     return {
         id: n ? Number(n.id) : 0,
         raw: n ? n : null,
@@ -79,7 +91,7 @@ function makeBadgeItem(n, nowMs) {
         urgency: Number((n && n.urgency) || 0),
         actions: (n && n.actions) ? n.actions : [],
         transient: !!(n && n.transient),
-        expireTimeout: et > 0 ? et * 1000 : et,
+        expireTimeout: et,
         progress: normalizeProgress(hints),
         timestamp: Number(nowMs) || 0
     };

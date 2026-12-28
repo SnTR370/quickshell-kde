@@ -21,6 +21,7 @@ Variants {
     Component { id: modBattery; BatteryModule {} }
     Component { id: modAudio; AudioModule {} }
     Component { id: modBrightness; BrightnessModule {} }
+    Component { id: modNotifications; NotificationsModule {} }
     Component { id: modControlCenter; ControlCenterButton {} }
     Component { id: modPower; PowerButton {} }
 
@@ -35,6 +36,7 @@ Variants {
             case "battery": return modBattery;
             case "audio": return modAudio;
             case "brightness": return modBrightness;
+            case "notifications": return modNotifications;
             case "controlcenter": return modControlCenter;
             case "power": return modPower;
             default: return null;

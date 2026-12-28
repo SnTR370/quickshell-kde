@@ -43,7 +43,7 @@ var PRESETS = [
             left: ["launcher", "workspaces"],
             center: ["clock"],
             right: ["media", "tray", "network", "battery", "audio",
-                    "brightness", "controlcenter", "power"]
+                    "brightness", "notifications", "controlcenter", "power"]
         },
         dock: {
             enabled: true, floating: true, edge: "bottom", edgeOffset: 8,
@@ -61,7 +61,7 @@ var PRESETS = [
             left: ["launcher", "workspaces", "media"],
             center: [],
             right: ["clock", "tray", "network", "battery", "audio",
-                    "brightness", "controlcenter", "power"]
+                    "brightness", "notifications", "controlcenter", "power"]
         },
         dock: {
             enabled: false, floating: false, edge: "bottom", edgeOffset: 0,

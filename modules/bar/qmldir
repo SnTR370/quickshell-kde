@@ -17,3 +17,4 @@ ControlCenterButton 1.0 ControlCenterButton.qml
 NetworkPopup 1.0 NetworkPopup.qml
 BatteryPopup 1.0 BatteryPopup.qml
 CalendarPopup 1.0 CalendarPopup.qml
+NotificationsModule 1.0 NotificationsModule.qml

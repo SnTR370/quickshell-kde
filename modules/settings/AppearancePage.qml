@@ -25,6 +25,7 @@ ColumnLayout {
         { key: "network", labelKey: "settings.appearance.popup.network", icon: "network-wireless" },
         { key: "battery", labelKey: "settings.appearance.popup.battery", icon: "battery-good" },
         { key: "power", labelKey: "settings.appearance.popup.power", icon: "system-shutdown" },
+        { key: "notifications", labelKey: "settings.appearance.popup.notifications", icon: "notifications" },
         { key: "menus", labelKey: "settings.appearance.popup.menus", icon: "application-menu" }
     ]
 

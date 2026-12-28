@@ -44,7 +44,7 @@ Singleton {
     property int barHeight: 32
     property var barLeft: ["launcher", "workspaces"]
     property var barCenter: ["clock"]
-    property var barRight: ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"]
+    property var barRight: ["media", "tray", "network", "battery", "audio", "brightness", "notifications", "controlcenter", "power"]
     // Independent persistent Top Bar module visibility map ({ moduleId: bool }).
     // Omitted keys default to true so existing configs remain 100% visible.
     property var barModuleVisibility: ({})
@@ -81,6 +81,8 @@ Singleton {
     readonly property real batteryPopupScale: SurfaceAppearance.effectiveScale("battery", root.surfaceScales)
     readonly property real powerPopupOpacity: SurfaceAppearance.effectiveOpacity("power", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real powerPopupScale: SurfaceAppearance.effectiveScale("power", root.surfaceScales)
+    readonly property real notificationCenterOpacity: SurfaceAppearance.effectiveOpacity("notifications", root.globalOpacity, root.surfaceOpacityOverrides)
+    readonly property real notificationCenterScale: SurfaceAppearance.effectiveScale("notifications", root.surfaceScales)
     readonly property real menusOpacity: SurfaceAppearance.effectiveOpacity("menus", root.globalOpacity, root.surfaceOpacityOverrides)
     readonly property real menusScale: SurfaceAppearance.effectiveScale("menus", root.surfaceScales)
 
@@ -104,11 +106,13 @@ Singleton {
     property var barMonitors: "all"
     property bool blurEnabled: true
     property bool notificationsEnabled: false
+    property bool doNotDisturb: false
     property bool osdEnabled: false
     property bool reducedMotion: false
     onReducedMotionChanged: Theme.reducedMotion = root.reducedMotion
     property var trayItemPolicies: ({})
     property bool controlCenterMigrated: false
+    property bool notificationsModuleMigrated: false
     property bool _unifiedAppearanceLoaded: false
 
     // --- Dock Surface State ---
@@ -317,7 +321,7 @@ Singleton {
             "height": 32,
             "left": ["launcher", "workspaces"],
             "center": ["clock"],
-            "right": ["media", "tray", "network", "battery", "audio", "brightness", "controlcenter", "power"],
+            "right": ["media", "tray", "network", "battery", "audio", "brightness", "notifications", "controlcenter", "power"],
             "moduleVisibility": {},
             "globalOpacity": 0.78,
             "surfaceOpacityOverrides": {},
@@ -334,10 +338,12 @@ Singleton {
             "monitors": "all",
             "blur": true,
             "notificationsEnabled": false,
+            "doNotDisturb": false,
             "osdEnabled": false,
             "reducedMotion": false,
             "trayItemPolicies": {},
-            "controlCenterMigrated": true
+            "controlCenterMigrated": true,
+            "notificationsModuleMigrated": true
         })
         property var modifiedBeforeLoad: ({})
         property bool saveRequestedBeforeLoad: false
@@ -364,6 +370,24 @@ Singleton {
             if (parsed.right && !mod["right"]) root.barRight = ModuleRegistry.sanitizeSlotList(root._jsArray(parsed.right), root.barRight);
             if (parsed.controlCenterMigrated === true) {
                 root.controlCenterMigrated = true;
+            }
+            if (parsed.notificationsModuleMigrated === true) {
+                root.notificationsModuleMigrated = true;
+            } else if (!mod["right"]) {
+                const hasNotif = (root.barLeft.indexOf("notifications") !== -1) ||
+                                 (root.barCenter.indexOf("notifications") !== -1) ||
+                                 (root.barRight.indexOf("notifications") !== -1);
+                if (!hasNotif) {
+                    const nextRightN = root.barRight.slice();
+                    const ccIdx = nextRightN.indexOf("controlcenter");
+                    if (ccIdx !== -1) {
+                        nextRightN.splice(ccIdx, 0, "notifications");
+                    } else {
+                        nextRightN.push("notifications");
+                    }
+                    root.barRight = nextRightN;
+                }
+                root.notificationsModuleMigrated = true;
             } else if (!mod["right"]) {
                 const hasCC = (root.barLeft.indexOf("controlcenter") !== -1) ||
                               (root.barCenter.indexOf("controlcenter") !== -1) ||
@@ -379,6 +403,24 @@ Singleton {
                     root.barRight = nextRight;
                 }
                 root.controlCenterMigrated = true;
+            }
+            if (parsed.notificationsModuleMigrated === true) {
+                root.notificationsModuleMigrated = true;
+            } else if (!mod["right"]) {
+                const hasNotif = (root.barLeft.indexOf("notifications") !== -1) ||
+                                 (root.barCenter.indexOf("notifications") !== -1) ||
+                                 (root.barRight.indexOf("notifications") !== -1);
+                if (!hasNotif) {
+                    const nextRightN = root.barRight.slice();
+                    const ccIdx = nextRightN.indexOf("controlcenter");
+                    if (ccIdx !== -1) {
+                        nextRightN.splice(ccIdx, 0, "notifications");
+                    } else {
+                        nextRightN.push("notifications");
+                    }
+                    root.barRight = nextRightN;
+                }
+                root.notificationsModuleMigrated = true;
             }
             if (parsed.moduleVisibility && typeof parsed.moduleVisibility === "object" && parsed.moduleVisibility.length === undefined && !mod["moduleVisibility"]) {
                 root.barModuleVisibility = BarModules.sanitizeVisibilityMap(
@@ -448,6 +490,9 @@ Singleton {
             if (typeof parsed.blur === "boolean" && !mod["blur"]) root.blurEnabled = parsed.blur;
             if (typeof parsed.notificationsEnabled === "boolean" && !mod["notificationsEnabled"]) {
                 root.notificationsEnabled = parsed.notificationsEnabled;
+            }
+            if (typeof parsed.doNotDisturb === "boolean" && !mod["doNotDisturb"]) {
+                root.doNotDisturb = parsed.doNotDisturb;
             }
             if (typeof parsed.osdEnabled === "boolean" && !mod["osdEnabled"]) {
                 root.osdEnabled = parsed.osdEnabled;
@@ -673,10 +718,12 @@ Singleton {
             "monitors": root.barMonitors,
             "blur": root.blurEnabled,
             "notificationsEnabled": root.notificationsEnabled,
+            "doNotDisturb": root.doNotDisturb,
             "osdEnabled": root.osdEnabled,
             "reducedMotion": root.reducedMotion,
             "trayItemPolicies": root.trayItemPolicies || {},
-            "controlCenterMigrated": root.controlCenterMigrated
+            "controlCenterMigrated": root.controlCenterMigrated,
+            "notificationsModuleMigrated": root.notificationsModuleMigrated
         });
     }
 
@@ -851,7 +898,38 @@ Singleton {
     function setBarModuleVisible(moduleId, visible) {
         const valid = ModuleRegistry.getAvailableModuleIds();
         if (valid.indexOf(moduleId) === -1) return false;
-        const next = BarModules.setModuleVisible(root.barModuleVisibility, moduleId, visible, valid);
+        const wantVisible = Boolean(visible);
+        if (wantVisible) {
+            const inAnySlot = (root.barLeft.indexOf(moduleId) !== -1)
+                || (root.barCenter.indexOf(moduleId) !== -1)
+                || (root.barRight.indexOf(moduleId) !== -1);
+            if (!inAnySlot) {
+                const meta = ModuleRegistry.getModule(moduleId);
+                const targetSlot = meta ? meta.defaultSlot : "right";
+                if (targetSlot === "left") {
+                    root._markBarModified("left");
+                    root.barLeft = root.barLeft.concat([moduleId]);
+                } else if (targetSlot === "center") {
+                    root._markBarModified("center");
+                    root.barCenter = root.barCenter.concat([moduleId]);
+                } else {
+                    root._markBarModified("right");
+                    const nextRight = root.barRight.slice();
+                    if (moduleId === "notifications") {
+                        const ccIdx = nextRight.indexOf("controlcenter");
+                        if (ccIdx !== -1) {
+                            nextRight.splice(ccIdx, 0, moduleId);
+                        } else {
+                            nextRight.push(moduleId);
+                        }
+                    } else {
+                        nextRight.push(moduleId);
+                    }
+                    root.barRight = nextRight;
+                }
+            }
+        }
+        const next = BarModules.setModuleVisible(root.barModuleVisibility, moduleId, wantVisible, valid);
         root._markBarModified("moduleVisibility");
         root.barModuleVisibility = next;
         saveBarConfig();
@@ -1220,6 +1298,14 @@ Singleton {
     function setNotificationsEnabled(n) {
         root._markBarModified("notificationsEnabled");
         root.notificationsEnabled = n;
+        saveBarConfig();
+    }
+
+    function setDoNotDisturb(enabled) {
+        const val = Boolean(enabled);
+        if (val === root.doNotDisturb) return;
+        root._markBarModified("doNotDisturb");
+        root.doNotDisturb = val;
         saveBarConfig();
     }
 
@@ -1951,6 +2037,7 @@ Singleton {
         // insertion migration must not run again and mutate the applied
         // layout on the next startup.
         root.controlCenterMigrated = true;
+        root.notificationsModuleMigrated = true;
         saveBarConfig();
 
         const dockKeys = ["enabled", "floating", "edge", "edgeOffset", "reserveSpace", "iconSize", "autoHide", "intellihide"];
