@@ -241,33 +241,77 @@ class TestBadgeHelpersPure(unittest.TestCase):
         self.assertEqual(r["none"], [])
 
     def test_expired_ids_boundary_conditions(self):
-        """Comprehensive boundary test for expireTimeout.
-        Case expectations based on API units: expireTimeout is SECONDS.
-        Converted internally to MILLISECONDS.
-        Boundary: now - timestamp >= converted_timeout.
+        """Comprehensive millisecond-unit boundary test for expireTimeout.
+
+        Freedesktop org.freedesktop.Notifications.Notify and Quickshell 0.3.2
+        expose expireTimeout explicitly in MILLISECONDS:
+          - -1: native server default (never auto-expired by sweeper)
+          -  0: explicit non-expiring (never auto-expired by sweeper)
+          - >0: exact milliseconds (including short intervals < 100 ms;
+                never guessed or multiplied as seconds)
+        Boundary: now - timestamp >= expireTimeout.
         """
         r = run_node({"op": "expired", "now": 5000, "items": [
-            # Case 1: Non-positive values MUST NOT expire.
-            {"n": notif(1, expire=-1), "now": 0},   # Protocol: server-defined. Shell ignores.
-            {"n": notif(2, expire=0), "now": 0},    # Protocol: never expire.
-            # Case 2: Positive timeout BEFORE expiration.
-            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 6s = 6000ms. Result: NOT EXPIRED.
-            {"n": notif(3, expire=6), "now": 0},
-            # Case 3: EXACT expiration boundary.
-            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 5s = 5000ms. Result: EXPIRED.
-            {"n": notif(4, expire=5), "now": 0},
-            # Case 4: Positive timeout AFTER expiration.
-            # Time elapsed: 5000 - 2000 = 3000ms. Timeout: 2s = 2000ms. Result: EXPIRED.
-            {"n": notif(5, expire=2), "now": 2000},
-            # Case 5: Fractional seconds (should be cast to Number and scaled).
-            # Time elapsed: 5000 - 0 = 5000ms. Timeout: 5.1s = 5100ms. Result: NOT EXPIRED.
-            {"n": notif(6, expire=5.1), "now": 0},
-            # Case 6: Small fractional seconds.
-            # Time elapsed: 5000 - 4900 = 100ms. Timeout: 0.1s = 100ms. Result: EXPIRED.
-            {"n": notif(7, expire=0.1), "now": 4900},
+            # Case 1: Native default (-1) and explicit non-expiring (0) MUST NOT expire.
+            {"n": notif(1, expire=-1), "now": 0},
+            {"n": notif(2, expire=0), "now": 0},
+            # Case 2: Normal millisecond interval BEFORE expiration (5000 < 6000 ms).
+            {"n": notif(3, expire=6000), "now": 0},
+            # Case 3: Exact millisecond boundary (5000 >= 5000 ms).
+            {"n": notif(4, expire=5000), "now": 0},
+            # Case 4: Normal millisecond interval AFTER expiration (3000 >= 2000 ms).
+            {"n": notif(5, expire=2000), "now": 2000},
+            # Case 5: Slightly above elapsed time (5000 < 5100 ms).
+            {"n": notif(6, expire=5100), "now": 0},
+            # Case 6: 100 ms boundary (5000 - 4900 = 100 >= 100 ms).
+            {"n": notif(7, expire=100), "now": 4900},
+            # Case 7: Short millisecond interval (< 100 ms) AFTER expiration
+            # (5000 - 4940 = 60 >= 50 ms — must NOT be multiplied to 50000 ms!).
+            {"n": notif(8, expire=50), "now": 4940},
+            # Case 8: Short millisecond interval (< 100 ms) BEFORE expiration
+            # (5000 - 4960 = 40 < 50 ms).
+            {"n": notif(9, expire=50), "now": 4960},
+            # Case 9: Short 99 ms exact boundary (5000 - 4901 = 99 >= 99 ms).
+            {"n": notif(10, expire=99), "now": 4901},
         ]})
-        # Expect IDs [4, 5, 7] to have expired.
-        self.assertEqual(sorted(r["expired"]), [4, 5, 7])
+        self.assertEqual(sorted(r["expired"]), [4, 5, 7, 8, 10])
+
+    def test_expire_timeout_normalization_and_replacement_in_milliseconds(self):
+        """Short and normal millisecond timeouts stay verbatim; replacements
+        update expireTimeout cleanly without ambiguous unit heuristics."""
+        js_src = read(BADGES_JS)
+        self.assertNotIn("et >= 100", js_src)
+        self.assertNotIn("et * 1000", js_src)
+
+        r_short = run_node({"op": "item", "now": 1000, "n": notif(20, expire=50)})
+        self.assertEqual(r_short["item"]["expireTimeout"], 50)
+        r_99 = run_node({"op": "item", "now": 1000, "n": notif(21, expire=99)})
+        self.assertEqual(r_99["item"]["expireTimeout"], 99)
+        r_2000 = run_node({"op": "item", "now": 1000, "n": notif(22, expire=2000)})
+        self.assertEqual(r_2000["item"]["expireTimeout"], 2000)
+        r_def = run_node({"op": "item", "now": 1000, "n": notif(23, expire=-1)})
+        self.assertEqual(r_def["item"]["expireTimeout"], -1)
+        r_never = run_node({"op": "item", "now": 1000, "n": notif(24, expire=0)})
+        self.assertEqual(r_never["item"]["expireTimeout"], 0)
+        r_invalid = run_node({"op": "item", "now": 1000, "n": notif(25, expire="invalid")})
+        self.assertEqual(r_invalid["item"]["expireTimeout"], 0)
+
+        # In-place replacement updating timeout:
+        #   - id 30: 5000ms -> replaced at t=2000 with 50ms -> expires at t=2060
+        #   - id 31: 2000ms -> replaced at t=2000 with 0 (non-expiring) -> never expires
+        #   - id 32: -1 (default) -> replaced at t=2000 with 2000ms -> NOT expired at t=2060, expires at t=4000
+        items_replaced = [
+            {"n": notif(30, expire=5000), "now": 1000},
+            {"n": notif(30, expire=50), "now": 2000},
+            {"n": notif(31, expire=2000), "now": 1000},
+            {"n": notif(31, expire=0), "now": 2000},
+            {"n": notif(32, expire=-1), "now": 1000},
+            {"n": notif(32, expire=2000), "now": 2000},
+        ]
+        r_early = run_node({"op": "expired", "now": 2060, "items": items_replaced})
+        self.assertEqual(r_early["expired"], [30])
+        r_later = run_node({"op": "expired", "now": 4000, "items": items_replaced})
+        self.assertEqual(sorted(r_later["expired"]), [30, 32])
 
 
 class TestStaticContracts(unittest.TestCase):

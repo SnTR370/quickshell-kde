@@ -3,7 +3,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../config"
+import "../i18n"
 import "../core/Log.js" as Log
+import "ShortcutState.js" as ShortcutState
 import "."
 
 // Manages QS-KDE's native KDE Plasma 6 / KGlobalAccelD modifier-only Super
@@ -14,6 +16,13 @@ import "."
 // own qs-kde-launcher-toggle.desktop owning Meta (e.g. after a crash right
 // after disabling) while launcherSuperShortcut is false, ShortcutService
 // automatically runs `disable` to restore the backed-up KDE binding cleanly.
+//
+// Honest toggle reconciliation:
+// If an `enable` attempt fails (KGlobalAccel rejection, conflict, or
+// unavailable session), ConfigService.launcherSuperShortcut is immediately
+// reverted back to false under `_revertingConfig` without triggering a
+// spurious `disable` pass, so the Settings toggle never displays an active
+// state when registration failed.
 Singleton {
     id: root
 
@@ -21,21 +30,65 @@ Singleton {
     property bool supported: false
     property bool active: false
     property bool hasBackup: false
+    property bool rolledBack: false
+    property string errorCode: ""
     property string previousOwnerLabel: ""
+    property string conflictOwnerLabel: ""
     property string lastMessage: ""
 
+    readonly property bool pending: root.status === "pending"
     readonly property bool isLiveSession: KWinService.isKWin && KWinService.isWayland
     readonly property string helperScript: Qt.resolvedUrl("scripts/kwin-super-launcher.py").toString().replace(/^file:\/\//, "")
+    readonly property bool effectiveChecked: ShortcutState.computeEffectiveToggleChecked(
+        ConfigService.launcherSuperShortcut,
+        root.active,
+        root.pending
+    )
+
+    readonly property var _presentation: {
+        const _lang = I18n.language;
+        return ShortcutState.resolveStatusPresentation({
+            status: root.status,
+            errorCode: root.errorCode,
+            active: root.active,
+            conflictOwnerLabel: root.conflictOwnerLabel,
+            previousOwnerLabel: root.previousOwnerLabel,
+            rolledBack: root.rolledBack,
+            hasBackup: root.hasBackup,
+            rawMessage: root.lastMessage
+        }, I18n.tr);
+    }
+    readonly property string badgeText: root._presentation.badgeText
+    readonly property string badgeTone: root._presentation.badgeTone
+    readonly property string localizedMessage: root._presentation.message
+    readonly property bool isError: root._presentation.isError
 
     property string _pendingAction: ""
     property string _lastAction: ""
+    property bool _revertingConfig: false
+
+    function _revertConfigPreference() {
+        syncDebounce.stop();
+        if (!ConfigService.launcherSuperShortcut) return;
+        root._revertingConfig = true;
+        try {
+            ConfigService.setLauncherSuperShortcut(false);
+        } finally {
+            root._revertingConfig = false;
+        }
+    }
 
     function _runHelper(action) {
         if (!root.isLiveSession) {
             root.supported = false;
             root.active = false;
             root.status = "unavailable";
+            root.errorCode = "unavailable";
+            root.rolledBack = false;
             root.lastMessage = "";
+            if (action === "enable") {
+                root._revertConfigPreference();
+            }
             return;
         }
         if (helperProc.running) {
@@ -46,6 +99,8 @@ Singleton {
         root._lastAction = action;
         if (action === "enable" || action === "disable") {
             root.status = "pending";
+            root.errorCode = "";
+            root.rolledBack = false;
         }
         const args = [
             "python3",
@@ -68,6 +123,10 @@ Singleton {
             root.supported = false;
             root.active = false;
             root.status = "unavailable";
+            root.errorCode = "unavailable";
+            if (ConfigService.launcherSuperShortcut) {
+                root._revertConfigPreference();
+            }
             return;
         }
         if (ConfigService.launcherSuperShortcut) {
@@ -80,6 +139,7 @@ Singleton {
     Connections {
         target: ConfigService
         function onLauncherSuperShortcutChanged() {
+            if (root._revertingConfig) return;
             syncDebounce.restart();
         }
         function onBarConfigLoadedChanged() {
@@ -108,45 +168,43 @@ Singleton {
         onExited: exitCode => {
             const raw = helperProc.buf.trim();
             helperProc.buf = "";
-            let needsCrashReconcile = false;
+            let parsed = null;
             if (raw.length > 0) {
                 try {
-                    const parsed = JSON.parse(raw);
-                    root.supported = Boolean(parsed.supported);
-                    root.active = Boolean(parsed.active);
-                    root.status = String(parsed.status || (parsed.ok ? "disabled" : "error"));
-                    root.hasBackup = Boolean(parsed.hasBackup || parsed.previousOwner);
-                    if (parsed.previousOwner && typeof parsed.previousOwner === "object") {
-                        const comp = parsed.previousOwner.componentFriendly || parsed.previousOwner.component || "";
-                        const act = parsed.previousOwner.actionFriendly || parsed.previousOwner.action || "";
-                        root.previousOwnerLabel = comp && act ? (comp + " · " + act) : (comp || act);
-                    } else if (parsed.restoredOwner) {
-                        root.previousOwnerLabel = "";
-                        root.hasBackup = false;
-                    }
-                    root.lastMessage = String(parsed.message || "");
-
-                    // Reconcile stale active registration left behind by a crash
-                    // ONLY after authoritative config load confirms preference is false.
-                    if (root._lastAction === "status"
-                            && ConfigService.barConfigLoaded
-                            && !ConfigService.launcherSuperShortcut
-                            && (root.active || root.hasBackup)) {
-                        needsCrashReconcile = true;
-                    }
+                    parsed = JSON.parse(raw);
                 } catch (e) {
                     Log.warn("ShortcutService", "Failed to parse helper output: " + e);
-                    root.status = "error";
+                    parsed = null;
                 }
-            } else if (exitCode !== 0) {
-                root.status = "error";
+            }
+
+            const next = ShortcutState.reconcileHelperResult(
+                root._lastAction,
+                parsed,
+                exitCode,
+                ConfigService.launcherSuperShortcut,
+                ConfigService.barConfigLoaded
+            );
+
+            root.supported = next.supported;
+            root.active = next.active;
+            root.status = next.status;
+            root.errorCode = next.errorCode;
+            root.hasBackup = next.hasBackup;
+            root.rolledBack = next.rolledBack;
+            root.previousOwnerLabel = next.previousOwnerLabel;
+            root.conflictOwnerLabel = next.conflictOwnerLabel;
+            root.lastMessage = next.rawMessage;
+
+            if (next.shouldRevertConfig) {
+                root._revertConfigPreference();
             }
 
             if (root._pendingAction.length > 0) {
-                const next = root._pendingAction;
+                const queued = root._pendingAction;
                 root._pendingAction = "";
-                root._runHelper(next);
-            } else if (needsCrashReconcile) {
+                root._runHelper(queued);
+            } else if (next.needsCrashReconcile) {
                 root._runHelper("disable");
             }
         }
@@ -165,6 +223,10 @@ Singleton {
             root.supported = false;
             root.active = false;
             root.status = "unavailable";
+            root.errorCode = "unavailable";
+            if (ConfigService.launcherSuperShortcut) {
+                root._revertConfigPreference();
+            }
         }
     }
 }

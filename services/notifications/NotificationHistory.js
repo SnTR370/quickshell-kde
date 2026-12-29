@@ -186,10 +186,20 @@ function isExpandableText(summary, plainBody) {
     return false;
 }
 
+// Normalize freedesktop expireTimeout (explicitly milliseconds at the input
+// boundary, matching the Freedesktop Notifications D-Bus specification and
+// verified Quickshell 0.3.2 runtime behavior):
+//   - Negative values (e.g. -1): native server-default semantics (-1).
+//   - 0 or missing/non-finite: non-expiring semantics (0).
+//   - Positive values (> 0): exact duration in milliseconds (no magnitude-based
+//     unit conversion).
 function normalizeExpireTimeoutMs(rawTimeout) {
-    var et = Number(rawTimeout || 0);
-    if (!isFinite(et) || et <= 0) return et;
-    return et >= 100 ? et : Math.round(et * 1000);
+    if (rawTimeout === null || rawTimeout === undefined || rawTimeout === "") return 0;
+    var et = Number(rawTimeout);
+    if (!isFinite(et)) return 0;
+    if (et < 0) return -1;
+    if (et === 0) return 0;
+    return et;
 }
 
 function makeHistoryEntry(n, nowMs, existingEntry) {

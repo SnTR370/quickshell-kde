@@ -2195,21 +2195,27 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
     """Clean up QS-KDE's managed KGlobalAccel Super shortcut desktop entry and
     restore any backed-up prior KDE Meta shortcut during uninstall.
 
+    Handles both the canonical `$XDG_DATA_HOME/kglobalaccel/` path and any
+    legacy managed entry under `$XDG_DATA_HOME/applications/`.
     Never touches symlinks, unmanaged desktop files, or user config files
     other than clearing `super_launcher_backup.json` once restoration succeeds.
     """
+    kglobalaccel_dir = os.path.join(paths.data_home, "kglobalaccel")
     apps_dir = os.path.join(paths.data_home, "applications")
-    desktop_path = os.path.join(apps_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
+    kglobalaccel_desktop = os.path.join(kglobalaccel_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
+    legacy_desktop = os.path.join(apps_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
     backup_path = os.path.join(paths.user_config_dir, _SUPER_SHORTCUT_BACKUP_NAME)
 
-    has_managed_desktop = _is_managed_super_desktop(desktop_path)
+    managed_desktops = [
+        p for p in (kglobalaccel_desktop, legacy_desktop) if _is_managed_super_desktop(p)
+    ]
     has_backup = not os.path.islink(backup_path) and os.path.isfile(backup_path)
-    if not has_managed_desktop and not has_backup:
+    if not managed_desktops and not has_backup:
         return
 
     if dry_run:
-        if has_managed_desktop:
-            print(f"  {'shortcut':12} {desktop_path}")
+        for dpath in managed_desktops:
+            print(f"  {'shortcut':12} {dpath}")
         if has_backup:
             print(
                 f"  {'restore':12} restore backed-up KDE Meta shortcut from {backup_path}"
@@ -2224,6 +2230,8 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
                     sys.executable,
                     helper,
                     "disable",
+                    "--kglobalaccel-dir",
+                    kglobalaccel_dir,
                     "--apps-dir",
                     apps_dir,
                     "--config-dir",
@@ -2244,7 +2252,8 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
                 comp = payload["restoredOwner"].get("component", "previous KDE owner")
                 print(f"  restored     KDE Meta shortcut ({comp})")
             elif payload.get("removedDesktop"):
-                print(f"  removed      {desktop_path}")
+                for dpath in managed_desktops:
+                    print(f"  removed      {dpath}")
             if payload.get("hasBackup"):
                 print(
                     f"  note: shortcut backup preserved at {backup_path} "
@@ -2254,13 +2263,13 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"  warning: super shortcut cleanup helper failed: {exc}")
 
-    # Fallback when helper script is missing: only unlink marker-verified non-symlink desktop file.
-    if has_managed_desktop:
+    # Fallback when helper script is missing: only unlink marker-verified non-symlink desktop files.
+    for dpath in managed_desktops:
         try:
-            os.unlink(desktop_path)
-            print(f"  removed      {desktop_path}")
+            os.unlink(dpath)
+            print(f"  removed      {dpath}")
         except OSError as exc:
-            print(f"  warning: cannot remove {desktop_path}: {exc}")
+            print(f"  warning: cannot remove {dpath}: {exc}")
     if has_backup:
         print(
             f"  note: shortcut backup preserved at {backup_path}; "

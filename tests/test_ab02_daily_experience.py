@@ -81,16 +81,26 @@ def run_node_module(rel_js: str, script_body: str, extra_modules: dict = None):
 # PHASE 1.1 — SUPER / META LAUNCHER SHORTCUT
 # =============================================================================
 class TestSuperLauncherShortcut(unittest.TestCase):
-    def test_01_enable_backs_up_conflict_preserves_alt_f1_and_disable_restores(self):
+    def test_01_enable_backs_up_conflict_preserves_alt_f1_meta_combos_and_disable_restores(self):
         mod = load_py_module("kwin_super_launcher", "services/kwin/scripts/kwin-super-launcher.py")
         meta = mod.QT_KEY_META
-        alt_f1 = 134217776
+        alt_f1 = 150994992
+        meta_1 = 268435505
+        meta_v = 268435542
 
-        # Simulated KGlobalAccel state: plasmashell initially owns Meta AND Alt+F1
+        # Simulated KDE Plasma 6.8 KGlobalAccelD state using REAL 4-integer
+        # zero-padded QKeySequence wire tuples and Turkish UTF-8 friendly names!
         state = {
-            ("plasmashell", "activate application launcher"): [[meta], [alt_f1]],
+            ("plasmashell", "activate application launcher"): [[meta, 0, 0, 0], [alt_f1, 0, 0, 0]],
+            ("plasmashell", "activate task manager entry 1"): [[meta_1, 0, 0, 0]],
+            ("plasmashell", "show-on-mouse-pos"): [[meta_v, 0, 0, 0]],
         }
         registered = set()
+
+        def format_raw_4int(seqs):
+            if not seqs:
+                return "@a(ai) []"
+            return "[" + ", ".join("([" + ", ".join(str(x) for x in s) + "],)" for s in seqs) + "]"
 
         class FakeDBusRunner:
             def available(self) -> bool:
@@ -101,21 +111,29 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                     return True, "(true,)", ""
                 if method == "org.kde.KGlobalAccel.actionList":
                     for (comp, act), seqs in state.items():
-                        if [meta] in seqs:
-                            return True, f"(['{comp}', '{act}', 'Plasma', 'Activate Launcher'],)", ""
+                        if any(mod.normalize_key_sequence(s) == [meta] for s in seqs):
+                            return True, f"(['{comp}', '{act}', 'plasmashell', 'Uygulama Başlatıcısını Etkinleştir'],)", ""
                     return True, "(@as [],)", ""
                 if method == "org.kde.KGlobalAccel.shortcutKeys":
                     fields = mod.parse_gvariant_action_list(args[0])
                     seqs = state.get((fields[0], fields[1]), [])
-                    return True, f"({mod.format_gvariant_key_sequences(seqs)},)", ""
-                if method in (
-                    "org.kde.KGlobalAccel.setShortcutKeys",
-                    "org.kde.KGlobalAccel.setForeignShortcutKeys",
-                ):
+                    return True, f"({format_raw_4int(seqs)},)", ""
+                if method == "org.kde.KGlobalAccel.setForeignShortcutKeys":
                     fields = mod.parse_gvariant_action_list(args[0])
                     new_seqs = mod.parse_gvariant_key_sequences(args[1])
-                    state[(fields[0], fields[1])] = new_seqs
-                    return True, "([],)", ""
+                    state[(fields[0], fields[1])] = [s + [0] * (4 - len(s)) for s in new_seqs]
+                    return True, "()", ""
+                if method == "org.kde.KGlobalAccel.setShortcutKeys":
+                    fields = mod.parse_gvariant_action_list(args[0])
+                    new_seqs = mod.parse_gvariant_key_sequences(args[1])
+                    # Mirror real KGlobalAccelD: reject Meta if another action still owns it!
+                    for (comp, act), seqs in state.items():
+                        if (comp, act) != (fields[0], fields[1]):
+                            if any(mod.normalize_key_sequence(s) == [meta] for s in seqs):
+                                return True, "(@a(ai) [],)", ""
+                    padded = [s + [0] * (4 - len(s)) for s in new_seqs]
+                    state[(fields[0], fields[1])] = padded
+                    return True, f"({format_raw_4int(padded)},)", ""
                 if method == "org.kde.KGlobalAccel.doRegister":
                     fields = mod.parse_gvariant_action_list(args[0])
                     registered.add((fields[0], fields[1]))
@@ -128,46 +146,82 @@ class TestSuperLauncherShortcut(unittest.TestCase):
 
         runner = FakeDBusRunner()
         with tempfile.TemporaryDirectory(prefix="qskde-super-test-") as tmp:
-            apps_dir = os.path.join(tmp, "applications")
+            kga_dir = os.path.join(tmp, "kglobalaccel")
+            legacy_apps_dir = os.path.join(tmp, "applications")
             cfg_dir = os.path.join(tmp, "config")
-            res_en = mod.enable_super_launcher(
-                runner,
-                "/opt/qskde/qs-kde-launcher-toggle.sh",
-                apps_dir,
-                cfg_dir,
-            )
+            # Seed a legacy managed file under applications/ to confirm cleanup
+            os.makedirs(legacy_apps_dir, exist_ok=True)
+            legacy_desk = mod.desktop_entry_path(legacy_apps_dir)
+            with open(legacy_desk, "w", encoding="utf-8") as fh:
+                fh.write(mod.render_desktop_entry("/old/toggle.sh"))
+
+            with mock.patch.object(mod, "_refresh_sycoca_if_available") as mock_sycoca:
+                res_en = mod.enable_super_launcher(
+                    runner,
+                    "/opt/qskde/qs-kde-launcher-toggle.sh",
+                    kga_dir,
+                    cfg_dir,
+                    legacy_apps_dir=legacy_apps_dir,
+                )
             self.assertTrue(res_en["ok"], res_en)
             self.assertEqual(res_en["status"], "active")
+            self.assertEqual(res_en["errorCode"], "")
             self.assertTrue(res_en["conflictResolved"])
+            mock_sycoca.assert_called_once()
+            self.assertFalse(os.path.exists(legacy_desk), "Legacy managed applications/ desktop file must be removed")
+
             # QS-KDE now owns Meta
-            self.assertEqual(state[(mod.COMPONENT_ID, mod.ACTION_ID)], [[meta]])
-            # plasmashell lost ONLY Meta; Alt+F1 stayed intact!
-            self.assertEqual(state[("plasmashell", "activate application launcher")], [[alt_f1]])
-            # Backup recorded prior Meta owner
+            self.assertEqual(
+                mod.normalize_key_sequences(state[(mod.COMPONENT_ID, mod.ACTION_ID)]),
+                [[meta]],
+            )
+            # plasmashell lost ONLY Meta; Alt+F1, Meta+1, and Meta+V stayed intact!
+            self.assertEqual(
+                mod.normalize_key_sequences(state[("plasmashell", "activate application launcher")]),
+                [[alt_f1]],
+            )
+            self.assertEqual(
+                mod.normalize_key_sequences(state[("plasmashell", "activate task manager entry 1")]),
+                [[meta_1]],
+            )
+            self.assertEqual(
+                mod.normalize_key_sequences(state[("plasmashell", "show-on-mouse-pos")]),
+                [[meta_v]],
+            )
+
+            # Backup recorded normalized prior Meta owner + localized friendly name
             bpath = mod.backup_file_path(cfg_dir)
             self.assertTrue(os.path.isfile(bpath))
             with open(bpath, encoding="utf-8") as fh:
                 backup = json.load(fh)
             self.assertEqual(backup["previousOwner"]["component"], "plasmashell")
+            self.assertEqual(backup["previousOwner"]["actionFriendly"], "Uygulama Başlatıcısını Etkinleştir")
             self.assertEqual(backup["previousOwner"]["keys"], [[meta], [alt_f1]])
-            # Managed desktop file exists and carries ownership marker
-            desk = mod.desktop_entry_path(apps_dir)
+
+            # Canonical managed desktop file exists under kglobalaccel/ and carries ownership marker
+            desk = mod.desktop_entry_path(kga_dir)
             self.assertTrue(os.path.isfile(desk))
             with open(desk, encoding="utf-8") as fh:
                 desk_text = fh.read()
             self.assertIn(mod.MANAGED_MARKER, desk_text)
             self.assertIn("X-KDE-GlobalAccel-CommandShortcut=true", desk_text)
 
+            # Default directory helper points to $XDG_DATA_HOME/kglobalaccel
+            self.assertEqual(
+                mod.default_kglobalaccel_dir({"XDG_DATA_HOME": "/tmp/custom-data"}),
+                "/tmp/custom-data/kglobalaccel",
+            )
+
             # Status reports active
             res_st = mod.get_status(runner, cfg_dir)
             self.assertEqual(res_st["status"], "active")
 
             # Disable restores Meta back to plasmashell alongside Alt+F1 and removes managed files
-            res_dis = mod.disable_super_launcher(runner, apps_dir, cfg_dir)
+            res_dis = mod.disable_super_launcher(runner, kga_dir, cfg_dir, legacy_apps_dir=legacy_apps_dir)
             self.assertTrue(res_dis["ok"], res_dis)
             self.assertEqual(res_dis["status"], "disabled")
             self.assertEqual(
-                sorted(state[("plasmashell", "activate application launcher")]),
+                sorted(mod.normalize_key_sequences(state[("plasmashell", "activate application launcher")])),
                 sorted([[alt_f1], [meta]]),
             )
             self.assertFalse(os.path.exists(bpath))
@@ -184,15 +238,31 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                 return False, "", "offline"
 
         with tempfile.TemporaryDirectory(prefix="qskde-super-unmanaged-") as tmp:
+            kga_dir = os.path.join(tmp, "kglobalaccel")
             apps_dir = os.path.join(tmp, "applications")
             cfg_dir = os.path.join(tmp, "config")
-            desk = mod.desktop_entry_path(apps_dir)
-            os.makedirs(apps_dir, exist_ok=True)
+            desk = mod.desktop_entry_path(kga_dir)
+            os.makedirs(kga_dir, exist_ok=True)
             with open(desk, "w", encoding="utf-8") as fh:
                 fh.write("[Desktop Entry]\nName=Foreign User File\n")
-            res = mod.disable_super_launcher(OfflineRunner(), apps_dir, cfg_dir)
+            res = mod.disable_super_launcher(OfflineRunner(), kga_dir, cfg_dir, legacy_apps_dir=apps_dir)
             self.assertEqual(res["status"], "unavailable")
             self.assertTrue(os.path.isfile(desk), "Must never delete unmanaged desktop file")
+
+        # GVariant parser handles both single-quoted and double-quoted strings (apostrophes in localized labels)
+        self.assertEqual(
+            mod.parse_gvariant_action_list('(["plasmashell", "activate", "Plasma", "Uygulama\'yı Aç"],)'),
+            ["plasmashell", "activate", "Plasma", "Uygulama'yı Aç"],
+        )
+        # Key sequence normalization strips 4-int zero padding and strips standalone Meta only
+        self.assertEqual(
+            mod.remove_meta_from_sequences([[mod.QT_KEY_META, 0, 0, 0], [150994992, 0, 0, 0]]),
+            [[150994992]],
+        )
+        self.assertEqual(
+            mod.format_gvariant_key_sequences([[mod.QT_KEY_META]]),
+            f"[([{mod.QT_KEY_META}, 0, 0, 0],)]",
+        )
 
         # Toggle helper script is executable and routes to Quickshell IPC with active monitor
         toggle_path = os.path.join(REPO, "services/kwin/scripts/qs-kde-launcher-toggle.sh")
@@ -209,20 +279,21 @@ class TestSuperLauncherShortcut(unittest.TestCase):
     def test_03_backup_before_mutation_rollback_on_failure_and_uninstall_cleanup(self):
         mod = load_py_module("kwin_super_launcher_audit", "services/kwin/scripts/kwin-super-launcher.py")
         meta = mod.QT_KEY_META
-        alt_f1 = 134217776
+        alt_f1 = 150994992
 
-        # 1. Mid-enable failure (setShortcutKeys fails) MUST write backup BEFORE
-        #    any KGlobalAccel mutation, and MUST roll back plasmashell's Meta +
-        #    delete the managed desktop entry!
-        state = {("plasmashell", "activate application launcher"): [[meta], [alt_f1]]}
+        # 1. Silent KGlobalAccelD rejection (doRegister / setShortcutKeys return ok with
+        #    empty @a(ai) [] — the exact failure mode when .desktop discovery failed)
+        #    MUST write backup BEFORE detaching prior owner, roll back plasmashell's
+        #    Meta + Alt+F1, delete the managed desktop entry, and emit assign-rejected!
+        state = {("plasmashell", "activate application launcher"): [[meta, 0, 0, 0], [alt_f1, 0, 0, 0]]}
         backup_existed_before_detach = {"seen": False}
 
         with tempfile.TemporaryDirectory(prefix="qskde-super-rollback-") as tmp:
-            apps_dir = os.path.join(tmp, "applications")
+            kga_dir = os.path.join(tmp, "kglobalaccel")
             cfg_dir = os.path.join(tmp, "config")
             bpath = mod.backup_file_path(cfg_dir)
 
-            class FailingSetRunner:
+            class SilentRejectRunner:
                 def available(self) -> bool:
                     return True
 
@@ -231,7 +302,7 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                         return True, "(true,)", ""
                     if method == "org.kde.KGlobalAccel.actionList":
                         for (comp, act), seqs in state.items():
-                            if [meta] in seqs:
+                            if any(mod.normalize_key_sequence(s) == [meta] for s in seqs):
                                 return True, f"(['{comp}', '{act}', 'Plasma', 'Activate Launcher'],)", ""
                         return True, "(@as [],)", ""
                     if method == "org.kde.KGlobalAccel.shortcutKeys":
@@ -244,40 +315,60 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                         if [meta] not in new_seqs:
                             backup_existed_before_detach["seen"] = os.path.isfile(bpath)
                         state[(fields[0], fields[1])] = new_seqs
-                        return True, "([],)", ""
+                        return True, "()", ""
                     if method == "org.kde.KGlobalAccel.doRegister":
                         return True, "()", ""
                     if method == "org.kde.KGlobalAccel.setShortcutKeys":
-                        return False, "", "injected KGlobalAccel rejection"
+                        # Mirrors real KGlobalAccelD returning empty list on silent rejection
+                        return True, "(@a(ai) [],)", ""
                     if method == "org.kde.KGlobalAccel.unregister":
                         return True, "(true,)", ""
                     return False, "", f"unexpected {method}"
 
-            res_fail = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", apps_dir, cfg_dir)
-            self.assertFalse(res_fail["ok"])
-            self.assertTrue(res_fail.get("rolledBack"))
+            res_rej = mod.enable_super_launcher(SilentRejectRunner(), "/opt/qskde/toggle.sh", kga_dir, cfg_dir)
+            self.assertFalse(res_rej["ok"])
+            self.assertFalse(res_rej["active"])
+            self.assertEqual(res_rej["errorCode"], "assign-rejected")
+            self.assertTrue(res_rej.get("rolledBack"))
             self.assertTrue(backup_existed_before_detach["seen"], "Backup must exist BEFORE detaching prior owner")
             self.assertEqual(
-                sorted(state[("plasmashell", "activate application launcher")]),
+                sorted(mod.normalize_key_sequences(state[("plasmashell", "activate application launcher")])),
                 sorted([[meta], [alt_f1]]),
             )
-            self.assertFalse(os.path.exists(mod.desktop_entry_path(apps_dir)))
+            self.assertFalse(os.path.exists(mod.desktop_entry_path(kga_dir)))
             self.assertFalse(os.path.exists(bpath))
 
-            # 2. Refuses symlink at desktop entry path
-            os.makedirs(apps_dir, exist_ok=True)
+            # 2. Explicit D-Bus error on setShortcutKeys also rolls back cleanly
+            class FailingSetRunner(SilentRejectRunner):
+                def call(self, dest, obj_path, method, args, timeout=5):
+                    if method == "org.kde.KGlobalAccel.setShortcutKeys":
+                        return False, "", "injected KGlobalAccel error"
+                    return super().call(dest, obj_path, method, args, timeout)
+
+            res_fail = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", kga_dir, cfg_dir)
+            self.assertFalse(res_fail["ok"])
+            self.assertEqual(res_fail["errorCode"], "assign-failed")
+            self.assertTrue(res_fail.get("rolledBack"))
+            self.assertEqual(
+                sorted(mod.normalize_key_sequences(state[("plasmashell", "activate application launcher")])),
+                sorted([[meta], [alt_f1]]),
+            )
+
+            # 3. Refuses symlink at desktop entry path
+            os.makedirs(kga_dir, exist_ok=True)
             victim = os.path.join(tmp, "victim.txt")
             with open(victim, "w", encoding="utf-8") as fh:
                 fh.write("keep")
-            os.symlink(victim, mod.desktop_entry_path(apps_dir))
-            res_sym = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", apps_dir, cfg_dir)
+            os.symlink(victim, mod.desktop_entry_path(kga_dir))
+            res_sym = mod.enable_super_launcher(FailingSetRunner(), "/opt/qskde/toggle.sh", kga_dir, cfg_dir)
             self.assertFalse(res_sym["ok"])
+            self.assertEqual(res_sym["errorCode"], "unmanaged-file")
             self.assertIn("unmanaged", res_sym["message"].lower())
             with open(victim, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "keep")
-            os.unlink(mod.desktop_entry_path(apps_dir))
+            os.unlink(mod.desktop_entry_path(kga_dir))
 
-            # 3. Restore failure on disable preserves backup and reports restore-failed honestly
+            # 4. Restore failure on disable preserves backup and reports restore-failed honestly
             mod.atomic_write_text(
                 bpath,
                 json.dumps({
@@ -299,17 +390,24 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                         return False, "", "dbus restore error"
                     return super().call(dest, obj_path, method, args, timeout)
 
-            res_rf = mod.disable_super_launcher(FailingRestoreRunner(), apps_dir, cfg_dir)
+            res_rf = mod.disable_super_launcher(FailingRestoreRunner(), kga_dir, cfg_dir)
             self.assertFalse(res_rf["ok"])
             self.assertEqual(res_rf["status"], "restore-failed")
+            self.assertEqual(res_rf["errorCode"], "restore-failed")
             self.assertTrue(os.path.isfile(bpath), "Backup must be preserved when restore fails")
 
-        # 4. ShortcutService crash-recovery reconciliation gated on barConfigLoaded
+        # 5. ShortcutService crash-recovery & honest failed-enable toggle revert wiring
         ss_src = read("services/kwin/ShortcutService.qml")
         self.assertIn("ConfigService.barConfigLoaded", ss_src)
         self.assertIn("needsCrashReconcile", ss_src)
+        self.assertIn("shouldRevertConfig", ss_src)
+        self.assertIn("_revertingConfig", ss_src)
+        lp_src = read("modules/settings/LauncherPage.qml")
+        self.assertIn("ShortcutService.effectiveChecked", lp_src)
+        self.assertIn("ShortcutService.localizedMessage", lp_src)
+        self.assertIn("enabled: !ShortcutService.pending", lp_src)
 
-        # 5. Arena Installer uninstall cleans up managed desktop entry (dry-run = no-op, real = cleaned)
+        # 6. Arena Installer uninstall cleans BOTH canonical kglobalaccel/ and legacy applications/
         arena = load_py_module("arena_installer_super_uninstall", "installer/arena_installer.py")
         with tempfile.TemporaryDirectory(prefix="qskde-arena-super-uninst-") as tmp:
             env = {
@@ -318,19 +416,285 @@ class TestSuperLauncherShortcut(unittest.TestCase):
                 "XDG_CONFIG_HOME": os.path.join(tmp, ".config"),
             }
             paths = arena.Paths(env)
+            kga_dir = os.path.join(paths.data_home, "kglobalaccel")
             apps_dir = os.path.join(paths.data_home, "applications")
+            os.makedirs(kga_dir, exist_ok=True)
             os.makedirs(apps_dir, exist_ok=True)
             os.makedirs(paths.user_config_dir, exist_ok=True)
-            desk = os.path.join(apps_dir, arena._SUPER_SHORTCUT_DESKTOP_NAME)
-            with open(desk, "w", encoding="utf-8") as fh:
+            desk_kga = os.path.join(kga_dir, arena._SUPER_SHORTCUT_DESKTOP_NAME)
+            desk_legacy = os.path.join(apps_dir, arena._SUPER_SHORTCUT_DESKTOP_NAME)
+            with open(desk_kga, "w", encoding="utf-8") as fh:
                 fh.write(mod.render_desktop_entry("/opt/qskde/toggle.sh"))
-            # Dry-run leaves file untouched
+            with open(desk_legacy, "w", encoding="utf-8") as fh:
+                fh.write(mod.render_desktop_entry("/opt/qskde/old-toggle.sh"))
+            # Dry-run leaves both files untouched
             arena._cleanup_managed_super_shortcut(paths, dry_run=True)
-            self.assertTrue(os.path.isfile(desk))
-            # Real cleanup removes managed desktop file safely (even when D-Bus is absent)
+            self.assertTrue(os.path.isfile(desk_kga))
+            self.assertTrue(os.path.isfile(desk_legacy))
+            # Real cleanup removes both managed desktop files safely (even when D-Bus is absent)
             with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": ""}, clear=False):
                 arena._cleanup_managed_super_shortcut(paths, dry_run=False)
-            self.assertFalse(os.path.exists(desk))
+            self.assertFalse(os.path.exists(desk_kga))
+            self.assertFalse(os.path.exists(desk_legacy))
+
+    def test_04_shortcut_state_reverts_toggle_on_failure_and_localizes_en_tr_errors(self):
+        """Behavioral verification of ShortcutState.js:
+        1. Failed enable ALWAYS reverts ConfigService.launcherSuperShortcut
+           (`shouldRevertConfig: true`) and computes effectiveChecked === false.
+        2. Successful enable sets active=true, shouldRevertConfig=false,
+           effectiveChecked === true.
+        3. Every errorCode produces understandable, distinct EN and TR messages
+           via the real translation catalogs with zero missing keys.
+        """
+        res = run_node_module(
+            "services/kwin/ShortcutState.js",
+            """
+            const catalogs = { en: EnCat.MESSAGES, tr: TrCat.MESSAGES };
+            const trEn = (k, p) => Loc.translate(catalogs, "en", k, p);
+            const trTr = (k, p) => Loc.translate(catalogs, "tr", k, p);
+
+            // 1. Failed enable with conflict (exact live pilot payload shape)
+            const failedConflict = M.reconcileHelperResult("enable", {
+                ok: false,
+                supported: true,
+                active: false,
+                status: "conflict",
+                errorCode: "assign-rejected",
+                owner: {
+                    component: "plasmashell",
+                    action: "activate application launcher",
+                    componentFriendly: "plasmashell",
+                    actionFriendly: "Uygulama Başlatıcısını Etkinleştir"
+                },
+                rolledBack: true,
+                hasBackup: false,
+                message: "KGlobalAccel did not assign Meta to QS-KDE (prior shortcut restored)."
+            }, 1, true, true);
+
+            // 2. Failed enable when helper returns malformed / empty output
+            const failedCrash = M.reconcileHelperResult("enable", null, 1, true, true);
+
+            // 3. Successful enable
+            const succeeded = M.reconcileHelperResult("enable", {
+                ok: true,
+                supported: true,
+                active: true,
+                status: "active",
+                errorCode: "",
+                hasBackup: true,
+                previousOwner: { component: "plasmashell", action: "activate application launcher" }
+            }, 0, true, true);
+
+            // 4. Crash recovery on status when config is false but shortcut stayed active
+            const crashStatus = M.reconcileHelperResult("status", {
+                ok: true,
+                supported: true,
+                active: true,
+                status: "active",
+                errorCode: "",
+                hasBackup: true
+            }, 0, false, true);
+
+            // 5. Normal status while disabled and plasmashell holds Meta (informational, NOT error)
+            const disabledInfo = M.reconcileHelperResult("status", {
+                ok: true,
+                supported: true,
+                active: false,
+                status: "conflict",
+                errorCode: "",
+                owner: { component: "plasmashell", action: "activate application launcher", componentFriendly: "Plasma", actionFriendly: "Activate Launcher" },
+                hasBackup: false
+            }, 0, false, true);
+
+            // 6. Toggle checked calculation never shows enabled when settled & inactive
+            const toggleChecks = {
+                failedButConfigTrue: M.computeEffectiveToggleChecked(true, false, false),
+                pendingEnable: M.computeEffectiveToggleChecked(true, false, true),
+                activeEnabled: M.computeEffectiveToggleChecked(true, true, false),
+                disabledClean: M.computeEffectiveToggleChecked(false, false, false),
+            };
+
+            // 7. Localized presentation for every errorCode & status in EN and TR
+            const scenarios = [
+                { name: "assign-rejected-owner-restored", state: failedConflict },
+                { name: "assign-rejected-backup-kept", state: { status: "error", errorCode: "assign-rejected", rolledBack: false } },
+                { name: "unavailable", state: { status: "unavailable", errorCode: "unavailable" } },
+                { name: "unmanaged-file", state: { status: "error", errorCode: "unmanaged-file" } },
+                { name: "backup-failed", state: { status: "error", errorCode: "backup-failed" } },
+                { name: "desktop-write-failed", state: { status: "error", errorCode: "desktop-write-failed" } },
+                { name: "detach-failed", state: { status: "conflict", errorCode: "detach-failed", conflictOwnerLabel: "Plasma · Launcher" } },
+                { name: "register-failed-restored", state: { status: "error", errorCode: "register-failed", rolledBack: true } },
+                { name: "assign-failed-kept", state: { status: "error", errorCode: "assign-failed", rolledBack: false } },
+                { name: "restore-unavailable", state: { status: "unavailable", errorCode: "restore-unavailable" } },
+                { name: "restore-failed", state: { status: "restore-failed", errorCode: "restore-failed", previousOwnerLabel: "Plasma · Launcher" } },
+                { name: "helper-crash", state: failedCrash },
+                { name: "disabled-other-owner-info", state: disabledInfo },
+                { name: "active", state: succeeded },
+            ];
+            const presentations = {};
+            for (const sc of scenarios) {
+                presentations[sc.name] = {
+                    en: M.resolveStatusPresentation(sc.state, trEn),
+                    tr: M.resolveStatusPresentation(sc.state, trTr),
+                };
+            }
+            console.log(JSON.stringify({
+                failedConflict, failedCrash, succeeded, crashStatus, disabledInfo, toggleChecks, presentations
+            }));
+            """,
+            extra_modules={
+                "Loc": "services/i18n/LocaleEngine.js",
+                "EnCat": "services/i18n/translations/en.js",
+                "TrCat": "services/i18n/translations/tr.js",
+            },
+        )
+        # Failed enable MUST revert config & stay inactive
+        self.assertFalse(res["failedConflict"]["active"])
+        self.assertTrue(res["failedConflict"]["shouldRevertConfig"])
+        self.assertFalse(res["failedCrash"]["active"])
+        self.assertTrue(res["failedCrash"]["shouldRevertConfig"])
+        # Successful enable stays active without reverting
+        self.assertTrue(res["succeeded"]["active"])
+        self.assertFalse(res["succeeded"]["shouldRevertConfig"])
+        # Crash reconciliation triggers only for stale active registration when config is false
+        self.assertTrue(res["crashStatus"]["needsCrashReconcile"])
+        self.assertFalse(res["disabledInfo"]["needsCrashReconcile"])
+        # Effective toggle visual state never appears enabled when settled & inactive
+        self.assertFalse(res["toggleChecks"]["failedButConfigTrue"])
+        self.assertTrue(res["toggleChecks"]["pendingEnable"])
+        self.assertTrue(res["toggleChecks"]["activeEnabled"])
+        self.assertFalse(res["toggleChecks"]["disabledClean"])
+
+        # Every presentation has clean localized EN + TR text (distinct, no untranslated key leaks)
+        for name, pair in res["presentations"].items():
+            for lang in ("en", "tr"):
+                p = pair[lang]
+                self.assertTrue(p["badgeText"].strip(), f"{name}.{lang} missing badgeText")
+                self.assertTrue(p["message"].strip(), f"{name}.{lang} missing message")
+                self.assertNotIn("settings.launcher.", p["badgeText"], f"Untranslated badge key: {name}.{lang}")
+                self.assertNotIn("settings.launcher.", p["message"], f"Untranslated msg key: {name}.{lang}")
+                self.assertNotIn("{owner}", p["message"], f"Unexpanded placeholder: {name}.{lang}")
+            self.assertNotEqual(pair["en"]["message"], pair["tr"]["message"], f"EN and TR identical for {name}")
+
+        # Verify conflict owner interpolation and non-error informational tone when disabled
+        p_rej = res["presentations"]["assign-rejected-owner-restored"]
+        self.assertTrue(p_rej["en"]["isError"])
+        self.assertIn("Uygulama Başlatıcısını Etkinleştir", p_rej["en"]["message"])
+        self.assertIn("Uygulama Başlatıcısını Etkinleştir", p_rej["tr"]["message"])
+        self.assertFalse(res["presentations"]["disabled-other-owner-info"]["en"]["isError"])
+
+    def test_05_real_kwin_wayland_kglobalaccel_super_shortcut_e2e(self):
+        """Opt-in isolated nested `kwin_wayland --virtual` verification against
+        the real installed libKGlobalAccelD. Skipped by default under safe
+        discovery; run explicitly with QS_KDE_WAYLAND_RIG_TESTS=1."""
+        import sys as _sys
+        _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from qs_test_env import (
+            isolated_probe_env,
+            require_wayland_rig_tests,
+            run_isolated_dbus_session,
+        )
+
+        require_wayland_rig_tests("Super shortcut KGlobalAccelD compositor rig")
+        if not shutil.which("kwin_wayland") or not shutil.which("gdbus"):
+            self.skipTest("kwin_wayland or gdbus not installed")
+
+        inner = r"""
+import os, sys, time, subprocess, json
+sys.path.insert(0, "tests")
+from qs_test_env import unique_wayland_socket_name, wait_for_wayland_socket, terminate_process_group
+
+rt = os.environ["XDG_RUNTIME_DIR"]
+data_home = os.environ["XDG_DATA_HOME"]
+cfg_home = os.environ["XDG_CONFIG_HOME"]
+qskde_cfg = os.path.join(cfg_home, "quickshell-kde")
+
+fake_shell = os.path.join(rt, "fake-shell")
+scripts_dir = os.path.join(fake_shell, "services", "kwin", "scripts")
+os.makedirs(scripts_dir, exist_ok=True)
+marker = os.path.join(rt, "launched.txt")
+toggle_sh = os.path.join(scripts_dir, "qs-kde-launcher-toggle.sh")
+with open(toggle_sh, "w", encoding="utf-8") as f:
+    f.write(f"#!/bin/sh\necho TOGGLED > {marker}\n")
+os.chmod(toggle_sh, 0o755)
+
+sock = unique_wayland_socket_name("kga-super")
+kwin = subprocess.Popen(
+    ["kwin_wayland", "--virtual", "--socket", sock, "--no-lockscreen", "--no-kactivities"],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+)
+try:
+    wait_for_wayland_socket(rt, sock, timeout=15.0, compositor_proc=kwin)
+    def gcall(method, *args, dest="org.kde.kglobalaccel", path="/kglobalaccel"):
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", dest, "--object-path", path,
+                            "--method", method, *args], capture_output=True, text=True)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+    for _ in range(60):
+        _, out, _ = gcall("org.freedesktop.DBus.NameHasOwner", "org.kde.kglobalaccel",
+                          dest="org.freedesktop.DBus", path="/org/freedesktop/DBus")
+        if "true" in out.lower():
+            break
+        time.sleep(0.1)
+
+    pquad = "['plasmashell', 'activate application launcher', 'plasmashell', 'Uygulama Başlatıcısını Etkinleştir']"
+    p1quad = "['plasmashell', 'activate task manager entry 1', 'plasmashell', '1 Görev Yöneticisi Girdisini Etkinleştir']"
+    pvquad = "['plasmashell', 'show-on-mouse-pos', 'plasmashell', 'Pano Öğelerini Fare Konumunda Aç']"
+    gcall("org.kde.KGlobalAccel.doRegister", pquad)
+    gcall("org.kde.KGlobalAccel.setShortcutKeys", pquad, "[([16777250, 0, 0, 0],), ([150994992, 0, 0, 0],)]", "6")
+    gcall("org.kde.KGlobalAccel.doRegister", p1quad)
+    gcall("org.kde.KGlobalAccel.setShortcutKeys", p1quad, "[([268435505, 0, 0, 0],)]", "6")
+    gcall("org.kde.KGlobalAccel.doRegister", pvquad)
+    gcall("org.kde.KGlobalAccel.setShortcutKeys", pvquad, "[([268435542, 0, 0, 0],)]", "6")
+
+    def run_helper(action):
+        r = subprocess.run([
+            sys.executable, "services/kwin/scripts/kwin-super-launcher.py", action,
+            "--shell-dir", fake_shell, "--config-dir", qskde_cfg,
+        ], capture_output=True, text=True)
+        return r.returncode, json.loads(r.stdout.strip())
+
+    rc1, en1 = run_helper("enable")
+    assert rc1 == 0 and en1["ok"] and en1["active"], en1
+    assert os.path.isfile(os.path.join(data_home, "kglobalaccel", "qs-kde-launcher-toggle.desktop"))
+
+    # Alt+F1, Meta+1, Meta+V preserved
+    _, alt_owner, _ = gcall("org.kde.KGlobalAccel.actionList", "([150994992],)")
+    _, m1_owner, _ = gcall("org.kde.KGlobalAccel.actionList", "([268435505],)")
+    _, mv_owner, _ = gcall("org.kde.KGlobalAccel.actionList", "([268435542],)")
+    assert "activate application launcher" in alt_owner, alt_owner
+    assert "activate task manager entry 1" in m1_owner, m1_owner
+    assert "show-on-mouse-pos" in mv_owner, mv_owner
+
+    # Invoke via KServiceActionComponent executes Exec=
+    _, comp_out, _ = gcall("org.kde.KGlobalAccel.getComponent", "qs-kde-launcher-toggle.desktop")
+    cpath = comp_out.split("'")[1]
+    gcall("org.kde.kglobalaccel.Component.invokeShortcut", "_launch", path=cpath)
+    for _ in range(15):
+        if os.path.isfile(marker):
+            break
+        time.sleep(0.1)
+    assert os.path.isfile(marker) and open(marker, encoding="utf-8").read().strip() == "TOGGLED"
+
+    # Disable restores plasmashell Meta + Alt+F1
+    rc2, dis1 = run_helper("disable")
+    assert rc2 == 0 and dis1["ok"] and not dis1["active"] and dis1["restoredOwner"], dis1
+    _, pkeys_rest, _ = gcall("org.kde.KGlobalAccel.shortcutKeys", pquad)
+    assert "16777250" in pkeys_rest and "150994992" in pkeys_rest, pkeys_rest
+    print("KGA_E2E_OK")
+finally:
+    terminate_process_group(kwin.pid, grace_seconds=1.5)
+"""
+        with tempfile.TemporaryDirectory(prefix="qskde-kga-e2e-test-") as tmp:
+            env = isolated_probe_env(tmp)
+            proc = run_isolated_dbus_session(
+                [_sys.executable, "-c", inner],
+                env=env,
+                timeout=35,
+                cwd=REPO,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            self.assertIn("KGA_E2E_OK", proc.stdout)
 
 
 # =============================================================================
@@ -1093,6 +1457,7 @@ class TestReleaseMetadataAndPackaging(unittest.TestCase):
             "services/i18n/translations/en.js",
             "services/i18n/translations/tr.js",
             "services/kwin/ShortcutService.qml",
+            "services/kwin/ShortcutState.js",
             "services/kwin/scripts/kwin-super-launcher.py",
             "services/kwin/scripts/qs-kde-launcher-toggle.sh",
             "services/mpris/MprisPolicy.js",

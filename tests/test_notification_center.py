@@ -266,6 +266,89 @@ class TestNotificationHistoryPolicy(unittest.TestCase):
         self.assertTrue(res["afterClientCloseRead"])
         self.assertFalse(res["afterClientCloseActive"])
 
+    def test_expiration_units_explicit_milliseconds_and_replacement_semantics(self):
+        """NotificationHistory.js must interpret expireTimeout explicitly in
+        milliseconds without any `< 100` seconds heuristic, preserving -1
+        (default), 0 (non-expiring), short ms, normal ms, and replacement."""
+        hist_src = _read("services/notifications/NotificationHistory.js")
+        self.assertNotIn("et >= 100", hist_src)
+        self.assertNotIn("et * 1000", hist_src)
+
+        res = _run_node_module(
+            "services/notifications/NotificationHistory.js",
+            """
+            const normalized = {
+                short25: normalizeExpireTimeoutMs(25),
+                short50: normalizeExpireTimeoutMs(50),
+                short99: normalizeExpireTimeoutMs(99),
+                exact100: normalizeExpireTimeoutMs(100),
+                normal2000: normalizeExpireTimeoutMs(2000),
+                normal5000: normalizeExpireTimeoutMs(5000),
+                nativeDefault: normalizeExpireTimeoutMs(-1),
+                negativeOther: normalizeExpireTimeoutMs(-500),
+                nonExpiring: normalizeExpireTimeoutMs(0),
+                missing: normalizeExpireTimeoutMs(undefined),
+                nullVal: normalizeExpireTimeoutMs(null),
+                nanVal: normalizeExpireTimeoutMs("not-a-number"),
+            };
+
+            let hist = [];
+            // 1. Short 50ms notification received, then replaced with 2500ms, then expired
+            hist = upsertHistory(hist, makeHistoryEntry({
+                id: 50, appName: "Build", summary: "Step 1", body: "Fast", expireTimeout: 50
+            }, 1000), 50);
+            const t1 = findHistoryEntry(hist, 50).expireTimeout;
+
+            hist = upsertHistory(hist, makeHistoryEntry({
+                id: 50, appName: "Build", summary: "Step 2", body: "Slower", expireTimeout: 2500
+            }, 1020, findHistoryEntry(hist, 50)), 50);
+            const t2 = findHistoryEntry(hist, 50).expireTimeout;
+
+            hist = markHistoryClosed(hist, 50, CLOSE_EXPIRED);
+            const afterExpire = findHistoryEntry(hist, 50);
+
+            // 2. Default (-1) and non-expiring (0) entries preserve exact semantics
+            hist = upsertHistory(hist, makeHistoryEntry({
+                id: 51, appName: "Mail", summary: "Default", body: "Body", expireTimeout: -1
+            }, 2000), 50);
+            hist = upsertHistory(hist, makeHistoryEntry({
+                id: 52, appName: "Alarm", summary: "Sticky", body: "Body", expireTimeout: 0
+            }, 2100), 50);
+
+            return {
+                normalized,
+                t1,
+                t2,
+                expiredRetained: Boolean(afterExpire),
+                expiredActive: afterExpire ? afterExpire.active : true,
+                expiredTimeoutKept: afterExpire ? afterExpire.expireTimeout : -999,
+                defaultEntryTimeout: findHistoryEntry(hist, 51).expireTimeout,
+                nonExpiringEntryTimeout: findHistoryEntry(hist, 52).expireTimeout,
+            };
+            """,
+        )
+        self.assertEqual(res["normalized"], {
+            "short25": 25,
+            "short50": 50,
+            "short99": 99,
+            "exact100": 100,
+            "normal2000": 2000,
+            "normal5000": 5000,
+            "nativeDefault": -1,
+            "negativeOther": -1,
+            "nonExpiring": 0,
+            "missing": 0,
+            "nullVal": 0,
+            "nanVal": 0,
+        })
+        self.assertEqual(res["t1"], 50)
+        self.assertEqual(res["t2"], 2500)
+        self.assertTrue(res["expiredRetained"])
+        self.assertFalse(res["expiredActive"])
+        self.assertEqual(res["expiredTimeoutKept"], 2500)
+        self.assertEqual(res["defaultEntryTimeout"], -1)
+        self.assertEqual(res["nonExpiringEntryTimeout"], 0)
+
     def test_individual_group_and_clear_all_dismissal(self):
         res = _run_node_module(
             "services/notifications/NotificationHistory.js",

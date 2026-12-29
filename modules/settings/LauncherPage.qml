@@ -222,27 +222,23 @@ ColumnLayout {
 
         SettingsRow {
             title: I18n.tr("settings.launcher.superToggle")
-            description: ConfigService.launcherSuperShortcut
+            description: ShortcutService.effectiveChecked
                 ? I18n.tr("settings.launcher.superDescEnabled")
                 : I18n.tr("settings.launcher.superDescDisabled")
-            badgeText: {
-                if (ShortcutService.status === "active") return I18n.tr("settings.launcher.superStatusActive");
-                if (ShortcutService.status === "pending") return I18n.tr("settings.launcher.superStatusPending");
-                if (ShortcutService.status === "conflict") return I18n.tr("settings.launcher.superStatusConflict");
-                if (ShortcutService.status === "unavailable") return I18n.tr("settings.launcher.superStatusUnavailable");
-                return I18n.tr("settings.launcher.superStatusDisabled");
-            }
+            badgeText: ShortcutService.badgeText
             badgeColor: {
-                if (ShortcutService.status === "active") return Theme.success;
-                if (ShortcutService.status === "conflict") return Theme.warning;
-                if (ShortcutService.status === "pending") return Theme.accent;
+                if (ShortcutService.badgeTone === "success") return Theme.success;
+                if (ShortcutService.badgeTone === "danger") return Theme.error;
+                if (ShortcutService.badgeTone === "warning") return Theme.warning;
+                if (ShortcutService.badgeTone === "accent") return Theme.accent;
                 return Theme.foregroundMuted;
             }
 
             SettingsSwitch {
-                checked: ConfigService.launcherSuperShortcut
+                enabled: !ShortcutService.pending
+                checked: ShortcutService.effectiveChecked
                 accessibleName: I18n.tr("settings.launcher.superToggle")
-                onToggled: ConfigService.setLauncherSuperShortcut(!ConfigService.launcherSuperShortcut)
+                onToggled: ConfigService.setLauncherSuperShortcut(!ShortcutService.effectiveChecked)
             }
         }
 
@@ -251,10 +247,10 @@ ColumnLayout {
             spacing: 8
 
             Text {
-                visible: ShortcutService.lastMessage.length > 0
-                text: ShortcutService.lastMessage
-                color: ShortcutService.status === "conflict" || ShortcutService.status === "error"
-                    ? Theme.warning
+                visible: ShortcutService.localizedMessage.length > 0
+                text: ShortcutService.localizedMessage
+                color: ShortcutService.isError
+                    ? (ShortcutService.badgeTone === "danger" ? Theme.error : Theme.warning)
                     : Theme.foregroundMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeCaption
@@ -263,7 +259,7 @@ ColumnLayout {
             }
 
             Item {
-                visible: ShortcutService.lastMessage.length === 0
+                visible: ShortcutService.localizedMessage.length === 0
                 Layout.fillWidth: true
             }
 

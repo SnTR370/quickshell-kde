@@ -61,16 +61,20 @@ function normalizeProgress(hints) {
     return v;
 }
 
-// Normalize expireTimeout to milliseconds:
-//   - Non-positive (-1 = server default, 0 = never expire) stays untouched.
-//   - Values >= 100 are already milliseconds (Freedesktop D-Bus spec & verified
-//     Quickshell 0.3.2 runtime behavior, e.g. 2000 ms, 5000 ms).
-//   - Small positive values (0 < et < 100) are seconds (fractional or integer)
-//     and converted to milliseconds.
+// Normalize freedesktop expireTimeout (explicitly milliseconds at the input
+// boundary, matching the Freedesktop Notifications D-Bus specification and
+// verified Quickshell 0.3.2 runtime behavior):
+//   - Negative values (e.g. -1): native server-default semantics (-1).
+//   - 0 or missing/non-finite: non-expiring semantics (0).
+//   - Positive values (> 0): exact duration in milliseconds (no magnitude-based
+//     unit conversion).
 function normalizeExpireTimeoutMs(rawTimeout) {
-    var et = Number(rawTimeout || 0);
-    if (!isFinite(et) || et <= 0) return et;
-    return et >= 100 ? et : Math.round(et * 1000);
+    if (rawTimeout === null || rawTimeout === undefined || rawTimeout === "") return 0;
+    var et = Number(rawTimeout);
+    if (!isFinite(et)) return 0;
+    if (et < 0) return -1;
+    if (et === 0) return 0;
+    return et;
 }
 
 // Plain snapshot of a server Notification for the active set. "now" is
