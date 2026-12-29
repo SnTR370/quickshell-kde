@@ -331,8 +331,10 @@ class TestStaticContracts(unittest.TestCase):
     def test_dock_resolves_per_screen(self):
         src = read(DOCK_QML)
         # Each Variants delegate resolves the effective profile for ITS
-        # screen; the Variants model re-evaluates on hotplug.
-        self.assertIn("readonly property var monitorProfile: ConfigService.effectiveDockProfile(modelData ? modelData.name : \"\")", src)
+        # screen (via ScreenGuard-protected screenName); the Variants model
+        # re-evaluates on hotplug.
+        self.assertIn("readonly property string screenName: dockWindow.hasValidScreen ? ScreenGuard.safeScreenName(modelData, Quickshell.screens) : \"\"", src)
+        self.assertIn("readonly property var monitorProfile: ConfigService.effectiveDockProfile(dockWindow.screenName)", src)
         for prop in ("monitorProfile.edge", "monitorProfile.floating",
                      "monitorProfile.edgeOffset", "monitorProfile.iconSize",
                      "monitorProfile.autoHide", "monitorProfile.intellihide"):

@@ -12,10 +12,12 @@ import "."
 // (Meta) launcher shortcut without input hooks or extra daemons.
 //
 // Crash-recovery reconciliation:
-// Once ConfigService.barConfigLoaded is true, if KGlobalAccel still shows our
-// own qs-kde-launcher-toggle.desktop owning Meta (e.g. after a crash right
-// after disabling) while launcherSuperShortcut is false, ShortcutService
-// automatically runs `disable` to restore the backed-up KDE binding cleanly.
+// Once ConfigService.barConfigLoaded is true, if recovery state explicitly
+// recorded an interrupted disable (`pendingDisable === true`) while
+// launcherSuperShortcut is false, ShortcutService automatically resumes
+// `disable` to finish restoring the backed-up KDE binding cleanly.
+// A fresh pilot configuration (`launcherSuperShortcut === false` without
+// `pendingDisable`) NEVER deactivates another instance's native Super shortcut.
 //
 // Honest toggle reconciliation:
 // If an `enable` attempt fails (KGlobalAccel rejection, conflict, or
@@ -31,6 +33,9 @@ Singleton {
     property bool active: false
     property bool hasBackup: false
     property bool rolledBack: false
+    property bool pendingDisable: false
+    property bool ownedByCurrentConfig: false
+    property bool managedByOtherInstance: false
     property string errorCode: ""
     property string previousOwnerLabel: ""
     property string conflictOwnerLabel: ""
@@ -55,6 +60,7 @@ Singleton {
             previousOwnerLabel: root.previousOwnerLabel,
             rolledBack: root.rolledBack,
             hasBackup: root.hasBackup,
+            managedByOtherInstance: root.managedByOtherInstance,
             rawMessage: root.lastMessage
         }, I18n.tr);
     }
@@ -192,6 +198,9 @@ Singleton {
             root.errorCode = next.errorCode;
             root.hasBackup = next.hasBackup;
             root.rolledBack = next.rolledBack;
+            root.pendingDisable = next.pendingDisable;
+            root.ownedByCurrentConfig = next.ownedByCurrentConfig;
+            root.managedByOtherInstance = next.managedByOtherInstance;
             root.previousOwnerLabel = next.previousOwnerLabel;
             root.conflictOwnerLabel = next.conflictOwnerLabel;
             root.lastMessage = next.rawMessage;

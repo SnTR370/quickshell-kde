@@ -9,6 +9,7 @@ import Quickshell.Wayland
 import "../applications"
 import "../config"
 import "../core/Log.js" as Log
+import "../core/ScreenGuard.js" as ScreenGuard
 import "."
 
 Singleton {
@@ -773,11 +774,10 @@ Singleton {
             }
             return custom;
         }
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         const res = [];
         for (let i = 0; i < screens.length; i++) {
-            const s = screens[i];
-            const name = (s && s.name) ? String(s.name).trim() : "";
+            const name = ScreenGuard.safeScreenName(screens[i], screens);
             if (name.length > 0 && /^[a-zA-Z0-9._-]+$/.test(name) && res.indexOf(name) === -1) {
                 res.push(name);
             }

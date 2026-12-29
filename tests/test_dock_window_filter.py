@@ -123,10 +123,11 @@ class TestWiring(unittest.TestCase):
 
     def test_dock_uses_own_screen_not_visibility_list(self):
         i = read("modules/dock/DockItem.qml")
-        self.assertIn("parentWindowRef.modelData.name", i)
+        self.assertIn("root.parentWindowRef.screenName", i)
         self.assertNotIn("dockMonitors", i)
         d = read("modules/dock/Dock.qml")
-        self.assertIn("getFilteredRunningAppIds(ConfigService.dockWindowFilter, dockWindow.modelData", d)
+        self.assertIn("readonly property string screenName: dockWindow.hasValidScreen ? ScreenGuard.safeScreenName(modelData, Quickshell.screens) : \"\"", d)
+        self.assertIn("getFilteredRunningAppIds(ConfigService.dockWindowFilter, dockWindow.screenName)", d)
 
     def test_chooser_menu_wheel_use_filtered(self):
         for f in ("modules/dock/DockMenu.qml", "modules/dock/WindowChooserPopup.qml"):

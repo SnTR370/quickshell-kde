@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../core/Log.js" as Log
+import "../core/ScreenGuard.js" as ScreenGuard
 import "../applications/LaunchEnv.js" as LaunchEnv
 
 Singleton {
@@ -59,16 +60,16 @@ Singleton {
     }
 
     function isTargetOverlayScreen(screenObj) {
-        if (!screenObj) return false;
+        if (!ScreenGuard.isLiveScreen(screenObj, Quickshell.screens)) return false;
         if (root.activeOutputName && root.activeOutputName.length > 0) {
-            return screenObj.name === root.activeOutputName;
+            return ScreenGuard.safeScreenName(screenObj, Quickshell.screens) === root.activeOutputName;
         }
-        // Fallback: only target the first screen if activeOutputName is unknown
-        const s = Quickshell.screens;
-        if (s && s.length > 0) {
+        // Fallback: only target the first live screen if activeOutputName is unknown
+        const s = ScreenGuard.validScreens(Quickshell.screens);
+        if (s.length > 0) {
             return screenObj === s[0];
         }
-        return true;
+        return false;
     }
 
     Process {
@@ -257,10 +258,10 @@ Singleton {
         if (!root.isKWin || typeof outputName !== "string") return;
         const name = outputName.trim();
         if (!name) return;
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         let known = false;
         for (let i = 0; i < screens.length; i++) {
-            if (screens[i] && screens[i].name === name) { known = true; break; }
+            if (ScreenGuard.safeScreenName(screens[i], screens) === name) { known = true; break; }
         }
         if (!known) return;
         if (root.activeOutputName !== name) {

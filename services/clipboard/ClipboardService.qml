@@ -34,6 +34,16 @@ Singleton {
     property bool _singletonInitializedInProcess: false
 
     readonly property bool isLiveKdeSession: KWinService.isKWin && KWinService.isWayland
+    // Strictly acyclic activation gate: does NOT depend on `hostLoaded`, so
+    // `klipperHostLoader.active` never feeds back into `policyState`.
+    readonly property bool shouldLoadHost: ClipboardPolicy.shouldLoadHost({
+        isLiveKdeSession: root.isLiveKdeSession,
+        enabled: ConfigService.clipboardHistoryEnabled,
+        externalOwnerActive: root._externalOwnerActive,
+        ownerChecked: root._ownerChecked,
+        ownerCheckOk: root._ownerCheckOk,
+        hostFailed: root._hostFailed
+    })
     readonly property bool hostLoaded: klipperHostLoader.status === Loader.Ready && klipperHostLoader.item !== null
 
     readonly property var policyState: ClipboardPolicy.resolveMode({
@@ -112,7 +122,7 @@ Singleton {
 
     Loader {
         id: klipperHostLoader
-        active: root.policyState.shouldLoadHost
+        active: root.shouldLoadHost
         source: "KlipperHost.qml"
 
         onStatusChanged: {

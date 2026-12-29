@@ -549,8 +549,8 @@ class TestDesktopUX(unittest.TestCase):
         self.assertIn("property string settingsScreenName:", cfg_content)
         self.assertIn("property string launcherScreenName:", cfg_content)
         self.assertIn("validateScreenOwnership", cfg_content)
-        self.assertIn('ConfigService.settingsScreenName !== "" && modelData.name === ConfigService.settingsScreenName', set_content)
-        self.assertIn('ConfigService.launcherScreenName !== "" && modelData.name === ConfigService.launcherScreenName', launch_content)
+        self.assertIn('ConfigService.settingsScreenName !== "" && settingsWin.screenName === ConfigService.settingsScreenName', set_content)
+        self.assertIn('ConfigService.launcherScreenName !== "" && launcherWin.screenName === ConfigService.launcherScreenName', launch_content)
         self.assertIn("Keys.onEscapePressed: settingsWin.closeSettings()", set_content)
         self.assertIn("WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None", set_content)
 

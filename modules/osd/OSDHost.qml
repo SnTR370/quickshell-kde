@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../services"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "."
 
 Variants {
@@ -15,10 +16,11 @@ Variants {
 
         screen: modelData
         color: "transparent"
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
         // Disabled by default in KDE Plasma sessions (ConfigService.osdEnabled === false)
         // so Plasma remains the single owner of audio/brightness OSD animations.
         // Preserved as an opt-in standalone fallback when running without Plasma.
-        visible: ConfigService.osdEnabled && osdTimer.running && KWinService.isTargetOverlayScreen(modelData)
+        visible: ConfigService.osdEnabled && osdTimer.running && osdWindow.hasValidScreen && KWinService.isTargetOverlayScreen(modelData)
 
         anchors {
             bottom: true

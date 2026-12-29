@@ -453,7 +453,12 @@ class TestSettingsCanonicalOwnershipAndSafety(unittest.TestCase):
             )
         )
 
+        screen_guard_path = os.path.join(REPO, "services", "core", "ScreenGuard.js")
         script = (
+            "const fs = require('fs'), vm = require('vm');\n"
+            "const ScreenGuard = { Object, Math, Number, String, Boolean, Array, RegExp, isFinite };\n"
+            "vm.createContext(ScreenGuard);\n"
+            f"vm.runInContext(fs.readFileSync({json.dumps(screen_guard_path)}, 'utf8').replace(/^\\.pragma.*$/m, ''), ScreenGuard);\n"
             "let barSaves = 0, dockSaves = 0;\n"
             "const Quickshell = { screens: [{ name: 'eDP-1' }, { name: 'HDMI-A-1' }] };\n"
             "const root = {\n"

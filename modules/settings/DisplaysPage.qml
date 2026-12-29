@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import "../../services"
 import "../../components"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "."
 import "SettingsNavigation.js" as SettingsNav
 
@@ -15,10 +16,11 @@ ColumnLayout {
     signal closeRequested()
 
     readonly property var connectedScreenNames: {
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         const names = [];
         for (let i = 0; i < screens.length; i++) {
-            if (screens[i] && screens[i].name) names.push(String(screens[i].name));
+            const n = ScreenGuard.safeScreenName(screens[i], screens);
+            if (n.length > 0) names.push(n);
         }
         return names;
     }
@@ -33,10 +35,11 @@ ColumnLayout {
 
     readonly property int disconnectedProfileCount: {
         const profiles = ConfigService.dockMonitorProfiles || {};
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         const connected = {};
         for (let i = 0; i < screens.length; i++) {
-            if (screens[i] && screens[i].name) connected[screens[i].name] = true;
+            const n = ScreenGuard.safeScreenName(screens[i], screens);
+            if (n.length > 0) connected[n] = true;
         }
         let count = 0;
         for (const name in profiles) {
@@ -50,10 +53,13 @@ ColumnLayout {
     }
 
     function formatScreenMeta(scr) {
-        if (!scr) return "";
+        if (!ScreenGuard.isLiveScreen(scr, Quickshell.screens)) return "";
         const parts = [];
-        if (scr.model) parts.push(String(scr.model));
-        if (scr.width && scr.height) parts.push(Math.round(scr.width) + "×" + Math.round(scr.height));
+        try {
+            if (scr.model) parts.push(String(scr.model));
+        } catch (e) {}
+        const rect = ScreenGuard.safeScreenRect(scr, Quickshell.screens);
+        if (rect) parts.push(Math.round(rect.width) + "×" + Math.round(rect.height));
         return parts.join(" · ");
     }
 
@@ -178,7 +184,7 @@ ColumnLayout {
                     Rectangle {
                         id: barMonitorRow
                         required property var modelData
-                        readonly property string screenName: modelData && modelData.name ? String(modelData.name) : ""
+                        readonly property string screenName: ScreenGuard.safeScreenName(modelData, Quickshell.screens)
                         readonly property string screenMeta: root.formatScreenMeta(modelData)
                         readonly property bool isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)
 
@@ -437,7 +443,7 @@ ColumnLayout {
                     Rectangle {
                         id: dockMonitorRow
                         required property var modelData
-                        readonly property string screenName: modelData && modelData.name ? String(modelData.name) : ""
+                        readonly property string screenName: ScreenGuard.safeScreenName(modelData, Quickshell.screens)
                         readonly property string screenMeta: root.formatScreenMeta(modelData)
                         readonly property bool isIncluded: ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)
                         readonly property bool isLastActive: isIncluded && root.dockSelectionSummary.includedCount <= 1
@@ -632,7 +638,7 @@ ColumnLayout {
             Rectangle {
                 id: profRow
                 required property var modelData
-                readonly property string screenName: modelData ? modelData.name : ""
+                readonly property string screenName: ScreenGuard.safeScreenName(modelData, Quickshell.screens)
                 readonly property var overrides: ConfigService.getDockMonitorProfile(profRow.screenName)
                 readonly property var eff: ConfigService.effectiveDockProfile(profRow.screenName)
                 readonly property bool hasOverride: overrides !== null

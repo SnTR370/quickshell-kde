@@ -43,6 +43,9 @@ function reconcileHelperResult(action, parsed, exitCode, configEnabled, barConfi
             errorCode: failStatus === "error" ? "helper-failed" : "",
             hasBackup: false,
             rolledBack: false,
+            pendingDisable: false,
+            ownedByCurrentConfig: false,
+            managedByOtherInstance: false,
             previousOwnerLabel: "",
             conflictOwnerLabel: "",
             rawMessage: "",
@@ -57,6 +60,9 @@ function reconcileHelperResult(action, parsed, exitCode, configEnabled, barConfi
     var status = String(parsed.status || (ok ? (active ? "active" : "disabled") : "error"));
     var errorCode = String(parsed.errorCode || "");
     var rolledBack = Boolean(parsed.rolledBack);
+    var pendingDisable = Boolean(parsed.pendingDisable);
+    var ownedByCurrentConfig = Boolean(parsed.ownedByCurrentConfig);
+    var managedByOtherInstance = Boolean(parsed.managedByOtherInstance);
     var hasBackup = Boolean(parsed.hasBackup || parsed.previousOwner);
     var previousOwnerLabel = formatOwnerLabel(parsed.previousOwner);
     var conflictOwnerLabel = formatOwnerLabel(parsed.owner);
@@ -69,6 +75,7 @@ function reconcileHelperResult(action, parsed, exitCode, configEnabled, barConfi
 
     if (act === "enable" && (!ok || !active)) {
         active = false;
+        managedByOtherInstance = false;
         if (!errorCode) {
             errorCode = (status === "unavailable") ? "unavailable" : "assign-rejected";
         }
@@ -78,17 +85,25 @@ function reconcileHelperResult(action, parsed, exitCode, configEnabled, barConfi
     } else if (act === "enable" && ok && active) {
         errorCode = "";
         conflictOwnerLabel = "";
+        pendingDisable = false;
+        managedByOtherInstance = false;
+        ownedByCurrentConfig = true;
     } else if (act === "disable" && ok) {
         active = false;
         errorCode = "";
         conflictOwnerLabel = "";
         rolledBack = false;
+        pendingDisable = false;
+        managedByOtherInstance = false;
     } else if (act === "disable" && !ok && !errorCode) {
         errorCode = (status === "unavailable") ? "restore-unavailable" : "restore-failed";
     }
 
     var shouldRevertConfig = (act === "enable") && (!ok || !active) && cfgOn;
-    var needsCrashReconcile = (act === "status") && loaded && !cfgOn && (active || hasBackup);
+    // Only resume an explicitly interrupted disable (`pendingDisable === true`).
+    // A fresh pilot config (`cfgOn === false`, `pendingDisable === false`) must
+    // NEVER automatically deactivate another QS-KDE instance's active Super shortcut.
+    var needsCrashReconcile = (act === "status") && loaded && !cfgOn && pendingDisable && (active || hasBackup);
 
     return {
         supported: supported,
@@ -97,6 +112,9 @@ function reconcileHelperResult(action, parsed, exitCode, configEnabled, barConfi
         errorCode: errorCode,
         hasBackup: hasBackup,
         rolledBack: rolledBack,
+        pendingDisable: pendingDisable,
+        ownedByCurrentConfig: ownedByCurrentConfig,
+        managedByOtherInstance: managedByOtherInstance,
         previousOwnerLabel: previousOwnerLabel,
         conflictOwnerLabel: conflictOwnerLabel,
         rawMessage: rawMessage,
@@ -115,12 +133,15 @@ function resolveStatusPresentation(state, trFn) {
     var owner = String(st.conflictOwnerLabel || "");
     var prevOwner = String(st.previousOwnerLabel || "");
     var rolledBack = Boolean(st.rolledBack);
+    var managedByOther = Boolean(st.managedByOtherInstance);
 
     var badgeKey = "settings.launcher.superStatusDisabled";
     var badgeTone = "muted";
     if (status === "active") {
-        badgeKey = "settings.launcher.superStatusActive";
-        badgeTone = "success";
+        badgeKey = managedByOther
+            ? "settings.launcher.superStatusActiveExternal"
+            : "settings.launcher.superStatusActive";
+        badgeTone = managedByOther ? "accent" : "success";
     } else if (status === "pending") {
         badgeKey = "settings.launcher.superStatusPending";
         badgeTone = "accent";
@@ -156,6 +177,12 @@ function resolveStatusPresentation(state, trFn) {
     } else if (err === "desktop-write-failed") {
         message = tr("settings.launcher.superErrDesktopWriteFailed");
         isError = true;
+    } else if (err === "lock-busy") {
+        message = tr("settings.launcher.superErrLockBusy");
+        isError = true;
+    } else if (err === "disable-failed") {
+        message = tr("settings.launcher.superErrDisableFailed");
+        isError = true;
     } else if (err === "detach-failed") {
         message = owner
             ? tr("settings.launcher.superErrDetachFailed", { owner: owner })
@@ -187,7 +214,9 @@ function resolveStatusPresentation(state, trFn) {
         message = tr("settings.launcher.superErrGeneric");
         isError = true;
     } else if (status === "active") {
-        message = tr("settings.launcher.superMsgActive");
+        message = managedByOther
+            ? tr("settings.launcher.superMsgActiveOtherInstance")
+            : tr("settings.launcher.superMsgActive");
         isError = false;
     } else if (status === "conflict" && owner) {
         message = tr("settings.launcher.superMsgOwnerInfo", { owner: owner });

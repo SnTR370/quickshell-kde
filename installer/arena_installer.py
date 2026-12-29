@@ -188,6 +188,12 @@ class Paths:
         self.autostart_dir = os.path.join(self.config_home, "autostart")
         self.autostart = os.path.join(self.autostart_dir, AUTOSTART_NAME)
 
+        state_home = env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
+        if not os.path.isabs(state_home):
+            state_home = os.path.join(home, ".local", "state")
+        self.state_home = os.path.abspath(state_home)
+        self.user_state_dir = os.path.join(self.state_home, APP_NAME)
+
         if self.data_root in (home, data_home):
             raise SafetyError(
                 f"installation root {self.data_root} collides with HOME or "
@@ -1673,9 +1679,25 @@ def cmd_rollback(args, paths: Paths) -> int:
             )
         prev_dir = paths.release_path(previous)
         read_release_marker(prev_dir, previous)  # must exist and be valid
+        prev_supports_super = os.path.isfile(
+            os.path.join(
+                prev_dir,
+                "services",
+                "kwin",
+                "scripts",
+                "qs-kde-launcher-toggle.sh",
+            )
+        )
         if args.dry_run:
             print(f"[dry-run] would roll back current: {current} -> {previous}")
+            if not prev_supports_super:
+                _cleanup_managed_super_shortcut(paths, dry_run=True)
             return EXIT_OK
+        # If rolling back to a release without QS-KDE's managed Super shortcut
+        # (e.g. ab.0.2 -> ab.0.1), cleanly unregister Meta and restore the prior
+        # KDE binding BEFORE swapping `current` while the current helper exists.
+        if not prev_supports_super:
+            _cleanup_managed_super_shortcut(paths, dry_run=False)
         tmp_link = f"{paths.current}.tmp-{uuid.uuid4().hex[:8]}"
         try:
             os.symlink(os.path.join("releases", previous), tmp_link)
@@ -2193,23 +2215,29 @@ def _find_super_shortcut_helper(paths: Paths) -> "str | None":
 
 def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None:
     """Clean up QS-KDE's managed KGlobalAccel Super shortcut desktop entry and
-    restore any backed-up prior KDE Meta shortcut during uninstall.
+    restore any backed-up prior KDE Meta shortcut during uninstall or rollback.
 
     Handles both the canonical `$XDG_DATA_HOME/kglobalaccel/` path and any
-    legacy managed entry under `$XDG_DATA_HOME/applications/`.
+    legacy managed entry under `$XDG_DATA_HOME/applications/`, plus both the
+    session-global `$XDG_STATE_HOME/quickshell-kde/super_launcher_backup.json`
+    and legacy `$XDG_CONFIG_HOME/quickshell-kde/super_launcher_backup.json`.
     Never touches symlinks, unmanaged desktop files, or user config files
-    other than clearing `super_launcher_backup.json` once restoration succeeds.
+    other than clearing the canonical state backup once restoration succeeds.
     """
     kglobalaccel_dir = os.path.join(paths.data_home, "kglobalaccel")
     apps_dir = os.path.join(paths.data_home, "applications")
     kglobalaccel_desktop = os.path.join(kglobalaccel_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
     legacy_desktop = os.path.join(apps_dir, _SUPER_SHORTCUT_DESKTOP_NAME)
-    backup_path = os.path.join(paths.user_config_dir, _SUPER_SHORTCUT_BACKUP_NAME)
+    state_backup_path = os.path.join(paths.user_state_dir, _SUPER_SHORTCUT_BACKUP_NAME)
+    legacy_backup_path = os.path.join(paths.user_config_dir, _SUPER_SHORTCUT_BACKUP_NAME)
 
     managed_desktops = [
         p for p in (kglobalaccel_desktop, legacy_desktop) if _is_managed_super_desktop(p)
     ]
-    has_backup = not os.path.islink(backup_path) and os.path.isfile(backup_path)
+    has_state_backup = not os.path.islink(state_backup_path) and os.path.isfile(state_backup_path)
+    has_legacy_backup = not os.path.islink(legacy_backup_path) and os.path.isfile(legacy_backup_path)
+    has_backup = has_state_backup or has_legacy_backup
+    display_backup = state_backup_path if has_state_backup else legacy_backup_path
     if not managed_desktops and not has_backup:
         return
 
@@ -2218,7 +2246,7 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
             print(f"  {'shortcut':12} {dpath}")
         if has_backup:
             print(
-                f"  {'restore':12} restore backed-up KDE Meta shortcut from {backup_path}"
+                f"  {'restore':12} restore backed-up KDE Meta shortcut from {display_backup}"
             )
         return
 
@@ -2236,6 +2264,9 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
                     apps_dir,
                     "--config-dir",
                     paths.user_config_dir,
+                    "--state-dir",
+                    paths.user_state_dir,
+                    "--force",
                 ],
                 capture_output=True,
                 text=True,
@@ -2255,9 +2286,10 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
                 for dpath in managed_desktops:
                     print(f"  removed      {dpath}")
             if payload.get("hasBackup"):
+                kept_path = payload.get("backupPath") or display_backup
                 print(
-                    f"  note: shortcut backup preserved at {backup_path} "
-                    "(KGlobalAccel was unreachable during uninstall; restore in KDE System Settings -> Shortcuts)"
+                    f"  note: shortcut backup preserved at {kept_path} "
+                    "(KGlobalAccel was unreachable during cleanup; restore in KDE System Settings -> Shortcuts)"
                 )
             return
         except (OSError, subprocess.SubprocessError) as exc:
@@ -2272,7 +2304,7 @@ def _cleanup_managed_super_shortcut(paths: Paths, dry_run: bool = False) -> None
             print(f"  warning: cannot remove {dpath}: {exc}")
     if has_backup:
         print(
-            f"  note: shortcut backup preserved at {backup_path}; "
+            f"  note: shortcut backup preserved at {display_backup}; "
             "restore Meta in KDE System Settings -> Shortcuts if needed"
         )
 

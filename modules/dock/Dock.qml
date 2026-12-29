@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
 import "../../components"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "../../services/kwin/Intellihide.js" as Intellihide
 import "Magnification.js" as Magnification
 import "."
@@ -20,13 +21,18 @@ Variants {
 
         screen: modelData
         color: "transparent"
-        visible: ConfigService.dockEnabled && ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
+        readonly property string screenName: dockWindow.hasValidScreen ? ScreenGuard.safeScreenName(modelData, Quickshell.screens) : ""
+        readonly property var screenRect: dockWindow.hasValidScreen ? ScreenGuard.safeScreenRect(modelData, Quickshell.screens) : null
+        readonly property string ipcTarget: ScreenGuard.dockIpcTarget(modelData, Quickshell.screens)
+        readonly property string _inactiveIpcTarget: ScreenGuard.nextInactiveTarget()
+        visible: ConfigService.dockEnabled && dockWindow.hasValidScreen && ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)
 
         // DOCK-012: effective per-monitor profile for THIS output (overrides
         // merged over the global defaults; see MonitorProfiles.js). The
         // Variants model re-evaluates on hotplug, so a newly connected
         // output resolves its profile without a restart.
-        readonly property var monitorProfile: ConfigService.effectiveDockProfile(modelData ? modelData.name : "")
+        readonly property var monitorProfile: ConfigService.effectiveDockProfile(dockWindow.screenName)
         readonly property string edge: monitorProfile.edge
         readonly property bool isVertical: edge === "left" || edge === "right"
         readonly property bool isFloating: monitorProfile.floating
@@ -37,7 +43,7 @@ Variants {
         readonly property int iconSize: monitorProfile.iconSize
         // Revealed footprint: uses implicit surface size, never the animated Translate.
         readonly property var footprint: Intellihide.dockFootprint(
-            modelData ? { x: modelData.x, y: modelData.y, width: modelData.width, height: modelData.height } : null,
+            dockWindow.screenRect,
             edge, dockSurface.implicitWidth, dockSurface.implicitHeight, offset)
         readonly property bool intellihideObstructed: {
             if (!intellihide) return false;
@@ -179,7 +185,7 @@ Variants {
             + (dockWindow.unpinnedRunningApps ? dockWindow.unpinnedRunningApps.length : 0)
         readonly property real magnifyAxisHeadroom: ConfigService.dockMagnification
             ? Math.min(
-                Math.max(0, (dockWindow.modelData ? (dockWindow.isVertical ? dockWindow.modelData.height : dockWindow.modelData.width) : 1920)
+                Math.max(0, (dockWindow.screenRect ? (dockWindow.isVertical ? dockWindow.screenRect.height : dockWindow.screenRect.width) : 1920)
                     - (dockWindow.isVertical ? colLayout.implicitHeight : rowLayout.implicitWidth) - 48),
                 Magnification.maxGrowth(dockWindow._magnifyEntryCount, dockWindow.iconSize + 8,
                     ConfigService.dockMagnifyRadius, ConfigService.dockMagnifyMaxScale, Theme.spacingSmall))
@@ -297,8 +303,12 @@ Variants {
         }
 
         IpcHandler {
-            // First screen: `dock`; additional screens: `dock-<screen name>`.
-            target: (Quickshell.screens.length > 0 && Quickshell.screens[0] === dockWindow.modelData) ? "dock" : ("dock-" + (dockWindow.modelData ? dockWindow.modelData.name : "unknown"))
+            // First live screen: `dock`; additional live screens: `dock-<screen name>`.
+            // Disabled immediately when this delegate's screen leaves `Quickshell.screens`
+            // (e.g. Wayland compositor reconnect) so stale/placeholder delegates never
+            // collide on `dock` / `dock-<name>` or register `dock-{ NULL SCREEN }`.
+            enabled: dockWindow.hasValidScreen && dockWindow.ipcTarget.length > 0
+            target: dockWindow.ipcTarget.length > 0 ? dockWindow.ipcTarget : dockWindow._inactiveIpcTarget
             function focus(): bool { return dockWindow.requestKeyboardFocus(); }
             function release(): bool { dockWindow.releaseKeyboardFocus(); return true; }
         }
@@ -401,7 +411,7 @@ Variants {
 
         readonly property var unpinnedRunningApps: {
             const pinned = ApplicationService.pinnedApps || [];
-            const running = WindowService.getFilteredRunningAppIds(ConfigService.dockWindowFilter, dockWindow.modelData ? dockWindow.modelData.name : "") || [];
+            const running = WindowService.getFilteredRunningAppIds(ConfigService.dockWindowFilter, dockWindow.screenName) || [];
             const res = [];
             const seenCanon = {};
             for (let i = 0; i < running.length; i++) {
@@ -701,8 +711,8 @@ Variants {
                         iconColor: Theme.primary
                         backgroundColor: Theme.alpha(Theme.primary, 0.14)
                         tooltip: I18n.tr("dock.applicationsTooltip")
-                        active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
-                        onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
+                        active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === dockWindow.screenName)
+                        onClicked: ConfigService.toggleLauncher(dockWindow.hasValidScreen ? dockWindow.modelData : "")
                     }
                 }
 
@@ -755,8 +765,8 @@ Variants {
                         iconColor: Theme.foreground
                         backgroundColor: Theme.subtleFill
                         tooltip: I18n.tr("dock.settingsTooltip")
-                        active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
-                        onClicked: ConfigService.toggleSettings(dockWindow.modelData)
+                        active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === dockWindow.screenName)
+                        onClicked: ConfigService.toggleSettings(dockWindow.hasValidScreen ? dockWindow.modelData : "")
                     }
                 }
             }
@@ -780,8 +790,8 @@ Variants {
                         iconColor: Theme.primary
                         backgroundColor: Theme.alpha(Theme.primary, 0.14)
                         tooltip: I18n.tr("dock.applicationsTooltip")
-                        active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
-                        onClicked: ConfigService.toggleLauncher(dockWindow.modelData)
+                        active: ConfigService.launcherVisible && (ConfigService.launcherScreenName === "" || ConfigService.launcherScreenName === dockWindow.screenName)
+                        onClicked: ConfigService.toggleLauncher(dockWindow.hasValidScreen ? dockWindow.modelData : "")
                     }
                 }
 
@@ -834,8 +844,8 @@ Variants {
                         iconColor: Theme.foreground
                         backgroundColor: Theme.subtleFill
                         tooltip: I18n.tr("dock.settingsTooltip")
-                        active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === (dockWindow.modelData ? dockWindow.modelData.name : ""))
-                        onClicked: ConfigService.toggleSettings(dockWindow.modelData)
+                        active: ConfigService.settingsVisible && (ConfigService.settingsScreenName === "" || ConfigService.settingsScreenName === dockWindow.screenName)
+                        onClicked: ConfigService.toggleSettings(dockWindow.hasValidScreen ? dockWindow.modelData : "")
                     }
                 }
             }

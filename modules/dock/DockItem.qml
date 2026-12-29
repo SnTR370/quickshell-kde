@@ -54,7 +54,9 @@ Item {
     readonly property bool canMoveLeft: !isStack && isPinned && ApplicationService.canMovePinned(root.appId, "left")
     readonly property bool canMoveRight: !isStack && isPinned && ApplicationService.canMovePinned(root.appId, "right")
     // Filtered view for THIS dock surface's own screen (not the Dock-visibility monitor list).
-    readonly property string filterScreenName: (root.parentWindowRef && root.parentWindowRef.modelData) ? root.parentWindowRef.modelData.name : ""
+    readonly property string filterScreenName: (root.parentWindowRef && root.parentWindowRef.screenName !== undefined)
+        ? root.parentWindowRef.screenName
+        : ""
     readonly property var appWindows: WindowService.getFilteredWindowsForApp(root.appId, ConfigService.dockWindowFilter, root.filterScreenName)
     readonly property int windowCount: appWindows.length
     readonly property bool isCurrentAppActive: WindowService.activeWindowId !== "" && appWindows.some(w => WindowService.cleanWindowId(w.id) === WindowService.activeWindowId || w.id === WindowService.activeWindowId)

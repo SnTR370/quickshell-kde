@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import "../../services"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "."
 
 Variants {
@@ -16,7 +17,8 @@ Variants {
 
         screen: modelData
         color: "transparent"
-        visible: ConfigService.notificationsEnabled && NotificationService.activeToasts.length > 0
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
+        visible: toastWin.hasValidScreen && ConfigService.notificationsEnabled && NotificationService.activeToasts.length > 0
 
         anchors {
             top: true

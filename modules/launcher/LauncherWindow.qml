@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 import "../../components"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "LauncherGeometry.js" as LauncherGeometry
 import "."
 
@@ -21,20 +22,25 @@ Variants {
         required property var modelData
 
         screen: modelData
-        visible: ConfigService.launcherVisible && ConfigService.launcherScreenName !== "" && modelData.name === ConfigService.launcherScreenName
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
+        readonly property string screenName: launcherWin.hasValidScreen ? ScreenGuard.safeScreenName(modelData, Quickshell.screens) : ""
+        readonly property var screenRect: launcherWin.hasValidScreen ? ScreenGuard.safeScreenRect(modelData, Quickshell.screens) : null
+        visible: launcherWin.hasValidScreen && ConfigService.launcherVisible && ConfigService.launcherScreenName !== "" && launcherWin.screenName === ConfigService.launcherScreenName
         color: "transparent"
 
-        readonly property bool dockAvailableOnScreen: ConfigService.dockEnabled
+        readonly property bool dockAvailableOnScreen: launcherWin.hasValidScreen
+            && ConfigService.dockEnabled
             && ConfigService.isScreenAllowed(modelData, ConfigService.dockMonitors)
-        readonly property bool barVisibleOnScreen: ConfigService.barEnabled
+        readonly property bool barVisibleOnScreen: launcherWin.hasValidScreen
+            && ConfigService.barEnabled
             && ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)
-        readonly property var dockProfile: ConfigService.effectiveDockProfile(modelData ? modelData.name : "")
+        readonly property var dockProfile: ConfigService.effectiveDockProfile(launcherWin.screenName)
 
         readonly property var layoutSpec: LauncherGeometry.computeLayout({
             placement: ConfigService.launcherPlacement,
             scale: ConfigService.launcherScale,
-            screenWidth: modelData ? modelData.width : 1280,
-            screenHeight: modelData ? modelData.height : 800,
+            screenWidth: launcherWin.screenRect ? launcherWin.screenRect.width : 1280,
+            screenHeight: launcherWin.screenRect ? launcherWin.screenRect.height : 800,
             dockAvailable: launcherWin.dockAvailableOnScreen,
             dockProfile: launcherWin.dockProfile,
             bar: {

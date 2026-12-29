@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.SystemTray
 import "../core"
+import "../core/ScreenGuard.js" as ScreenGuard
 import "../kwin"
 import "../kwin/WindowFilter.js" as WindowFilter
 import "LayoutPresets.js" as LayoutPresets
@@ -198,7 +199,7 @@ Singleton {
     }
 
     function validateScreenOwnership() {
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         if (screens.length === 0) {
             root.settingsVisible = false;
             root.settingsScreenName = "";
@@ -210,63 +211,62 @@ Singleton {
         if (root.settingsVisible && root.settingsScreenName !== "") {
             let found = false;
             for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === root.settingsScreenName) {
+                if (ScreenGuard.safeScreenName(screens[i], screens) === root.settingsScreenName) {
                     found = true;
                     break;
                 }
             }
             if (!found) {
-                root.settingsScreenName = screens[0].name;
+                root.settingsScreenName = ScreenGuard.safeScreenName(screens[0], screens);
             }
         }
 
         if (root.launcherVisible && root.launcherScreenName !== "") {
             let found = false;
             for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === root.launcherScreenName) {
+                if (ScreenGuard.safeScreenName(screens[i], screens) === root.launcherScreenName) {
                     found = true;
                     break;
                 }
             }
             if (!found) {
-                root.launcherScreenName = screens[0].name;
+                root.launcherScreenName = ScreenGuard.safeScreenName(screens[0], screens);
             }
         }
     }
 
     function resolveScreenName(screenObjOrName) {
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         if (screens.length === 0) return "";
 
-        // 1. If screen object passed, verify it exists in Quickshell.screens
-        if (typeof screenObjOrName === "object" && screenObjOrName && screenObjOrName.name) {
-            for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === screenObjOrName.name) {
-                    return screenObjOrName.name;
-                }
+        // 1. If screen object passed, verify it exists in live Quickshell.screens
+        if (typeof screenObjOrName === "object" && screenObjOrName) {
+            const objName = ScreenGuard.safeScreenName(screenObjOrName, screens);
+            if (objName.length > 0) {
+                return objName;
             }
         }
 
-        // 2. If screen name string passed, verify it exists in Quickshell.screens
-        if (typeof screenObjOrName === "string" && screenObjOrName.length > 0) {
+        // 2. If screen name string passed, verify it exists in live Quickshell.screens
+        if (typeof screenObjOrName === "string" && screenObjOrName.length > 0 && !ScreenGuard.isPlaceholderScreenName(screenObjOrName)) {
             for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === screenObjOrName) {
+                if (ScreenGuard.safeScreenName(screens[i], screens) === screenObjOrName) {
                     return screenObjOrName;
                 }
             }
         }
 
-        // 3. Try KWin active output if it exists in Quickshell.screens
+        // 3. Try KWin active output if it exists in live Quickshell.screens
         if (KWinService.activeOutputName && KWinService.activeOutputName.length > 0) {
             for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === KWinService.activeOutputName) {
+                if (ScreenGuard.safeScreenName(screens[i], screens) === KWinService.activeOutputName) {
                     return KWinService.activeOutputName;
                 }
             }
         }
 
         // 4. Safe fallback: exactly the primary/first connected screen
-        return screens[0].name;
+        return ScreenGuard.safeScreenName(screens[0], screens);
     }
 
     function toggleLauncher(screenObjOrName) {
@@ -292,15 +292,16 @@ Singleton {
     }
 
     function isScreenAllowed(screenObj, filter) {
-        if (!screenObj) return false;
+        if (!ScreenGuard.isLiveScreen(screenObj, Quickshell.screens)) return false;
+        const name = ScreenGuard.safeScreenName(screenObj, Quickshell.screens);
         if (filter === "none") return false;
         if (!filter || filter === "all") return true;
         if (Array.isArray(filter)) {
             if (filter.length === 0) return true; // Safe fallback: empty list means all screens
-            return filter.indexOf(screenObj.name) !== -1;
+            return filter.indexOf(name) !== -1;
         }
         if (typeof filter === "string") {
-            if (filter === screenObj.name) return true;
+            if (filter === name) return true;
             // Legacy migration fallback for old configs containing "primary" or "default"
             if (filter === "primary" || filter === "default") return true;
         }
@@ -1209,10 +1210,10 @@ Singleton {
         if (target.length === 0) {
             return { changed: false, nextFilter: currentFilter, blockedLast: false };
         }
-        const screens = Quickshell.screens || [];
+        const screens = ScreenGuard.validScreens(Quickshell.screens);
         const connected = [];
         for (let i = 0; i < screens.length; i++) {
-            const name = screens[i] && screens[i].name ? String(screens[i].name).trim() : "";
+            const name = ScreenGuard.safeScreenName(screens[i], screens);
             if (name.length > 0 && connected.indexOf(name) === -1) {
                 connected.push(name);
             }

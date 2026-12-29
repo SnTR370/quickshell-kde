@@ -12,6 +12,22 @@
 //   - Privacy: reasons strictly about service ownership and plugin
 //     availability — NEVER accepts, inspects, stores, or logs clipboard data.
 
+// Pure host-activation predicate — intentionally NEVER reads `ctx.hostLoaded`
+// so `klipperHostLoader.active` can bind to it without creating a QML binding
+// cycle with `policyState` / `hostLoaded`.
+function shouldLoadHost(ctx) {
+    if (!ctx || typeof ctx !== "object") return false;
+    if (!ctx.isLiveKdeSession) return false;
+    if (ctx.externalOwnerActive) return false;
+    if (!ctx.enabled) return false;
+
+    var checked = ctx.ownerChecked === undefined ? true : Boolean(ctx.ownerChecked);
+    var checkOk = ctx.ownerCheckOk === undefined ? true : Boolean(ctx.ownerCheckOk);
+    if (!checked || !checkOk || ctx.hostFailed) return false;
+
+    return true;
+}
+
 function resolveMode(ctx) {
     if (!ctx || typeof ctx !== "object") {
         return {
@@ -69,9 +85,10 @@ function resolveMode(ctx) {
         };
     }
 
+    var wantHost = shouldLoadHost(ctx);
     return {
         mode: ctx.hostLoaded ? "hosted" : "starting",
-        shouldLoadHost: true,
+        shouldLoadHost: wantHost,
         canOpenHistory: Boolean(ctx.hostLoaded)
     };
 }

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 import "../../components"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "../dock/LivePreviewPolicy.js" as LivePreviewPolicy
 import "SettingsNavigation.js" as SettingsNav
 import "."
@@ -19,7 +20,10 @@ Variants {
         required property var modelData
 
         screen: modelData
-        visible: ConfigService.settingsVisible && ConfigService.settingsScreenName !== "" && modelData.name === ConfigService.settingsScreenName
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
+        readonly property string screenName: settingsWin.hasValidScreen ? ScreenGuard.safeScreenName(modelData, Quickshell.screens) : ""
+        readonly property var screenRect: settingsWin.hasValidScreen ? ScreenGuard.safeScreenRect(modelData, Quickshell.screens) : null
+        visible: settingsWin.hasValidScreen && ConfigService.settingsVisible && ConfigService.settingsScreenName !== "" && settingsWin.screenName === ConfigService.settingsScreenName
         color: "transparent"
 
         // Genuinely bounded centered desktop window (~1000x720 where screen
@@ -34,8 +38,8 @@ Variants {
         }
 
         readonly property var bounds: SettingsNav.windowBounds(
-            modelData ? modelData.width : 1280,
-            modelData ? modelData.height : 800,
+            settingsWin.screenRect ? settingsWin.screenRect.width : 1280,
+            settingsWin.screenRect ? settingsWin.screenRect.height : 800,
             ConfigService.settingsScale)
 
         implicitWidth: bounds.width

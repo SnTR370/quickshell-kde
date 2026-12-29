@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 import "../../components"
+import "../../services/core/ScreenGuard.js" as ScreenGuard
 import "."
 import "BarLayout.js" as BarLayout
 
@@ -49,7 +50,8 @@ Variants {
 
         screen: modelData
         color: "transparent"
-        visible: ConfigService.barEnabled && ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)
+        readonly property bool hasValidScreen: ScreenGuard.isLiveScreen(modelData, Quickshell.screens)
+        visible: ConfigService.barEnabled && barWindow.hasValidScreen && ConfigService.isScreenAllowed(modelData, ConfigService.barMonitors)
 
         readonly property string edge: ConfigService.barEdge
         readonly property bool isVertical: edge === "left" || edge === "right"
