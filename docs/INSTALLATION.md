@@ -90,6 +90,21 @@ Preview removal before committing to it:
 python3 installer/arena_installer.py uninstall --dry-run
 ```
 
+## Troubleshooting
+
+### Display brightness sliders snap back to 100% after a KWin crash
+
+- **Observed behavior:** After a KWin compositor crash/recovery in a live session (observed in installed `ab.0.1`), QS-KDE display brightness controls stopped taking effect for both displays — moving either the Top Bar or Control Center brightness slider immediately snapped back to `100%`, while native KDE brightness controls continued to work. Restarting QS-KDE alone did not clear the condition.
+- **Recovery procedure:** Stop QS-KDE, restart KDE's PowerDevil user service, and relaunch QS-KDE:
+
+```sh
+~/.local/bin/quickshell-kde kill
+systemctl --user restart plasma-powerdevil.service
+~/.local/bin/quickshell-kde
+```
+
+QS-KDE intentionally does not restart `plasma-powerdevil.service` or other KDE session services automatically.
+
 ## Development and validation
 
 The documented development tools include `qmllint`, `qmltestrunner`, Python `unittest`, `dbus-run-session`, Node.js for pure JS tests, and KWin virtual-compositor rigs. Building the optional bridge plugin requires CMake (`>= 3.21`), a C++17 compiler, and compatible Qt 6 (`>= 6.6`) `Qml`/`DBus` development headers matching Quickshell's Qt 6 line. See [DEVELOPMENT.md](../DEVELOPMENT.md), [AGENTS.md](../AGENTS.md) and the [bridge guide](../services/kwin/bridge/README.md).
