@@ -1,5 +1,26 @@
 # Changelog
 
+## ab.0.2 & Arena Manager v0.1.2 — 2026-12-30
+
+Daily Experience Update (`alpha-beta` development preview) together with **Arena Manager v0.1.2**. **This is a development preview, not a universally certified stable production release.** See [`docs/releases/ab.0.2.md`](docs/releases/ab.0.2.md) ([Türkçe](docs/releases/ab.0.2.tr.md)) and [`docs/releases/arena-manager-v0.1.2.md`](docs/releases/arena-manager-v0.1.2.md) ([Türkçe](docs/releases/arena-manager-v0.1.2.tr.md)).
+
+### Added & Improved — QS-KDE `ab.0.2`
+
+- **Native Super (Meta) Launcher Shortcut & Super+V Clipboard History (`services/kwin/scripts/kwin-super-launcher.py`, `services/kwin/ShortcutService.qml`, `services/kwin/ShortcutState.js`, `services/clipboard/`):** Added opt-in standalone Super toggle via native KDE `KGlobalAccel` preserving `Alt+F1`/`Meta+1..9`/`Meta+V`, collision-free component loading/teardown avoiding the upstream `kglobalacceld 6.8.4` use-after-free crash, session-global XDG state (`~/.local/state/quickshell-kde/`) with atomic backups, `flock` locking, copy-only legacy migration, honest toggle state on failure, and lazy non-competing native KDE Klipper hosting for `Super+V` with zero clipboard logging.
+- **Native Notification Center (`modules/notifications/NotificationCenterPopup.qml`, `modules/bar/NotificationsModule.qml`, `services/notifications/NotificationHistory.js`):** Added chronological, app-grouped Notification Center reusing the existing notification backend with unread badges, individual/group/clear-all dismissal, supported actions, Do Not Disturb, Top Bar indicator + Control Center entry, session-local bounded history, explicit millisecond expiration units, and zero notification content logging.
+- **Independent Top Bar Module Visibility (`services/config/BarModules.js`, `modules/settings/TopBarPage.qml`):** Independent persistent visibility toggles for all 12 Top Bar modules leaving zero empty gaps and preserving underlying services/Control Center equivalents.
+- **Launcher Experience (`modules/launcher/`, `modules/settings/LauncherPage.qml`):** Added dedicated Launcher settings with Screen-Centered and Dock-Attached placement (with automatic fallback), independent scale and background opacity, refined grid/search layout, and 2-line wrapping with tooltips.
+- **Unified Surface Appearance (`services/config/SurfaceAppearance.js`, `components/Surface.qml`, `modules/`):** Added Global Opacity with independent per-surface overrides, one-click Apply to All Surfaces / Follow Global, standardized single-layer outer glass alpha composition across all shell surfaces, and lossless `ab.0.1` config migration.
+- **English & Turkish Localization (`services/i18n/`):** Added centralized EN/TR localization following the KDE/Qt system locale by default, localized `.desktop` metadata parsing, and locale-aware date/time formatting.
+- **Local-First Media Selection & Shared Slider Fix (`services/mpris/MprisPolicy.js`, `services/mpris/MprisService.qml`, `components/Slider.qml`, `components/SliderMath.js`):** Added deterministic local-first MPRIS policy retaining paused local players over KDE Connect with capability-gated controls and zero binding loops, and fixed pointer grab loss during out-of-bounds slider drags.
+- **Wayland Reconnect & Logging Resilience (`services/core/ScreenGuard.js`, `modules/dock/Dock.qml`, `services/clipboard/ClipboardService.qml`, `services/core/Log.js`):** Guarded shell surfaces and Dock IPC handlers against dangling/placeholder screens during Wayland reconnects, removed `ClipboardService` `policyState` binding loop, and added explicit ISO UTC offsets to QML log timestamps.
+
+### Added & Improved — Arena Manager `v0.1.2`
+
+- **Decoupled channel-aware shell discovery (`installer/arena_releases.py`):** Paginated release discovery decoupled from repository-wide GitHub Latest so `ab.0.2` is offered as the recommended upgrade over `ab.0.1` regardless of GitHub's `prerelease` flag or Arena Manager being GitHub Latest.
+- **Strictly read-only Preview Plan (`installer/arena_qml/Main.qml`, `installer/arena_qml/ReleasesPage.qml`):** Dry-run preview never modifies install state, stops the shell, enables autostart, or runs an update.
+- **Managed Super shortcut cleanup (`installer/arena_installer.py`):** Uninstall and `ab.0.2 → ab.0.1` rollback cleanly unregister QS-KDE's managed Super shortcut and restore the user's backed-up KDE Meta binding before mutating release trees.
+
 ## ab.0.1 — 2026-12-28
 
 Product Experience & Native Quick Interactions Pre-Release (Alpha/Beta), continuing from `ab.0.03v` (`1034b5a`). **This is a pre-release, not a universally certified stable production release.**

@@ -6,7 +6,7 @@
 
 A customizable desktop shell for KDE Plasma 6 on KWin Wayland, built with Quickshell.
 
-[**Download Arena Manager (AppImage)**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.1) · [Shell Release `ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Showcase](docs/assets/showcase/README.md) · [Installation](#getting-started) · [Documentation](#documentation) · [Türkçe](README.tr.md)
+[**Download Arena Manager (AppImage)**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.2) · [Shell Release `ab.0.2`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.2) · [Showcase](docs/assets/showcase/README.md) · [Installation](#getting-started) · [Documentation](#documentation) · [Türkçe](README.tr.md)
 
 <img src="docs/assets/showcase/desktop.webp" alt="QS-KDE desktop with a translucent floating top bar and a centered dock" width="100%">
 
@@ -73,23 +73,23 @@ The goal is a modern desktop that feels like your own, without rebuilding system
 
 ### Install with Arena Manager (Recommended)
 
-Download [**Arena Manager v0.1.1**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.1) ([`QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.1/QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage) and [`.sha256`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.1/QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage.sha256)) to install, update, roll back, repair, or uninstall official QS-KDE releases graphically without cloning the repository:
+Download [**Arena Manager v0.1.2**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.2) ([`QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.2/QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage) and [`.sha256`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.2/QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage.sha256)) to install, update, roll back, repair, or uninstall official QS-KDE releases graphically without cloning the repository:
 
 ```sh
-sha256sum -c QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage.sha256
-chmod +x QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
-./QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
+sha256sum -c QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage.sha256
+chmod +x QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage
+./QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage
 ```
 
 - **Supported scope:** `x86_64` Linux (`glibc >= 2.35`), verified on Arch Linux with KDE Plasma 6 and KWin Wayland. Universal Linux distribution compatibility is not claimed.
-- **Desktop shell requirements:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 and KWin Wayland. The recommended shell release is [`ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) (source-only; optional native KWin event bridge built locally).
+- **Desktop shell requirements:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 and KWin Wayland. The recommended shell development preview is [`ab.0.2`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.2) (source-only; optional native KWin event bridge built locally; existing `ab.0.1` user configurations are preserved).
 
 ### Manual CLI installation (Advanced users)
 
-Check your environment and preview an install directly from the pinned `ab.0.1` source tag before making any changes:
+Check your environment and preview an install directly from the pinned `ab.0.2` source tag before making any changes:
 
 ```sh
-git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
+git clone --branch ab.0.2 https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
 ./install.sh --dry-run
@@ -99,14 +99,14 @@ Follow the [installation guide](docs/INSTALLATION.md) for installation and recov
 
 ## Release status
 
-The ab.0.1 release passed maintainer acceptance on the dual-display test desktop. Its safe automated discovery reported 703 passing tests, 48 opt-in runtime tests skipped and no failures or errors. This is not certification for every GPU, distribution or hardware combination.
+`ab.0.2` (`alpha-beta` development preview) passed physical maintainer acceptance on the dual-display Arch Linux / KDE Plasma 6 / KWin Wayland desktop, along with safe-by-default automated regression tests, Qt 6 `qmllint`, and isolated nested `kwin_wayland --virtual` synthetic-Super verification. This is not certification for every GPU, distribution or hardware combination.
 
-Some compositor, hardware and visual limitations remain, including inconsistent opacity on certain popup surfaces. See the [release notes](docs/releases/ab.0.1.md) before relying on QS-KDE as your only panel setup.
+See the [ab.0.2 release notes](docs/releases/ab.0.2.md) and [Arena Manager v0.1.2 release notes](docs/releases/arena-manager-v0.1.2.md) before relying on QS-KDE as your only panel setup.
 
 ## Documentation
 
 - [Configuration](docs/CONFIGURATION.md) · [Module reference](docs/MODULES.md) · [Architecture](docs/ARCHITECTURE.md)
-- [Release notes](docs/releases/ab.0.1.md) · [Changelog](CHANGELOG.md)
+- [Release notes (`ab.0.2`)](docs/releases/ab.0.2.md) · [Arena Manager (`v0.1.2`)](docs/releases/arena-manager-v0.1.2.md) · [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/SnTR370/quickshell-kde/issues)
 
 ---

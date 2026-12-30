@@ -2058,23 +2058,50 @@ console.log(JSON.stringify({
 # PHASE 9 — RELEASE METADATA & ARENA PACKAGING INCLUSION
 # =============================================================================
 class TestReleaseMetadataAndPackaging(unittest.TestCase):
-    def test_01_release_json_and_bilingual_notes(self):
+    def test_01_release_json_readmes_and_bilingual_notes(self):
         meta = json.loads(read("release.json"))
         self.assertEqual(meta["version"], "ab.0.2")
         self.assertEqual(meta["channel"], "alpha-beta")
         self.assertIs(meta["prerelease"], True)
         self.assertEqual(meta["min_installer_schema"], 1)
         self.assertIn("linux", meta["platforms"])
-        self.assertTrue(os.path.isfile(os.path.join(REPO, "docs/releases/ab.0.2.md")))
-        self.assertTrue(os.path.isfile(os.path.join(REPO, "docs/releases/ab.0.2.tr.md")))
-        self.assertIn("ab.0.2", read("docs/releases/ab.0.2.md"))
-        self.assertIn("ab.0.2", read("docs/releases/ab.0.2.tr.md"))
+        self.assertEqual(meta["quickshell_min"], "0.3.2")
+
+        # Bilingual release notes for both QS-KDE ab.0.2 and Arena Manager v0.1.2
+        for rel, token in (
+            ("docs/releases/ab.0.2.md", "ab.0.2"),
+            ("docs/releases/ab.0.2.tr.md", "ab.0.2"),
+            ("docs/releases/arena-manager-v0.1.2.md", "v0.1.2"),
+            ("docs/releases/arena-manager-v0.1.2.tr.md", "v0.1.2"),
+        ):
+            self.assertTrue(os.path.isfile(os.path.join(REPO, rel)), f"Missing release notes: {rel}")
+            self.assertIn(token, read(rel))
+
+        # English & Turkish READMEs must lead with Arena Manager v0.1.2 AppImage
+        # as primary download and keep shell release ab.0.2 as secondary link.
+        for rel, primary_text in (
+            ("README.md", "Download Arena Manager (AppImage)"),
+            ("README.tr.md", "Arena Manager'ı İndir (AppImage)"),
+        ):
+            txt = read(rel)
+            idx_mgr = txt.find(primary_text)
+            idx_mgr_tag = txt.find("releases/tag/arena-manager-v0.1.2")
+            idx_shell_tag = txt.find("releases/tag/ab.0.2")
+            self.assertNotEqual(idx_mgr, -1, f"{rel} missing primary CTA")
+            self.assertNotEqual(idx_mgr_tag, -1, f"{rel} missing arena-manager-v0.1.2 link")
+            self.assertNotEqual(idx_shell_tag, -1, f"{rel} missing ab.0.2 secondary link")
+            self.assertLess(idx_mgr_tag, idx_shell_tag, f"{rel} must list Arena Manager before shell release")
+            self.assertIn("QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage", txt)
+            self.assertIn("QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage.sha256", txt)
+            self.assertIn("docs/assets/showcase/desktop.webp", txt)
 
     def test_02_arena_installer_packages_all_new_ab02_runtime_files(self):
         arena = load_py_module("arena_installer_pkg_check", "installer/arena_installer.py")
         required_runtime_files = [
             "components/SliderMath.js",
+            "modules/bar/NotificationsModule.qml",
             "modules/launcher/LauncherGeometry.js",
+            "modules/notifications/NotificationCenterPopup.qml",
             "modules/settings/LauncherPage.qml",
             "services/clipboard/ClipboardPolicy.js",
             "services/clipboard/ClipboardService.qml",
@@ -2082,6 +2109,7 @@ class TestReleaseMetadataAndPackaging(unittest.TestCase):
             "services/clipboard/qmldir",
             "services/config/BarModules.js",
             "services/config/SurfaceAppearance.js",
+            "services/core/ScreenGuard.js",
             "services/i18n/I18n.qml",
             "services/i18n/LocaleEngine.js",
             "services/i18n/qmldir",
@@ -2092,6 +2120,7 @@ class TestReleaseMetadataAndPackaging(unittest.TestCase):
             "services/kwin/scripts/kwin-super-launcher.py",
             "services/kwin/scripts/qs-kde-launcher-toggle.sh",
             "services/mpris/MprisPolicy.js",
+            "services/notifications/NotificationHistory.js",
         ]
         for rel in required_runtime_files:
             full = os.path.join(REPO, rel)
@@ -2100,6 +2129,94 @@ class TestReleaseMetadataAndPackaging(unittest.TestCase):
                 arena.is_excluded_source(rel),
                 f"Arena Installer must NOT exclude runtime file {rel}",
             )
+
+        # Local AppImage build caches/artifacts must never enter shell releases
+        for excluded in (
+            "dist-appimage/QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage",
+            ".build-venv/bin/python",
+            ".build-tools/appimagetool-x86_64.AppImage",
+        ):
+            self.assertTrue(arena.is_excluded_source(excluded), f"Must exclude {excluded}")
+
+    def test_03_ab01_to_ab02_upgrade_preserves_user_config_and_rollback(self):
+        """Verify existing ab.0.1 user configuration files survive an upgrade to
+        ab.0.2 and a rollback back to ab.0.1 completely untouched."""
+        arena = load_py_module("arena_installer_upgrade_cfg", "installer/arena_installer.py")
+        with tempfile.TemporaryDirectory(prefix="qskde-ab01-ab02-upgrade-") as tmp:
+            env = {
+                "HOME": tmp,
+                "XDG_DATA_HOME": os.path.join(tmp, ".local", "share"),
+                "XDG_CONFIG_HOME": os.path.join(tmp, ".config"),
+                "XDG_STATE_HOME": os.path.join(tmp, ".local", "state"),
+            }
+            paths = arena.Paths(env)
+
+            # Seed existing ab.0.1 user configuration before install/upgrade
+            os.makedirs(paths.user_config_dir, exist_ok=True)
+            bar_cfg_path = os.path.join(paths.user_config_dir, "bar_config.json")
+            dock_cfg_path = os.path.join(paths.user_config_dir, "dock_config.json")
+            bar_raw = json.dumps({"opacity": 0.55, "controlCenterOpacity": 0.92, "height": 34}, indent=2) + "\n"
+            dock_raw = json.dumps({"opacity": 0.62, "iconSize": 48, "monitors": ["eDP-1"]}, indent=2) + "\n"
+            with open(bar_cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(bar_raw)
+            with open(dock_cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(dock_raw)
+
+            # Minimal valid ab.0.1 source tree (upgraded into real repo ab.0.2)
+            src_01 = os.path.join(tmp, "src-ab01")
+            os.makedirs(src_01, exist_ok=True)
+            with open(os.path.join(src_01, "shell.qml"), "w", encoding="utf-8") as fh:
+                fh.write("import QtQuick\nItem {}\n")
+            with open(os.path.join(src_01, "release.json"), "w", encoding="utf-8") as fh:
+                json.dump(
+                    {"version": "ab.0.1", "min_installer_schema": 1, "platforms": ["linux"], "quickshell_min": "0.3.2"},
+                    fh,
+                )
+
+            parser = arena.build_parser()
+
+            # 1. Install ab.0.1
+            args_01 = parser.parse_args(["install", src_01, "--allow-incompatible"])
+            self.assertEqual(arena.cmd_install(args_01, paths), arena.EXIT_OK)
+            self.assertEqual(os.readlink(paths.current), os.path.join("releases", "ab.0.1"))
+
+            # 2. Dry-run update to real ab.0.2 checkout must not mutate pointer or configs
+            args_dry = parser.parse_args(["update", REPO, "--dry-run", "--allow-incompatible"])
+            self.assertEqual(arena.cmd_install(args_dry, paths), arena.EXIT_OK)
+            self.assertEqual(os.readlink(paths.current), os.path.join("releases", "ab.0.1"))
+
+            # 3. Real update to real ab.0.2 checkout
+            args_02 = parser.parse_args(["update", REPO, "--allow-incompatible"])
+            self.assertEqual(arena.cmd_install(args_02, paths), arena.EXIT_OK)
+            self.assertEqual(os.readlink(paths.current), os.path.join("releases", "ab.0.2"))
+            self.assertTrue(
+                os.path.isfile(os.path.join(paths.release_path("ab.0.2"), "services", "core", "ScreenGuard.js"))
+            )
+            self.assertTrue(
+                os.path.isfile(
+                    os.path.join(
+                        paths.release_path("ab.0.2"),
+                        "modules",
+                        "notifications",
+                        "NotificationCenterPopup.qml",
+                    )
+                )
+            )
+            # User configs preserved verbatim
+            with open(bar_cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), bar_raw)
+            with open(dock_cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), dock_raw)
+
+            # 4. Rollback back to ab.0.1 preserves user configs verbatim
+            args_rb = parser.parse_args(["rollback"])
+            with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": ""}, clear=False):
+                self.assertEqual(arena.cmd_rollback(args_rb, paths), arena.EXIT_OK)
+            self.assertEqual(os.readlink(paths.current), os.path.join("releases", "ab.0.1"))
+            with open(bar_cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), bar_raw)
+            with open(dock_cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), dock_raw)
 
 
 if __name__ == "__main__":

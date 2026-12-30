@@ -6,7 +6,7 @@
 
 Quickshell ile geliştirilen, KDE Plasma 6 ve KWin Wayland için özelleştirilebilir masaüstü kabuğu.
 
-[**Arena Manager'ı İndir (AppImage)**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.1) · [`ab.0.1` Kabuk Sürümü](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) · [Görseller](docs/assets/showcase/README.md) · [Kurulum](#başlangıç) · [Belgeler](#belgeler) · [English](README.md)
+[**Arena Manager'ı İndir (AppImage)**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.2) · [`ab.0.2` Kabuk Sürümü](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.2) · [Görseller](docs/assets/showcase/README.md) · [Kurulum](#başlangıç) · [Belgeler](#belgeler) · [English](README.md)
 
 <img src="docs/assets/showcase/desktop.webp" alt="Saydam yüzen üst bar ve ortalanmış dock ile QS-KDE masaüstü" width="100%">
 
@@ -73,23 +73,23 @@ Amaç, çalışan sistem servislerini baştan yazmadan sana ait hissettiren mode
 
 ### Arena Manager ile Kurulum (Önerilen)
 
-Depo klonlamadan resmi QS-KDE sürümlerini grafiksel olarak kurmak, güncellemek, geri almak, onarmak veya kaldırmak için [**Arena Manager v0.1.1**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.1) sürümünü ([`QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.1/QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage) ve [`.sha256`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.1/QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage.sha256)) indir:
+Depo klonlamadan resmi QS-KDE sürümlerini grafiksel olarak kurmak, güncellemek, geri almak, onarmak veya kaldırmak için [**Arena Manager v0.1.2**](https://github.com/SnTR370/quickshell-kde/releases/tag/arena-manager-v0.1.2) sürümünü ([`QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.2/QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage) ve [`.sha256`](https://github.com/SnTR370/quickshell-kde/releases/download/arena-manager-v0.1.2/QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage.sha256)) indir:
 
 ```sh
-sha256sum -c QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage.sha256
-chmod +x QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
-./QS-KDE-Arena-Manager-0.1.1-x86_64.AppImage
+sha256sum -c QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage.sha256
+chmod +x QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage
+./QS-KDE-Arena-Manager-0.1.2-x86_64.AppImage
 ```
 
 - **Desteklenen kapsam:** `x86_64` Linux (`glibc >= 2.35`); Arch Linux, KDE Plasma 6 ve KWin Wayland üzerinde doğrulandı. Tüm Linux dağıtımları için evrensel uyumluluk iddia edilmez.
-- **Masaüstü kabuğu gereksinimleri:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 ve KWin Wayland. Önerilen kabuk sürümü [`ab.0.1`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.1) (yalnızca kaynak kod; isteğe bağlı yerel KWin olay köprüsü yerel olarak derlenir).
+- **Masaüstü kabuğu gereksinimleri:** Quickshell 0.3.2+, Qt 6, Python 3.9+, KDE Plasma 6 ve KWin Wayland. Önerilen kabuk geliştirme ön sürümü [`ab.0.2`](https://github.com/SnTR370/quickshell-kde/releases/tag/ab.0.2) (yalnızca kaynak kod; isteğe bağlı yerel KWin olay köprüsü yerel olarak derlenir; mevcut `ab.0.1` kullanıcı yapılandırmaları korunur).
 
 ### Manuel CLI Kurulumu (İleri düzey kullanıcılar)
 
-Değişiklik yapmadan önce doğrudan sabitlenmiş `ab.0.1` kaynak etiketinden ortamını kontrol et ve kurulum planını önizle:
+Değişiklik yapmadan önce doğrudan sabitlenmiş `ab.0.2` kaynak etiketinden ortamını kontrol et ve kurulum planını önizle:
 
 ```sh
-git clone --branch ab.0.1 https://github.com/SnTR370/quickshell-kde.git
+git clone --branch ab.0.2 https://github.com/SnTR370/quickshell-kde.git
 cd quickshell-kde
 python3 installer/arena_installer.py doctor
 ./install.sh --dry-run
@@ -99,14 +99,14 @@ Kurulum ve kurtarma için [kurulum kılavuzuna](docs/INSTALLATION.md), komut ayr
 
 ## Sürüm durumu
 
-ab.0.1, geliştiricinin çift monitörlü masaüstünde kabul testlerinden geçti. Güvenli otomatik test taramasında 703 test başarılı oldu, 48 isteğe bağlı çalışma zamanı testi atlandı ve hiçbir hata veya başarısızlık görülmedi. Bu, her ekran kartı, dağıtım veya donanım bileşimi için sertifika değildir.
+`ab.0.2` (`alpha-beta` geliştirme ön sürümü), çift monitörlü Arch Linux / KDE Plasma 6 / KWin Wayland masaüstünde fiziksel kabul testlerinden; ayrıca güvenli varsayılan otomatik test paketinden, Qt 6 `qmllint` kontrolünden ve yalıtılmış `kwin_wayland --virtual` sentetik Super doğrulamasından geçti. Bu, her ekran kartı, dağıtım veya donanım bileşimi için sertifika değildir.
 
-Bazı bileştirici, donanım ve görsel sınırlamalar, belirli popup yüzeylerindeki opaklık tutarsızlıkları dahil, devam ediyor. QS-KDE'yi tek panel düzenin olarak kullanmadan önce [sürüm notlarını](docs/releases/ab.0.1.md) incele.
+QS-KDE'yi tek panel düzenin olarak kullanmadan önce [ab.0.2 sürüm notlarını](docs/releases/ab.0.2.tr.md) ve [Arena Manager v0.1.2 sürüm notlarını](docs/releases/arena-manager-v0.1.2.tr.md) incele.
 
 ## Belgeler
 
 - [Yapılandırma](docs/CONFIGURATION.md) · [Modül referansı](docs/MODULES.md) · [Mimari](docs/ARCHITECTURE.md)
-- [Sürüm notları](docs/releases/ab.0.1.md) · [Değişiklik günlüğü](CHANGELOG.md)
+- [Sürüm notları (`ab.0.2`)](docs/releases/ab.0.2.tr.md) · [Arena Manager (`v0.1.2`)](docs/releases/arena-manager-v0.1.2.tr.md) · [Değişiklik günlüğü](CHANGELOG.md)
 - [Katkıda bulunma](CONTRIBUTING.md) · [Hata bildir](https://github.com/SnTR370/quickshell-kde/issues)
 
 ---

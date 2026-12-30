@@ -329,6 +329,7 @@ def build_appimage(
 
         tool_env = dict(os.environ)
         tool_env["ARCH"] = "x86_64"
+        tool_env["APPIMAGELAUNCHER_DISABLE"] = "1"
         tool_cmd = [
             str(appimagetool_path),
             "--appimage-extract-and-run",
@@ -363,7 +364,9 @@ def smoke_test_appimage(artifact_path: Path) -> None:
         env["XDG_DATA_HOME"] = os.path.join(tmp, ".local", "share")
         env["XDG_CONFIG_HOME"] = os.path.join(tmp, ".config")
         env["XDG_CACHE_HOME"] = os.path.join(tmp, ".cache")
+        env["XDG_STATE_HOME"] = os.path.join(tmp, ".local", "state")
         env["QT_QPA_PLATFORM"] = "offscreen"
+        env["APPIMAGELAUNCHER_DISABLE"] = "1"
 
         ver = subprocess.run(
             [str(artifact_path), "--appimage-extract-and-run", "--version"],
@@ -402,7 +405,7 @@ def smoke_test_appimage(artifact_path: Path) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Build QS-KDE Arena Manager x86_64 AppImage")
-    parser.add_argument("--version", default="0.1.1", help="Arena Manager version (e.g. 0.1.1)")
+    parser.add_argument("--version", default="0.1.2", help="Arena Manager version (e.g. 0.1.2)")
     parser.add_argument("--output-dir", default="dist-appimage", help="Output directory")
     parser.add_argument("--appimagetool", required=True, help="Path to pinned appimagetool-x86_64.AppImage")
     parser.add_argument("--skip-smoke-test", action="store_true")

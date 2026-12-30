@@ -10,3 +10,8 @@
 # Python cache
 __pycache__/
 *.py[cod]
+
+# Local Arena Manager AppImage build outputs & caches
+dist-appimage/
+.build-venv/
+.build-tools/

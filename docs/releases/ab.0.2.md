@@ -1,46 +1,54 @@
-## ab.0.2 — Daily Experience Update (Alpha-Beta Development Preview)
+## QS-KDE ab.0.2 — Daily Experience Update (Alpha-Beta Development Preview)
 
 Your desktop, your layout.
 
-> **Development preview notice:** `ab.0.2` is an `alpha-beta` development preview built on top of `ab.0.1` and validated on KDE Plasma 6 / KWin Wayland. It is not a universally certified stable production release.
+> **Development preview notice:** `ab.0.2` is an `alpha-beta` development preview validated on KDE Plasma 6 / KWin Wayland. It is not a universally certified stable production release.
 
-`ab.0.2` focuses on daily usability refinements reported directly from everyday desktop use: native keyboard & clipboard integration, per-module Top Bar control, a customizable and polished Launcher, unified surface opacity, English & Turkish localization, deterministic local-first media selection, reliable slider dragging, and safer Arena Manager dry-run previews.
+`ab.0.2` builds directly on daily desktop feedback from `ab.0.1`, adding native keyboard and clipboard integration, a native Notification Center, per-module Top Bar control, a customizable Launcher, consistent glass surface opacity, English & Turkish localization, local-first media selection, uninterrupted slider dragging, and compositor-reconnect resilience.
 
 ---
 
 ### What's New
 
 - **Native Super (Meta) Launcher Shortcut & Super+V Clipboard History**
-  - Opt-in standalone **Super** (press-and-release alone) toggles the Launcher on the active monitor regardless of Top Bar visibility via KDE's native `KGlobalAccel` (`Qt::Key_Meta`), preserving combinations such as `Meta+1..9` and `Meta+V`. Conflicting prior Meta bindings are backed up and cleanly restored when disabled.
-  - Native **Super+V** clipboard history restored without requiring Plasma panels or a visible Top Bar by lazily loading KDE's own `libklipper.so.6` (`org.kde.plasma.private.clipboard`) only when `org.kde.klipper` has no D-Bus owner. No duplicate clipboard daemon; clipboard contents are never read or logged.
-- **Independent Top Bar Module Visibility**
-  - Show or hide every Top Bar module independently (`Application Launcher`, `Workspaces`, `Clock & Calendar`, `Media Player`, `System Tray`, `Network`, `Battery`, `Volume`, `Brightness`, `Control Center`, `Power Menu`) in **Settings → Top Bar → Top Bar Modules**.
-  - Hidden modules leave zero empty layout gaps and never disable underlying system services or Control Center equivalents.
+  - Opt-in standalone **Super** (press-and-release alone) toggles the Launcher on the active monitor regardless of Top Bar visibility via KDE's native `KGlobalAccel` (`Qt::Key_Meta`), preserving combinations such as `Alt+F1`, `Meta+1..9`, and `Meta+V`.
+  - Prior Meta bindings are backed up atomically in session-global XDG state (`~/.local/state/quickshell-kde/`) with file locking and restored on disable, uninstall, or Arena rollback to `ab.0.1`. Registration and teardown avoid triggering the upstream `kglobalacceld 6.8.4` duplicate-action use-after-free bug.
+  - Native **Super+V** clipboard history works without Plasma panels or a visible Top Bar by loading KDE's own `libklipper.so.6` (`org.kde.plasma.private.clipboard`) only when `org.kde.klipper` has no D-Bus owner. No duplicate clipboard daemon; clipboard contents are never read or logged.
+- **Native Notification Center**
+  - Dedicated chronological Notification Center popup reusing QS-KDE's existing notification backend (no competing notification server) with app grouping, unread indicators, individual/group/clear-all dismissal, supported notification actions, expandable cards, scrolling, empty state, and Do Not Disturb.
+  - Accessible from an optional Top Bar indicator (with unread badge) and from the Control Center even when the Top Bar indicator is hidden. Session-local bounded history; temporary toast expiration never erases history; notification contents are never logged.
+- **Independent Top Bar Module Visibility (12 Modules)**
+  - Independently show or hide every Top Bar module (`Application Launcher`, `Workspaces`, `Clock & Calendar`, `Media Player`, `System Tray`, `Network`, `Battery`, `Volume`, `Brightness`, `Notification Center`, `Control Center`, `Power Menu`) in **Settings → Top Bar**.
+  - Hidden modules leave zero layout gaps and keep underlying services and Control Center equivalents active.
 - **Launcher Experience & Settings Category**
-  - New **Settings → Launcher** category with **Screen-Centered** and **Dock-Attached** placement (respecting dock edge, monitor, per-monitor profiles, and margins, with automatic screen-centered fallback when the dock is unavailable), independent scale (`80–130%`), independent background opacity, and Super key integration.
-  - Visual polish across dark, light, and translucent glass themes: refined spacing, search field, even responsive app grid, 2-line wrapping with tooltips for long app names, and cleaner category/session footer alignment.
-- **Unified Surface Appearance (Global Opacity)**
-  - New **Global Surface Opacity** control under **Settings → Appearance** affecting Top Bar, Dock, Launcher, Control Center, popups, Calendar, Media popup, context menus, Dock previews, OSD, notifications, tooltips, and Shell Settings.
-  - Independent per-surface overrides with one-click **Apply to All Surfaces** reset and **Follow Global** controls, plus independent Shell Settings scale. Existing `ab.0.1` saved opacity and size preferences migrate without silent resets.
-- **English & Turkish Localization Foundation**
-  - Respects the active KDE/Qt system locale by default (`en` / `tr`, English fallback for other locales) with an explicit language override in **Settings → Appearance**.
-  - Translates Launcher, Settings, Top Bar, module popups, Control Center, context menus, tooltips, and status messages, reads localized `.desktop` metadata (`Name`, `GenericName`, `Comment`, `Keywords`), and formats dates/times using the active locale.
+  - New **Settings → Launcher** category supporting **Screen-Centered** and **Dock-Attached** placement (respecting dock orientation, monitor, per-monitor profiles, and margins, with automatic centered fallback), independent scale (`80–130%`), independent background opacity, and Super key settings.
+  - Refined spacing, search bar, responsive app grid, 2-line wrapping with tooltips for long names, and theme polish across dark, light, and translucent glass themes.
+- **Unified Surface Appearance (Global Opacity & Per-Surface Overrides)**
+  - Centralized **Global Surface Opacity** under **Settings → Appearance** with consistent outer glass rendering (eliminating unintended double-layer alpha accumulation) across Top Bar, Dock, Launcher, Control Center, Notification Center, quick popups, Calendar, Media popup, context menus, window previews, tray overflow, notifications, and Shell Settings.
+  - Independent per-surface opacity and size overrides plus one-click **Apply to All Surfaces** / **Follow Global**. Existing `ab.0.1` saved opacity and size preferences migrate without silent resets.
+- **English & Turkish Localization**
+  - Follows the active KDE/Qt system locale by default (`en` / `tr`, English fallback for other locales) with an explicit language selector in **Settings → Appearance**.
+  - Covers Launcher, Settings, Top Bar, Notification Center, Control Center, popups, context menus, tooltips, status/error messages, locale-aware date/time formatting, and localized `.desktop` metadata.
 - **Local-First Media Source Policy (MPRIS & KDE Connect)**
-  - Prefers local MPRIS players by default and retains the selected local player when playback pauses instead of jumping unexpectedly to a remote KDE Connect phone player.
-  - Shared selected source across Top Bar, Media popup, and Control Center, with explicit source selector chips (`Local` / `Remote` / `Auto`) and an optional setting to let remote players participate automatically.
-- **Shared Slider Interaction Fix**
-  - Fixed pointer grab loss in `components/Slider.qml` (`preventStealing: true`, drag-state isolation from async PipeWire/Brightness echoes, proper release/cancellation handling, clamping, deduplicated updates, and keyboard/wheel support) so dragging continues smoothly even when the cursor moves outside slider bounds.
-- **Arena Manager v0.1.2 Safety & Discovery Improvements**
-  - **Preview Plan (Dry-Run)** is now strictly read-only (`Close` only — never mutates installation state, stops the shell, or enables autostart).
-  - Decoupled channel-aware shell discovery ensures `ab.0.2` (`alpha-beta` development preview) is discovered as the recommended upgrade over `ab.0.1` regardless of GitHub's `prerelease` checkbox or whether Arena Manager is the repository's GitHub Latest release, while honestly distinguishing Development Preview from future Stable releases.
+  - Prefers local MPRIS players, retains the selected local player when paused instead of jumping to a KDE Connect phone player, shares one active source across all media surfaces, gates transport controls by actual MPRIS capabilities, and supports explicit manual selection (`Local` / `Remote` / `Auto`) and optional remote participation.
+- **Shared Slider Interaction & Wayland Reconnect Hardening**
+  - Fixed pointer grab loss in `components/Slider.qml` so dragging continues smoothly outside slider bounds across audio, brightness, opacity, and scale controls without value jumps or redundant service flooding.
+  - Fixed `ClipboardService` and `MprisService` reactive binding loops, guarded shell surfaces and Dock IPC handlers against dangling/placeholder screens during Wayland compositor reconnects, and added explicit UTC offsets to QML log timestamps.
+
+---
+
+### Upgrade & Compatibility
+
+- Existing `ab.0.1` user configuration (`~/.config/quickshell-kde/`) is preserved across upgrades without resetting saved preferences.
+- Upgrade graphically using **Arena Manager v0.1.2** (recommended), or roll back cleanly to `ab.0.1` at any time (Arena automatically restores any managed KDE Super shortcut if rolling back to `ab.0.1`).
 
 ---
 
 ### Known Limitations
 
-- **Quickshell / Qt version mismatch warning:** Arena Manager continues to surface host Quickshell/Qt patch mismatches transparently rather than hiding warnings or modifying system packages.
-- **Localization engine:** Quickshell 0.3.2 does not load Qt `.qm` translators automatically; QS-KDE uses a centralized JS/QML catalog (`services/i18n/`) with `Qt.locale()` formatting and localized `.desktop` parsing.
-- **Super+V availability:** Requires KDE Plasma 6's `org.kde.plasma.private.clipboard` QML module (`plasma-workspace`) on the host system; degrades gracefully if absent.
-- **Runtime scope:** Tested on Arch Linux / KDE Plasma 6 / KWin Wayland; other distributions and GPUs are not universally certified.
+- **Quickshell / Qt version mismatch:** Arena Manager continues to surface host Quickshell/Qt patch mismatches transparently rather than hiding warnings or modifying system packages.
+- **Super+V availability:** Requires KDE Plasma 6's `org.kde.plasma.private.clipboard` QML module (`plasma-workspace`) on the host; degrades gracefully when absent.
+- **Upstream `kglobalacceld 6.8.4`:** QS-KDE avoids triggering the upstream `doRegister("_launch")` use-after-free bug, though the underlying bug remains in `libKGlobalAccelD 6.8.4` until fixed upstream in KDE.
+- **Runtime scope:** Verified on Arch Linux with KDE Plasma 6 and KWin Wayland; universal Linux distribution and GPU compatibility is not claimed.
 
 **We do not break userspace.**
